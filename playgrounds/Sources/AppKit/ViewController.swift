@@ -206,6 +206,18 @@ class ViewController: NSViewController {
 
       Spacer(height: 16)
 
+      ViewNode<Playground.OKLCHColors>(intrinsicSize: { proposedSize in
+        CGSize(width: proposedSize.width, height: Playground.OKLCHColors.preferredHeight(width: proposedSize.width))
+      })
+      .fixedSize(width: false, height: true)
+      .underlay {
+        LayerNode()
+          .border(color: Color.gray, width: 1)
+      }
+      .padding(horizontal: 16)
+
+      Spacer(height: 16)
+
       ViewNode<Playground.TrafficLights>()
         .underlay {
           LayerNode()
