@@ -422,6 +422,30 @@ class OKLCHTests: XCTestCase {
     try expectExtendedSRGBComponents(of: largeAngleColor.sRGBColor().cgColor, toBe: components)
   }
 
+  func test_sRGBColor_hueAngles_large() throws {
+    // given: an angle a billion turns past 330 degrees, and the largest angles, which overflow when they're multiplied
+    // by pi on the way to radians
+    let manyTurnsAngle: CGFloat = 330 + 360e9
+    let largestAngle = CGFloat.greatestFiniteMagnitude
+    expect((largestAngle * .pi).isInfinite) == true
+
+    // when: converting colors of the angles to sRGB
+    let manyTurnsColor = OKLCH(lightness: 0.6, chroma: 0.05, hue: manyTurnsAngle).sRGBColor()
+    let largestAngleColors = [largestAngle, -largestAngle].map { OKLCH(lightness: 0.6, chroma: 0.05, hue: $0).sRGBColor() }
+
+    // then: the angle a billion turns past is the same hue
+    let components = try OKLCH(lightness: 0.6, chroma: 0.05, hue: 330).sRGBColor().cgColor.extendedSRGBComponents()
+    try expectExtendedSRGBComponents(of: manyTurnsColor.cgColor, toBe: components)
+
+    // then: the largest angles, whose neighbors are more than a turn apart, so that they tell no hue, give a color of
+    // the lightness and chroma
+    for color in largestAngleColors {
+      let convertedColor = OKLCH(color)
+      expect(convertedColor.lightness).to(beApproximatelyEqual(to: 0.6, within: 1e-5))
+      expect(convertedColor.chroma).to(beApproximatelyEqual(to: 0.05, within: 1e-5))
+    }
+  }
+
   func test_sRGBColor_gray() throws {
     // when: converting a color without chroma, whatever its hue
     let components = try OKLCH(lightness: 0.6, chroma: 0, hue: 123).sRGBColor().cgColor.extendedSRGBComponents()

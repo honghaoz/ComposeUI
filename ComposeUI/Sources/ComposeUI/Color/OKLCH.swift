@@ -171,7 +171,9 @@ public struct OKLCH: Hashable, Sendable {
     }
 
     let lightness = Double(lightness)
-    let radians = Double(hue) * .pi / 180
+    // the largest angles overflow when they're multiplied by pi, so the angle is multiplied by one constant (instead of
+    // by pi and then divided by 180)
+    let radians = Double(hue) * (.pi / 180)
     let cosHue = cos(radians)
     let sinHue = sin(radians)
 
