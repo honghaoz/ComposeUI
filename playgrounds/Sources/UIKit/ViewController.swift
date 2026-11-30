@@ -267,6 +267,16 @@ class ViewController: UIViewController {
         .padding(horizontal: Constants.padding)
         .frame(width: .flexible, height: Playground.Pinstripes.preferredHeight)
 
+      ViewNode<Playground.OKLCHColors>(intrinsicSize: { proposedSize in
+        CGSize(width: proposedSize.width, height: Playground.OKLCHColors.preferredHeight(width: proposedSize.width))
+      })
+      .fixedSize(width: false, height: true)
+      .underlay {
+        LayerNode()
+          .border(color: Color.gray, width: 1)
+      }
+      .padding(horizontal: Constants.padding)
+
       ViewNode<Playground.TrafficLights>()
         .underlay {
           LayerNode()

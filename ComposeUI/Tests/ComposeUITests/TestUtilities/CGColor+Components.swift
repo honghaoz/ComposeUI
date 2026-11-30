@@ -45,6 +45,15 @@ extension CGColor {
     try components(in: CGColorSpace.extendedSRGB)
   }
 
+  /// The color's red, green, blue and alpha components in extended Display P3, which are from 0 to 1 for a color inside
+  /// Display P3.
+  func extendedDisplayP3Components() throws -> [CGFloat] {
+    guard #available(macOS 11.0, iOS 14.0, tvOS 14.0, *) else {
+      try skip("extended Display P3 needs macOS 11, iOS 14 or tvOS 14")
+    }
+    return try components(in: CGColorSpace.extendedDisplayP3)
+  }
+
   private func components(in spaceName: CFString) throws -> [CGFloat] {
     let space = try unwrap(CGColorSpace(name: spaceName))
     return try unwrap(converted(to: space, intent: .defaultIntent, options: nil)?.components)
