@@ -364,12 +364,14 @@ class OKLCHTests: XCTestCase {
   }
 
   func test_sRGBColor_negativeChroma() throws {
-    // when: converting a color with a negative chroma
-    let color = OKLCH(lightness: 0.6, chroma: -0.1, hue: 40).sRGBColor()
+    for chroma: CGFloat in [-0.1, -.infinity] {
+      // when: converting a color with a negative chroma, down to an infinite one
+      let color = OKLCH(lightness: 0.6, chroma: chroma, hue: 40).sRGBColor()
 
-    // then: it's the gray of its lightness
-    let gray = OKLCH(lightness: 0.6, chroma: 0, hue: 40).sRGBColor()
-    try expectExtendedSRGBComponents(of: color.cgColor, toBe: gray.cgColor.extendedSRGBComponents(), within: 0)
+      // then: it's the gray of its lightness
+      let gray = OKLCH(lightness: 0.6, chroma: 0, hue: 40).sRGBColor()
+      try expectExtendedSRGBComponents(of: color.cgColor, toBe: gray.cgColor.extendedSRGBComponents(), within: 0)
+    }
   }
 
   func test_sRGBColor_displayP3() throws {
@@ -392,13 +394,15 @@ class OKLCHTests: XCTestCase {
   }
 
   func test_sRGBColor_lightnessOutsideRange() throws {
-    // when: converting colors lighter than white and darker than black
-    let lighterThanWhite = OKLCH(lightness: 1.2, chroma: 0.1, hue: 40).sRGBColor()
-    let darkerThanBlack = OKLCH(lightness: -0.1, chroma: 0.1, hue: 40).sRGBColor()
+    for excess: CGFloat in [0.2, .infinity] {
+      // when: converting colors lighter than white and darker than black, up to an infinite lightness
+      let lighterThanWhite = OKLCH(lightness: 1 + excess, chroma: 0.1, hue: 40).sRGBColor()
+      let darkerThanBlack = OKLCH(lightness: -excess, chroma: 0.1, hue: 40).sRGBColor()
 
-    // then: they're white and black
-    try expectExtendedSRGBComponents(of: lighterThanWhite.cgColor, toBe: [1, 1, 1, 1])
-    try expectExtendedSRGBComponents(of: darkerThanBlack.cgColor, toBe: [0, 0, 0, 1])
+      // then: they're white and black
+      try expectExtendedSRGBComponents(of: lighterThanWhite.cgColor, toBe: [1, 1, 1, 1])
+      try expectExtendedSRGBComponents(of: darkerThanBlack.cgColor, toBe: [0, 0, 0, 1])
+    }
   }
 
   func test_sRGBColor_lightnessNextToWhiteAndBlack() throws {
@@ -563,6 +567,41 @@ class OKLCHTests: XCTestCase {
     // then: they're white and black
     try expectComponents(lighterThanWhite.cgColor.extendedDisplayP3Components(), toBe: [1, 1, 1, 1], within: 1e-6)
     try expectComponents(darkerThanBlack.cgColor.extendedDisplayP3Components(), toBe: [0, 0, 0, 1], within: 1e-6)
+  }
+
+  // MARK: - Components That Aren't Numbers
+
+  func test_colors_componentsNotNumbers() throws {
+    // given: an assertion failure handler that records the messages, and colors with a lightness or a chroma that
+    // isn't a number, or a hue that isn't finite, the last one a gray, whose hue changes nothing
+    var assertionMessages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessages.append(message)
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+    let colors = [
+      OKLCH(lightness: .nan, chroma: 0.1, hue: 40),
+      OKLCH(lightness: 0.6, chroma: .nan, hue: 40),
+      OKLCH(lightness: 0.6, chroma: 0.1, hue: .nan),
+      OKLCH(lightness: 0.6, chroma: 0.1, hue: .infinity),
+      OKLCH(lightness: 0.6, chroma: 0.1, hue: -.infinity),
+      OKLCH(lightness: 0.6, chroma: 0, hue: .nan),
+    ]
+
+    for color in colors {
+      // when: converting the color to sRGB and to Display P3
+      assertionMessages = []
+      let sRGBColor = color.sRGBColor()
+      let displayP3Color = color.displayP3Color()
+
+      // then: each conversion asserts and gives black
+      let message = "the lightness and the chroma must be numbers, and the hue finite, got \(color)"
+      expect(assertionMessages) == [message, message]
+      try expectExtendedSRGBComponents(of: sRGBColor.cgColor, toBe: [0, 0, 0, 1])
+      try expectExtendedSRGBComponents(of: displayP3Color.cgColor, toBe: [0, 0, 0, 1])
+    }
   }
 
   // MARK: - Gamut Exit

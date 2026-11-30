@@ -72,7 +72,7 @@ public struct OKLCH: Hashable, Sendable {
   /// - Parameters:
   ///   - lightness: How light the color looks, from 0 for black to 1 for white.
   ///   - chroma: How vivid the color looks, 0 or more.
-  ///   - hue: The hue angle in degrees. Any angle works, such as -30 for 330.
+  ///   - hue: The hue angle in degrees. Any finite angle works, such as -30 for 330.
   ///   - alpha: The opacity, from 0 to 1.
   public init(lightness: CGFloat, chroma: CGFloat, hue: CGFloat, alpha: CGFloat = 1) {
     self.lightness = lightness
@@ -136,7 +136,8 @@ public struct OKLCH: Hashable, Sendable {
   /// to within a few degrees, while clipping each component changes how light the color looks and its hue more. So a
   /// chroma past every color, such as `.infinity`, asks for about the most vivid color of the lightness and hue: among
   /// the blues, where the mapping changes the hue the most, a larger chroma can give a slightly less vivid color. A
-  /// negative chroma counts as 0, a lightness of 1 or more gives white, and a lightness of 0 or less gives black.
+  /// negative chroma counts as 0, a lightness of 1 or more gives white, and a lightness of 0 or less gives black. A
+  /// lightness or a chroma that isn't a number, or a hue that isn't finite, asserts in debug builds and gives black.
   ///
   /// - Returns: The color in sRGB.
   public func sRGBColor() -> Color {
@@ -164,6 +165,13 @@ public struct OKLCH: Hashable, Sendable {
   /// The color's components in a color space, from 0 to 1: its own when it's in the space's gamut, the colors that the
   /// space holds, and otherwise the ones of the color that it maps to there.
   private func components(in space: RGBColorSpace) -> (red: CGFloat, green: CGFloat, blue: CGFloat) {
+    // a NaN, which the cosine of an infinite hue is too, spreads through the transforms and the rays, and comes out as
+    // whatever their comparisons make of it, so it's refused here. it gets no meaning of its own, such as CSS's missing
+    // hue for a gray, since a color with a NaN isn't equal to itself
+    guard !lightness.isNaN, !chroma.isNaN, hue.isFinite else {
+      assertFailure("the lightness and the chroma must be numbers, and the hue finite, got \(self)")
+      return (0, 0, 0)
+    }
     guard lightness < 1 else {
       return (1, 1, 1)
     }
