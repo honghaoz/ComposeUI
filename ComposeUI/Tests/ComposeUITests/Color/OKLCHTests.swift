@@ -287,13 +287,17 @@ class OKLCHTests: XCTestCase {
   func test_sRGBColor_outsideSRGB_referenceColors() throws {
     // given: colors more vivid than sRGB shows, and the sRGB colors that the reference implementations of CSS Color 4's
     // ray trace gamut mapping give them, color.js 0.7.1 and Coloraide 8.6, to their 6 decimals. the fourth is near
-    // blue, where the line of a color's lightness and hue leaves sRGB and comes back
+    // blue, where the line of a color's lightness and hue leaves sRGB and comes back. the last two are one blue with
+    // less and more chroma, where the mapping changes the hue the most, and gives the more vivid one the less vivid
+    // color, of a chroma of 0.172 against 0.180
     let colors: [(color: OKLCH, sRGBComponents: [CGFloat])] = [
       (OKLCH(lightness: 0.7, chroma: 0.4, hue: 45), [0.996519, 0.416910, 0, 1]),
       (OKLCH(lightness: 0.6, chroma: 0.3, hue: 210), [0, 0.566503, 0.636407, 1]),
       (OKLCH(lightness: 0.9, chroma: 0.4, hue: 100), [0.986386, 0.875461, 0, 1]),
       (OKLCH(lightness: 0.45, chroma: 0.4, hue: 264.1), [0, 0.151124, 0.929076, 1]),
       (OKLCH(lightness: 0.3, chroma: 0.4, hue: 30), [0.360612, 0.010042, 0, 1]),
+      (OKLCH(lightness: 0.4, chroma: 0.32, hue: 258.5), [0, 0.232833, 0.651671, 1]),
+      (OKLCH(lightness: 0.4, chroma: 0.4, hue: 258.5), [0, 0.241184, 0.634009, 1]),
     ]
 
     for (color, sRGBComponents) in colors {
@@ -518,12 +522,16 @@ class OKLCHTests: XCTestCase {
 
   func test_displayP3Color_outsideDisplayP3_referenceColors() throws {
     // given: colors more vivid than Display P3 shows, and the Display P3 colors that the reference implementations of
-    // CSS Color 4's ray trace gamut mapping give them, color.js 0.7.1 and Coloraide 8.6, to their 6 decimals
+    // CSS Color 4's ray trace gamut mapping give them, color.js 0.7.1 and Coloraide 8.6, to their 6 decimals. the last
+    // two are one blue with less and more chroma, where the mapping changes the hue the most, and gives the more vivid
+    // one the less vivid color, of a chroma of 0.204 against 0.210
     let colors: [(color: OKLCH, displayP3Components: [CGFloat])] = [
       (OKLCH(lightness: 0.76, chroma: 0.27, hue: 60), [0.979879, 0.566468, 0, 1]),
       (OKLCH(lightness: 0.7, chroma: 0.4, hue: 150), [0, 0.768272, 0.267351, 1]),
       (OKLCH(lightness: 0.5, chroma: 0.4, hue: 264), [0.069840, 0.207644, 1, 1]),
       (OKLCH(lightness: 0.6, chroma: 0.4, hue: 330), [0.771490, 0, 0.793558, 1]),
+      (OKLCH(lightness: 0.4, chroma: 0.32, hue: 258.5), [0, 0.204598, 0.682824, 1]),
+      (OKLCH(lightness: 0.4, chroma: 0.4, hue: 258.5), [0, 0.212172, 0.671694, 1]),
     ]
 
     for (color, displayP3Components) in colors {

@@ -85,8 +85,8 @@ public struct OKLCH: Hashable, Sendable {
   ///
   /// A color is the same OKLCH color whichever color space it's made in, such as sRGB, Display P3 or a gray space, so a
   /// color outside sRGB, such as a vivid Display P3 color, keeps its chroma. A dynamic color gives its color in the
-  /// current appearance. The color must have color components, which a pattern color doesn't, and becomes a transparent
-  /// black without them.
+  /// current appearance. The color must have color components, which a pattern color doesn't: a color without them
+  /// asserts in debug builds and becomes a transparent black.
   ///
   /// - Parameter color: The color.
   public init(_ color: Color) {
@@ -134,8 +134,9 @@ public struct OKLCH: Hashable, Sendable {
   /// A color more vivid than sRGB shows loses chroma until sRGB shows it, by CSS Color 4's
   /// [ray trace gamut mapping](https://www.w3.org/TR/css-color-4/#GMA-Raytrace), which keeps its lightness, and its hue
   /// to within a few degrees, while clipping each component changes how light the color looks and its hue more. So a
-  /// chroma past every color, such as `.infinity`, asks for the most vivid color of the lightness and hue. A negative
-  /// chroma counts as 0, a lightness of 1 or more gives white, and a lightness of 0 or less gives black.
+  /// chroma past every color, such as `.infinity`, asks for about the most vivid color of the lightness and hue: among
+  /// the blues, where the mapping changes the hue the most, a larger chroma can give a slightly less vivid color. A
+  /// negative chroma counts as 0, a lightness of 1 or more gives white, and a lightness of 0 or less gives black.
   ///
   /// - Returns: The color in sRGB.
   public func sRGBColor() -> Color {
