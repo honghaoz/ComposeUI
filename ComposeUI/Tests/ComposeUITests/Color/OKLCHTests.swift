@@ -136,6 +136,9 @@ class OKLCHTests: XCTestCase {
 
   func test_init_color_outsideDisplayP3() throws {
     // given: a color outside even Display P3, with a component above 1 in extended Display P3
+    guard #available(macOS 11.0, iOS 14.0, tvOS 14.0, *) else {
+      try skip("extended Display P3 needs macOS 11, iOS 14 or tvOS 14")
+    }
     let space = try unwrap(CGColorSpace(name: CGColorSpace.extendedDisplayP3))
     let cgColor = try unwrap(CGColor(colorSpace: space, components: [0.3731, 0.4673, 1.105, 1]))
     #if canImport(AppKit)
@@ -265,13 +268,13 @@ class OKLCHTests: XCTestCase {
       // when: converting the color to sRGB
       let sRGBColor = color.sRGBColor()
 
-      // then: the color keeps its lightness and hue
+      // then: the color keeps its lightness, and its hue to within a tenth of a degree
       let convertedColor = OKLCH(sRGBColor)
       let description = "\(lightness), \(hue)"
       expect(convertedColor.lightness, description).to(beApproximatelyEqual(to: lightness, within: 1e-5))
-      expect(convertedColor.hue, description).to(beApproximatelyEqual(to: hue, within: 1e-3))
+      expect(convertedColor.hue, description).to(beApproximatelyEqual(to: hue, within: 0.1))
 
-      // then: the color loses chroma down to the most that sRGB shows, which puts a component on the edge of sRGB
+      // then: the color loses chroma down to what sRGB shows, which puts a component on the edge of sRGB
       expect(convertedColor.chroma, description).to(beLessThan(0.4))
       let components = try sRGBColor.cgColor.extendedSRGBComponents().prefix(3)
       for component in components {
@@ -279,6 +282,90 @@ class OKLCHTests: XCTestCase {
       }
       expect(components.contains { abs($0) < 1e-5 || abs($0 - 1) < 1e-5 }, "\(description): \(components)") == true
     }
+  }
+
+  func test_sRGBColor_outsideSRGB_referenceColors() throws {
+    // given: colors more vivid than sRGB shows, and the sRGB colors that the reference implementations of CSS Color 4's
+    // ray trace gamut mapping give them, color.js 0.7.1 and Coloraide 8.6, to their 6 decimals. the fourth is near
+    // blue, where the line of a color's lightness and hue leaves sRGB and comes back
+    let colors: [(color: OKLCH, sRGBComponents: [CGFloat])] = [
+      (OKLCH(lightness: 0.7, chroma: 0.4, hue: 45), [0.996519, 0.416910, 0, 1]),
+      (OKLCH(lightness: 0.6, chroma: 0.3, hue: 210), [0, 0.566503, 0.636407, 1]),
+      (OKLCH(lightness: 0.9, chroma: 0.4, hue: 100), [0.986386, 0.875461, 0, 1]),
+      (OKLCH(lightness: 0.45, chroma: 0.4, hue: 264.1), [0, 0.151124, 0.929076, 1]),
+      (OKLCH(lightness: 0.3, chroma: 0.4, hue: 30), [0.360612, 0.010042, 0, 1]),
+    ]
+
+    for (color, sRGBComponents) in colors {
+      // when: converting the color to sRGB
+      let sRGBColor = color.sRGBColor()
+
+      // then: it's the reference color
+      try expectExtendedSRGBComponents(of: sRGBColor.cgColor, toBe: sRGBComponents, within: 2e-6)
+    }
+  }
+
+  func test_sRGBColor_displayP3Blue() throws {
+    // given: Display P3's blue, which is lighter and more vivid than sRGB's. the line of its lightness and hue leaves
+    // sRGB at a chroma of 0.274, where a hue 0.2 degrees away still has 0.299
+    let displayP3Blue = OKLCH(Color(displayP3Red: 0, green: 0, blue: 1, alpha: 1))
+
+    // when: converting it to sRGB
+    let convertedColor = OKLCH(displayP3Blue.sRGBColor())
+
+    // then: the color keeps its lightness, and its hue to within half a degree, with more chroma than where its line
+    // first leaves sRGB
+    expect(convertedColor.lightness).to(beApproximatelyEqual(to: displayP3Blue.lightness, within: 1e-4))
+    expect(convertedColor.hue).to(beApproximatelyEqual(to: displayP3Blue.hue, within: 0.5))
+    expect(convertedColor.chroma).to(beGreaterThan(0.29))
+  }
+
+  func test_sRGBColor_nextToSRGBBlue() throws {
+    // given: sRGB's blue with a little more chroma than sRGB shows, and sRGB's blue as the system converts it to
+    // Display P3, whose color profile puts it just outside sRGB. sRGB's blue is on a corner of sRGB, past where the line
+    // of its lightness and hue first leaves sRGB, at a chroma of 0.266
+    var vividBlue = OKLCH(Color(red: 0, green: 0, blue: 1, alpha: 1))
+    vividBlue.chroma += 0.001
+    let displayP3Space = try unwrap(CGColorSpace(name: CGColorSpace.displayP3))
+    let displayP3CGColor = try unwrap(Color(red: 0, green: 0, blue: 1, alpha: 1).cgColor.converted(to: displayP3Space, intent: .defaultIntent, options: nil))
+    #if canImport(AppKit)
+    let displayP3Blue = try unwrap(NSColor(cgColor: displayP3CGColor))
+    #endif
+    #if canImport(UIKit)
+    let displayP3Blue = UIColor(cgColor: displayP3CGColor)
+    #endif
+
+    // when: converting them to sRGB
+    let vividBlueInSRGB = vividBlue.sRGBColor()
+    let displayP3BlueInSRGB = OKLCH(displayP3Blue).sRGBColor()
+
+    // then: they're next to sRGB's blue, not a less vivid blue
+    try expectExtendedSRGBComponents(of: vividBlueInSRGB.cgColor, toBe: [0, 0, 1, 1], within: 0.01)
+    try expectExtendedSRGBComponents(of: displayP3BlueInSRGB.cgColor, toBe: [0, 0, 1, 1], within: 3e-3)
+  }
+
+  func test_sRGBColor_chromaPastEveryColor() throws {
+    // given: the color for a chroma past every color of sRGB and Display P3, which is a vivid one
+    let color = OKLCH(lightness: 0.6, chroma: 0.4, hue: 40).sRGBColor()
+    let components = try color.cgColor.extendedSRGBComponents()
+    expect(OKLCH(color).chroma).to(beGreaterThan(0.18))
+
+    for chroma: CGFloat in [0.5, 1e6, .greatestFiniteMagnitude, .infinity] {
+      // when: converting a color with more chroma, up to an infinite one
+      let moreVividColor = OKLCH(lightness: 0.6, chroma: chroma, hue: 40).sRGBColor()
+
+      // then: it's the same color
+      try expectExtendedSRGBComponents(of: moreVividColor.cgColor, toBe: components, within: 0)
+    }
+  }
+
+  func test_sRGBColor_negativeChroma() throws {
+    // when: converting a color with a negative chroma
+    let color = OKLCH(lightness: 0.6, chroma: -0.1, hue: 40).sRGBColor()
+
+    // then: it's the gray of its lightness
+    let gray = OKLCH(lightness: 0.6, chroma: 0, hue: 40).sRGBColor()
+    try expectExtendedSRGBComponents(of: color.cgColor, toBe: gray.cgColor.extendedSRGBComponents(), within: 0)
   }
 
   func test_sRGBColor_displayP3() throws {
@@ -308,6 +395,17 @@ class OKLCHTests: XCTestCase {
     // then: they're white and black
     try expectExtendedSRGBComponents(of: lighterThanWhite.cgColor, toBe: [1, 1, 1, 1])
     try expectExtendedSRGBComponents(of: darkerThanBlack.cgColor, toBe: [0, 0, 0, 1])
+  }
+
+  func test_sRGBColor_lightnessNextToWhiteAndBlack() throws {
+    // when: converting vivid colors a rounding step darker than white and lighter than black, where the gamut is smaller
+    // than the rounding of the transforms, so that a ray to map the color along has no direction
+    let nextToWhite = OKLCH(lightness: CGFloat(1).nextDown, chroma: 0.1, hue: 40).sRGBColor()
+    let nextToBlack = OKLCH(lightness: .leastNonzeroMagnitude, chroma: 0.1, hue: 40).sRGBColor()
+
+    // then: they're white and black
+    try expectExtendedSRGBComponents(of: nextToWhite.cgColor, toBe: [1, 1, 1, 1])
+    try expectExtendedSRGBComponents(of: nextToBlack.cgColor, toBe: [0, 0, 0, 1])
   }
 
   func test_sRGBColor_hueAngles() throws {
@@ -362,7 +460,7 @@ class OKLCHTests: XCTestCase {
       // when: converting the color to OKLCH and back
       let convertedColor = OKLCH(color).displayP3Color()
 
-      // then: the color comes back less closely than a color inside, up to 2.4e-3 of a component, since the system's
+      // then: the color comes back less closely than a color inside, up to 1.6e-3 of a component, since the system's
       // color profiles read it as a color just outside the Display P3 of the definition, which loses a little chroma
       try expectComponents(convertedColor.cgColor.extendedDisplayP3Components(), toBe: components + [1], within: 3e-3)
     }
@@ -376,14 +474,14 @@ class OKLCHTests: XCTestCase {
       // when: converting the color to Display P3
       let displayP3Color = color.displayP3Color()
 
-      // then: the color keeps its lightness and hue
+      // then: the color keeps its lightness, and its hue to within a tenth of a degree
       let convertedColor = OKLCH(displayP3Color)
       let description = "\(lightness), \(hue)"
       expect(convertedColor.lightness, description).to(beApproximatelyEqual(to: lightness, within: 1e-5))
-      expect(convertedColor.hue, description).to(beApproximatelyEqual(to: hue, within: 0.02))
+      expect(convertedColor.hue, description).to(beApproximatelyEqual(to: hue, within: 0.1))
 
-      // then: the color loses chroma down to the most that Display P3 shows, which puts a component on the edge of
-      // Display P3, and which is more than sRGB shows
+      // then: the color loses chroma down to what Display P3 shows, which puts a component on the edge of Display P3,
+      // and which is more than sRGB shows
       expect(convertedColor.chroma, description).to(beLessThan(0.5))
       expect(convertedColor.chroma, description).to(beGreaterThan(OKLCH(color.sRGBColor()).chroma + 0.01))
       let components = try displayP3Color.cgColor.extendedDisplayP3Components().prefix(3)
@@ -391,6 +489,25 @@ class OKLCHTests: XCTestCase {
         expect(component, description).to(beBetween(0, and: 1, within: 1e-6))
       }
       expect(components.contains { abs($0) < 1e-5 || abs($0 - 1) < 1e-5 }, "\(description): \(components)") == true
+    }
+  }
+
+  func test_displayP3Color_outsideDisplayP3_referenceColors() throws {
+    // given: colors more vivid than Display P3 shows, and the Display P3 colors that the reference implementations of
+    // CSS Color 4's ray trace gamut mapping give them, color.js 0.7.1 and Coloraide 8.6, to their 6 decimals
+    let colors: [(color: OKLCH, displayP3Components: [CGFloat])] = [
+      (OKLCH(lightness: 0.76, chroma: 0.27, hue: 60), [0.979879, 0.566468, 0, 1]),
+      (OKLCH(lightness: 0.7, chroma: 0.4, hue: 150), [0, 0.768272, 0.267351, 1]),
+      (OKLCH(lightness: 0.5, chroma: 0.4, hue: 264), [0.069840, 0.207644, 1, 1]),
+      (OKLCH(lightness: 0.6, chroma: 0.4, hue: 330), [0.771490, 0, 0.793558, 1]),
+    ]
+
+    for (color, displayP3Components) in colors {
+      // when: converting the color to Display P3
+      let displayP3Color = color.displayP3Color()
+
+      // then: it's the reference color
+      try expectComponents(displayP3Color.cgColor.extendedDisplayP3Components(), toBe: displayP3Components, within: 2e-6)
     }
   }
 
@@ -414,6 +531,41 @@ class OKLCHTests: XCTestCase {
     // then: they're white and black
     try expectComponents(lighterThanWhite.cgColor.extendedDisplayP3Components(), toBe: [1, 1, 1, 1], within: 1e-6)
     try expectComponents(darkerThanBlack.cgColor.extendedDisplayP3Components(), toBe: [0, 0, 0, 1], within: 1e-6)
+  }
+
+  // MARK: - Gamut Exit
+
+  func test_gamutExit() {
+    // given: the center of the gamut, the cube of linear components from 0 to 1
+    let center = OKLCH.Vector(0.5, 0.5, 0.5)
+
+    // then: a ray along an axis leaves the gamut through the face that it heads to
+    expect(OKLCH.gamutExit(from: center, through: OKLCH.Vector(0.75, 0.5, 0.5))) == OKLCH.Vector(1, 0.5, 0.5)
+    expect(OKLCH.gamutExit(from: center, through: OKLCH.Vector(0.5, 0.25, 0.5))) == OKLCH.Vector(0.5, 0, 0.5)
+
+    // then: a ray that heads to three faces leaves through the first that it reaches
+    expect(OKLCH.gamutExit(from: center, through: OKLCH.Vector(0.75, 0.375, 0.5625))) == OKLCH.Vector(1, 0.25, 0.625)
+
+    // then: a ray through a point outside the gamut leaves before the point
+    expect(OKLCH.gamutExit(from: center, through: OKLCH.Vector(1.5, 1, 0.5))) == OKLCH.Vector(1, 0.75, 0.5)
+
+    // then: a ray through a point inside the gamut goes on past the point
+    expect(OKLCH.gamutExit(from: center, through: OKLCH.Vector(0.625, 0.5625, 0.5))) == OKLCH.Vector(1, 0.75, 0.5)
+
+    // then: a ray from a face that heads out of the gamut leaves where it starts
+    expect(OKLCH.gamutExit(from: OKLCH.Vector(1, 0.5, 0.5), through: OKLCH.Vector(2, 0.25, 0.5))) == OKLCH.Vector(1, 0.5, 0.5)
+  }
+
+  func test_gamutExit_pointsTooClose() {
+    // given: a point of the gamut
+    let point = OKLCH.Vector(0.5, 0.25, 0.75)
+
+    // then: a ray through the point itself, or through a point within the rounding of the transforms, has no direction
+    expect(OKLCH.gamutExit(from: point, through: point)) == nil
+    expect(OKLCH.gamutExit(from: point, through: point + OKLCH.Vector(1e-13, 0, 0))) == nil
+
+    // then: a ray through a point past the rounding has one
+    expect(OKLCH.gamutExit(from: point, through: point + OKLCH.Vector(1e-11, 0, 0))) == OKLCH.Vector(1, 0.25, 0.75)
   }
 
   // MARK: - Helpers
