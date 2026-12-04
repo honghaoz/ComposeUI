@@ -73,6 +73,7 @@ jobs:
       # packages step in test.yml. the simulators build in .build/benchmark-*, which the cache leaves out.
       - name: Resolve packages
         if: ${{ matrix.platform == 'macOS' }}
+        timeout-minutes: ${{ runner.environment == 'self-hosted' && 10 || 30 }}
         working-directory: ComposeUI
         run: |
           if ! ../scripts/retry.sh swift package resolve; then
