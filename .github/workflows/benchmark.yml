@@ -69,6 +69,18 @@ jobs:
           xcode-version: ${{ (!github.event.pull_request.head.repo.fork && vars.SELF_HOSTED_MACOS && vars.SELF_HOSTED_XCODE_VERSION) || vars.XCODE_VERSION }}
       - name: Bootstrap
         uses: ./.github/actions/bootstrap
+      # on macOS the head side builds in the cached ComposeUI/.build, which can hold broken SwiftPM clones, see the Resolve
+      # packages step in test.yml. the simulators build in .build/benchmark-*, which the cache leaves out.
+      - name: Resolve packages
+        if: ${{ matrix.platform == 'macOS' }}
+        working-directory: ComposeUI
+        run: |
+          if ! ../scripts/retry.sh swift package resolve; then
+            echo "::warning::Resolving packages failed. Resolving again without SwiftPM's caches."
+            swift package purge-cache
+            swift package reset
+            ../scripts/retry.sh swift package resolve
+          fi
       - name: Compare against the base
         timeout-minutes: ${{ runner.environment == 'self-hosted' && 20 || 60 }}
         env:
