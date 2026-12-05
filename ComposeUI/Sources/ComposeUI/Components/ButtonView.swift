@@ -46,7 +46,9 @@ public enum ButtonState: Hashable {
 /// A button view.
 open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
-  /// The state of the press and the hover.
+  /// The state from the user's input, such as a press or a hover.
+  ///
+  /// The content shows `shownState`, which also takes in the selection and the pressed state kept after a tap.
   private var buttonState: ButtonState = .normal {
     didSet {
       if buttonState != oldValue {
