@@ -41,6 +41,8 @@ public struct ButtonNode: ComposeNode {
   private let makeButtonContent: (ButtonState, ComposeView?) -> ComposeContent
   private let onTap: () -> Void
   private var onDoubleTap: (() -> Void)?
+  private var isSelected: Bool = false
+  private var pressedStateDurationAfterTap: TimeInterval?
 
   #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
   private var hapticFeedbackStyle: UIImpactFeedbackGenerator.FeedbackStyle?
@@ -113,6 +115,8 @@ public struct ButtonNode: ComposeNode {
 
         view.configure(content: makeButtonContent, onTap: onTap)
         view.onDoubleTap = onDoubleTap
+        view.isSelected = isSelected
+        view.pressedStateDurationAfterTap = pressedStateDurationAfterTap
         #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
         view.hapticFeedbackStyle = hapticFeedbackStyle
         #endif
@@ -132,6 +136,24 @@ public struct ButtonNode: ComposeNode {
   /// - Parameter block: The action to perform when the button is double tapped.
   public consuming func onDoubleTap(block: @escaping () -> Void) -> Self {
     onDoubleTap = block
+    return consume self
+  }
+
+  /// Set whether the button is selected, such as a button that turns a mode on.
+  ///
+  /// A selected button shows `.selected` unless it's pressed.
+  ///
+  /// - Parameter isSelected: Whether the button is selected.
+  public consuming func selected(_ isSelected: Bool) -> Self {
+    self.isSelected = isSelected
+    return consume self
+  }
+
+  /// Set how long the button keeps showing `.pressed` after a tap, such as while what the tap opens animates in.
+  ///
+  /// - Parameter duration: The duration. `nil` ends the pressed state with the tap.
+  public consuming func pressedStateDurationAfterTap(_ duration: TimeInterval?) -> Self {
+    pressedStateDurationAfterTap = duration
     return consume self
   }
 

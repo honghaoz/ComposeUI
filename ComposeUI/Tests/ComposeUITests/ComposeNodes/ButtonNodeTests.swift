@@ -440,6 +440,38 @@ class ButtonNodeTests: XCTestCase {
     expect(button.frame.size) == CGSize(width: 200, height: 50)
   }
 
+  func test_selected_pressedStateDurationAfterTap() throws {
+    // given: a compose view with a button that may be selected and keep its pressed state after a tap
+    var isSelected = true
+    var duration: TimeInterval? = 0.4
+    var renderedButton: ButtonView?
+    let contentView = ComposeView {
+      ButtonNode(content: { _ in ColorNode(.red) }, onTap: {})
+        .selected(isSelected)
+        .pressedStateDurationAfterTap(duration)
+        .onUpdate { item, _ in renderedButton = item.view as? ButtonView }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+
+    // when: it renders
+    contentView.refresh(animated: false)
+
+    // then: the button has the settings
+    let button = try renderedButton.unwrap()
+    expect(button.isSelected) == true
+    expect(button.pressedStateDurationAfterTap) == 0.4
+
+    // when: it renders with other settings
+    isSelected = false
+    duration = nil
+    contentView.refresh(animated: false)
+
+    // then: the same button has them
+    expect(renderedButton) === button
+    expect(button.isSelected) == false
+    expect(button.pressedStateDurationAfterTap) == nil
+  }
+
   func test_doubleTap() {
     // given: a compose view with a button node that has a double tap handler
     var view: ButtonView?

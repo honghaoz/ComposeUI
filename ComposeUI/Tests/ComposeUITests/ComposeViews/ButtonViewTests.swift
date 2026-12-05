@@ -274,6 +274,166 @@ final class ButtonViewTests: XCTestCase {
     expect(doubleTapCount) == 1 // second up triggers the double tap block
   }
 
+  // MARK: - Selected
+
+  func test_isSelected() {
+    // given: a button view that records the states its content shows
+    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    var states: [ButtonState] = []
+    buttonView.configure(content: { state, _ in
+      states.append(state)
+      return Empty()
+    }, onTap: {})
+    let press = makePress(buttonView)
+    buttonView.refresh(animated: false)
+    expect(states.last) == .normal
+
+    // when: select it
+    buttonView.isSelected = true
+
+    // then: it shows the selected state in the next refresh
+    expect(buttonView.buttonTest.shownState) == .selected
+    expect(states.last) == .normal
+    buttonView.refresh(animated: false)
+    expect(states.last) == .selected
+
+    // when: press it
+    press(.began)
+
+    // then: it shows the pressed state at once
+    expect(states.last) == .pressed
+
+    // when: release it
+    press(.ended)
+
+    // then: it shows the selected state again at once
+    expect(states.last) == .selected
+    expect(buttonView.buttonTest.buttonState) == .normal
+
+    // when: deselect it
+    buttonView.isSelected = false
+    buttonView.refresh(animated: false)
+
+    // then: it shows the normal state
+    expect(states.last) == .normal
+  }
+
+  func test_isSelected_accessibility() {
+    // given: a button view
+    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+
+    // when: select it, then deselect it
+    buttonView.isSelected = true
+
+    // then: assistive technologies read it as selected while it's selected
+    #if canImport(UIKit)
+    expect(buttonView.accessibilityTraits.contains(.selected)) == true
+    expect(buttonView.accessibilityTraits.contains(.button)) == true
+    #endif
+    #if canImport(AppKit)
+    expect(buttonView.isAccessibilitySelected()) == true
+    #endif
+
+    buttonView.isSelected = false
+
+    #if canImport(UIKit)
+    expect(buttonView.accessibilityTraits.contains(.selected)) == false
+    expect(buttonView.accessibilityTraits.contains(.button)) == true
+    #endif
+    #if canImport(AppKit)
+    expect(buttonView.isAccessibilitySelected()) == false
+    #endif
+  }
+
+  // MARK: - Pressed State After Tap
+
+  func test_pressedStateDurationAfterTap() {
+    // given: a selected button view that keeps its pressed state after a tap, and records the states its content shows
+    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    var tapCount = 0
+    var states: [ButtonState] = []
+    buttonView.configure(content: { state, _ in
+      states.append(state)
+      return Empty()
+    }, onTap: { tapCount += 1 })
+    buttonView.isSelected = true
+    buttonView.pressedStateDurationAfterTap = 0.05
+    buttonView.refresh(animated: false)
+    let press = makePress(buttonView)
+
+    // when: tap it
+    press(.began)
+    press(.ended)
+
+    // then: the tap is called, and the button keeps showing the pressed state without showing another state in between
+    expect(tapCount) == 1
+    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .pressed
+    expect(states.suffix(1)) == [.pressed]
+    expect(states.filter { $0 == .pressed }.count) == 1
+
+    // then: it shows its selected state after the duration
+    expect(buttonView.buttonTest.shownState).toEventually(beEqual(to: .selected))
+    expect(states.last) == .selected
+  }
+
+  func test_pressedStateDurationAfterTap_tapAgain() {
+    // given: a button view that keeps its pressed state after a tap, tapped once
+    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    var states: [ButtonState] = []
+    buttonView.configure(content: { state, _ in
+      states.append(state)
+      return Empty()
+    }, onTap: {})
+    buttonView.pressedStateDurationAfterTap = 0.2
+    let press = makePress(buttonView)
+    press(.began)
+    press(.ended)
+
+    // when: tap it again while it keeps the pressed state
+    press(.began)
+    press(.ended)
+
+    // then: it keeps showing the pressed state, and ends it once
+    expect(buttonView.buttonTest.shownState) == .pressed
+    expect(buttonView.buttonTest.shownState).toEventually(beEqual(to: .normal))
+    expect(states.filter { $0 == .normal }.count) == 1
+  }
+
+  func test_pressedStateDurationAfterTap_none() {
+    for duration in [nil, 0] as [TimeInterval?] {
+      // given: a button view that doesn't keep its pressed state after a tap
+      let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+      buttonView.configure(content: { _, _ in Empty() }, onTap: {})
+      buttonView.pressedStateDurationAfterTap = duration
+      let press = makePress(buttonView)
+
+      // when: tap it
+      press(.began)
+      press(.ended)
+
+      // then: it shows the normal state at once
+      expect(buttonView.buttonTest.shownState, "\(String(describing: duration))") == .normal
+    }
+  }
+
+  func test_pressedStateDurationAfterTap_cancelledPress() {
+    // given: a button view that keeps its pressed state after a tap
+    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    var tapCount = 0
+    buttonView.configure(content: { _, _ in Empty() }, onTap: { tapCount += 1 })
+    buttonView.pressedStateDurationAfterTap = 1
+    let press = makePress(buttonView)
+
+    // when: a press is cancelled, so it isn't a tap
+    press(.began)
+    press(.cancelled)
+
+    // then: it shows the normal state at once
+    expect(tapCount) == 0
+    expect(buttonView.buttonTest.shownState) == .normal
+  }
+
   #if canImport(AppKit)
   func test_performKeyEquivalent_withoutHandler() {
     // given: a button view without a key equivalent handler
@@ -429,6 +589,31 @@ final class ButtonViewTests: XCTestCase {
     expect(handlerCallCount) == 2
   }
   #endif
+
+  // MARK: - Helpers
+
+  /// Makes a block that moves a press on a button to a state, inside the button.
+  ///
+  /// - Parameter buttonView: The button view.
+  /// - Returns: The block, which takes the press's state.
+  private func makePress(_ buttonView: ButtonView) -> (GestureRecognizer.State) -> Void {
+    #if canImport(UIKit)
+    var state = GestureRecognizer.State.possible
+    buttonView.buttonTest.pressGestureRecognizer.override(
+      locationInView: { _ in CGPoint(x: 10, y: 10) },
+      state: { state }
+    )
+    return { newState in
+      state = newState
+      buttonView.buttonTest.press()
+    }
+    #endif
+    #if canImport(AppKit)
+    return { state in
+      buttonView.buttonTest.handlePress(with: state)
+    }
+    #endif
+  }
 }
 
 #if canImport(AppKit)

@@ -46,18 +46,52 @@ public enum ButtonState: Hashable {
 /// A button view.
 open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
-  /// The current state of the button.
+  /// The state of the press and the hover.
   private var buttonState: ButtonState = .normal {
     didSet {
       if buttonState != oldValue {
-        refresh()
+        updateShownState()
       }
     }
   }
 
+  /// The state that the content shows.
+  private var shownState: ButtonState = .normal
+
+  /// Whether the button is selected, such as a button that turns a mode on.
+  ///
+  /// The default value is `false`.
+  /// A selected button shows `.selected` unless it's pressed.
+  public var isSelected: Bool = false {
+    didSet {
+      if isSelected != oldValue {
+        updateAccessibilitySelected()
+        // set by the app, often with other changes to the button, so the content shows in the next refresh with them
+        updateShownState(refreshesNow: false)
+      }
+    }
+  }
+
+  /// How long the button keeps showing `.pressed` after a tap, such as while what the tap opens animates in.
+  ///
+  /// The default value is `nil`, which ends the pressed state with the tap.
+  public var pressedStateDurationAfterTap: TimeInterval?
+
+  /// Whether the button keeps showing `.pressed` after a tap.
+  private var isHoldingPressedState: Bool = false {
+    didSet {
+      if isHoldingPressedState != oldValue {
+        updateShownState()
+      }
+    }
+  }
+
+  /// The task that ends the pressed state kept after a tap.
+  private var pressedStateHoldTask: DispatchWorkItem?
+
   /// The content of the button.
   override public final var content: ComposeContent {
-    makeButtonContent?(buttonState, self) ?? Empty()
+    makeButtonContent?(shownState, self) ?? Empty()
   }
 
   private var makeButtonContent: ((ButtonState, ComposeView) -> ComposeContent)?
@@ -264,26 +298,17 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
             buttonState = buttonResetState
             doubleTapTimeoutBlock = { [weak self] in
-              guard let self else {
-                return
-              }
-              self.reset()
-              self.triggerHapticFeedback()
-              self.onTap?()
+              self?.tap()
             }
           } else {
             // there's no double-tap timeout task, this means the first up is after the double-tap timeout
             // we can trigger the single tap action directly
-            reset()
-            triggerHapticFeedback()
-            onTap?()
+            tap()
           }
         }
       } else {
         // single tap mode
-        reset()
-        triggerHapticFeedback()
-        onTap?()
+        tap()
       }
 
     case .cancelled,
@@ -309,6 +334,15 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
   #endif
 
+  /// Calls the tap handler, after a press that ends as a tap.
+  private func tap() {
+    // the pressed state is kept before the press resets, so the button doesn't show its normal state in between
+    holdPressedState()
+    reset()
+    triggerHapticFeedback()
+    onTap?()
+  }
+
   private func reset() {
     buttonState = buttonResetState
 
@@ -324,6 +358,49 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #if canImport(UIKit)
     return .normal
     #endif
+  }
+
+  // MARK: - Shown State
+
+  /// Updates the state that the content shows.
+  ///
+  /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
+  private func updateShownState(refreshesNow: Bool = true) {
+    let state: ButtonState
+    if buttonState == .pressed || isHoldingPressedState {
+      state = .pressed
+    } else if isSelected {
+      state = .selected
+    } else {
+      state = buttonState
+    }
+    guard state != shownState else {
+      return
+    }
+
+    shownState = state
+    if refreshesNow {
+      refresh()
+    } else {
+      setNeedsRefresh()
+    }
+  }
+
+  /// Keeps the pressed state for `pressedStateDurationAfterTap`, if set.
+  private func holdPressedState() {
+    guard let duration = pressedStateDurationAfterTap, duration > 0 else {
+      return
+    }
+
+    pressedStateHoldTask?.cancel()
+    isHoldingPressedState = true
+
+    let task = DispatchWorkItem { [weak self] in
+      self?.pressedStateHoldTask = nil
+      self?.isHoldingPressedState = false
+    }
+    pressedStateHoldTask = task
+    DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: task)
   }
 
   // MARK: - Double-tap Delay
@@ -446,6 +523,20 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
   // MARK: - Accessibility
 
+  /// Tells assistive technologies whether the button is selected.
+  private func updateAccessibilitySelected() {
+    #if canImport(UIKit)
+    if isSelected {
+      accessibilityTraits.insert(.selected)
+    } else {
+      accessibilityTraits.remove(.selected)
+    }
+    #endif
+    #if canImport(AppKit)
+    setAccessibilitySelected(isSelected)
+    #endif
+  }
+
   #if canImport(AppKit)
   override open func accessibilityPerformPress() -> Bool {
     onTap?()
@@ -481,6 +572,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
     var buttonState: ButtonState {
       host.buttonState
+    }
+
+    var shownState: ButtonState {
+      host.shownState
     }
 
     #if canImport(AppKit)
