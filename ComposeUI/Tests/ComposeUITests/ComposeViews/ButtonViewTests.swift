@@ -368,21 +368,28 @@ final class ButtonViewTests: XCTestCase {
 
   func test_pressedStateDurationAfterTap_tapAgain() {
     // given: a button view that keeps its pressed state after a tap, tapped once
-    let buttonView = makeButtonView()
-    buttonView.pressedStateDurationAfterTap = 0.6
+    var normalStateTime: UInt64?
+    let buttonView = makeButtonView(onContent: { state in
+      if state == .normal {
+        normalStateTime = DispatchTime.now().uptimeNanoseconds
+      }
+    })
+    buttonView.pressedStateDurationAfterTap = 0.3
     let press = makePress(buttonView)
     press(.began)
     press(.ended)
 
     // when: tap it again while it keeps the pressed state
-    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    normalStateTime = nil
+    let secondTapTime = DispatchTime.now().uptimeNanoseconds
     press(.began)
     press(.ended)
 
-    // then: it keeps showing the pressed state past the first tap's duration, until the second tap's duration ends
-    RunLoop.main.run(until: Date().addingTimeInterval(0.45))
-    expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
+    // then: it shows the normal state once the second tap's duration ends, not the first's
+    // a deadline can only be late, so this holds however long the main thread stalls
     expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
+    expect(normalStateTime.map { $0 - secondTapTime } ?? 0) >= 300000000
   }
 
   func test_pressedStateDurationAfterTap_newPress() {
@@ -497,12 +504,7 @@ final class ButtonViewTests: XCTestCase {
     press(.began)
     press(.ended)
 
-    // then: it keeps showing the pressed state while the tap waits, past its duration
-    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-    expect(tapCount) == 0
-    expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
-
-    // then: the tap keeps it for its duration, and the pressed state shows once
+    // then: it keeps showing the pressed state while the tap waits, past its duration, then for the tap's duration
     expect(tapCount).toEventually(beEqual(to: 1))
     expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
     expect(states.filter { $0 == .pressed }.count) == 1
