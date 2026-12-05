@@ -255,6 +255,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
         }
       }
 
+      // a new press shows itself, so the pressed state kept after an earlier tap ends
+      endPressedStateHold()
       buttonState = .pressed
 
       #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
@@ -298,6 +300,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
             // there's a double-tap timeout task, this means the first up is before the double-tap timeout
             // we should schedule the single tap action
 
+            // the pressed state is kept from the release, so the button doesn't show its normal state until the tap
+            holdPressedState()
             buttonState = buttonResetState
             doubleTapTimeoutBlock = { [weak self] in
               self?.tap()
@@ -388,7 +392,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
   }
 
-  /// Keeps the pressed state for `pressedStateDurationAfterTap`, if set.
+  /// Keeps the pressed state for `pressedStateDurationAfterTap` from now, if set.
   private func holdPressedState() {
     guard let duration = pressedStateDurationAfterTap, duration > 0 else {
       return
@@ -398,11 +402,17 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     isHoldingPressedState = true
 
     let task = DispatchWorkItem { [weak self] in
-      self?.pressedStateHoldTask = nil
-      self?.isHoldingPressedState = false
+      self?.endPressedStateHold()
     }
     pressedStateHoldTask = task
     DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: task)
+  }
+
+  /// Ends the pressed state kept after a tap.
+  func endPressedStateHold() {
+    pressedStateHoldTask?.cancel()
+    pressedStateHoldTask = nil
+    isHoldingPressedState = false
   }
 
   // MARK: - Double-tap Delay
@@ -541,7 +551,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
   #if canImport(AppKit)
   override open func accessibilityPerformPress() -> Bool {
-    onTap?()
+    tap()
     return true
   }
   #endif

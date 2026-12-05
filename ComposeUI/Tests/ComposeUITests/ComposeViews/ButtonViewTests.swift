@@ -277,37 +277,30 @@ final class ButtonViewTests: XCTestCase {
   // MARK: - Selected
 
   func test_isSelected() {
-    // given: a button view that records the states its content shows
-    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-    var states: [ButtonState] = []
-    buttonView.configure(content: { state, _ in
-      states.append(state)
-      return Empty()
-    }, onTap: {})
+    // given: a button view that shows a color for each state
+    let buttonView = makeButtonView()
     let press = makePress(buttonView)
-    buttonView.refresh(animated: false)
-    expect(states.last) == .normal
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
 
     // when: select it
     buttonView.isSelected = true
 
     // then: it shows the selected state in the next refresh
-    expect(buttonView.buttonTest.shownState) == .selected
-    expect(states.last) == .normal
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
     buttonView.refresh(animated: false)
-    expect(states.last) == .selected
+    expect(shownColor(of: buttonView)) == Constants.selectedColor.cgColor
 
     // when: press it
     press(.began)
 
     // then: it shows the pressed state at once
-    expect(states.last) == .pressed
+    expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
 
     // when: release it
     press(.ended)
 
     // then: it shows the selected state again at once
-    expect(states.last) == .selected
+    expect(shownColor(of: buttonView)) == Constants.selectedColor.cgColor
     expect(buttonView.buttonTest.buttonState) == .normal
 
     // when: deselect it
@@ -315,17 +308,17 @@ final class ButtonViewTests: XCTestCase {
     buttonView.refresh(animated: false)
 
     // then: it shows the normal state
-    expect(states.last) == .normal
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
   }
 
   func test_isSelected_accessibility() {
     // given: a button view
     let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
 
-    // when: select it, then deselect it
+    // when: select it
     buttonView.isSelected = true
 
-    // then: assistive technologies read it as selected while it's selected
+    // then: assistive technologies read it as a selected button
     #if canImport(UIKit)
     expect(buttonView.accessibilityTraits.contains(.selected)) == true
     expect(buttonView.accessibilityTraits.contains(.button)) == true
@@ -334,8 +327,10 @@ final class ButtonViewTests: XCTestCase {
     expect(buttonView.isAccessibilitySelected()) == true
     #endif
 
+    // when: deselect it
     buttonView.isSelected = false
 
+    // then: they read it as a button that isn't selected
     #if canImport(UIKit)
     expect(buttonView.accessibilityTraits.contains(.selected)) == false
     expect(buttonView.accessibilityTraits.contains(.button)) == true
@@ -348,14 +343,10 @@ final class ButtonViewTests: XCTestCase {
   // MARK: - Pressed State After Tap
 
   func test_pressedStateDurationAfterTap() {
-    // given: a selected button view that keeps its pressed state after a tap, and records the states its content shows
-    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    // given: a selected button view that keeps its pressed state after a tap
     var tapCount = 0
     var states: [ButtonState] = []
-    buttonView.configure(content: { state, _ in
-      states.append(state)
-      return Empty()
-    }, onTap: { tapCount += 1 })
+    let buttonView = makeButtonView(onTap: { tapCount += 1 }, onContent: { states.append($0) })
     buttonView.isSelected = true
     buttonView.pressedStateDurationAfterTap = 0.05
     buttonView.refresh(animated: false)
@@ -368,43 +359,62 @@ final class ButtonViewTests: XCTestCase {
     // then: the tap is called, and the button keeps showing the pressed state without showing another state in between
     expect(tapCount) == 1
     expect(buttonView.buttonTest.buttonState) == .normal
-    expect(buttonView.buttonTest.shownState) == .pressed
-    expect(states.suffix(1)) == [.pressed]
+    expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
     expect(states.filter { $0 == .pressed }.count) == 1
 
     // then: it shows its selected state after the duration
-    expect(buttonView.buttonTest.shownState).toEventually(beEqual(to: .selected))
-    expect(states.last) == .selected
+    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.selectedColor.cgColor))
   }
 
   func test_pressedStateDurationAfterTap_tapAgain() {
     // given: a button view that keeps its pressed state after a tap, tapped once
-    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-    var states: [ButtonState] = []
-    buttonView.configure(content: { state, _ in
-      states.append(state)
-      return Empty()
-    }, onTap: {})
-    buttonView.pressedStateDurationAfterTap = 0.2
+    let buttonView = makeButtonView()
+    buttonView.pressedStateDurationAfterTap = 0.6
     let press = makePress(buttonView)
     press(.began)
     press(.ended)
 
     // when: tap it again while it keeps the pressed state
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     press(.began)
     press(.ended)
 
-    // then: it keeps showing the pressed state, and ends it once
-    expect(buttonView.buttonTest.shownState) == .pressed
-    expect(buttonView.buttonTest.shownState).toEventually(beEqual(to: .normal))
-    expect(states.filter { $0 == .normal }.count) == 1
+    // then: it keeps showing the pressed state past the first tap's duration, until the second tap's duration ends
+    RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+    expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
+    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
+  }
+
+  func test_pressedStateDurationAfterTap_newPress() {
+    // given: a button view that keeps its pressed state after a tap, tapped once
+    let buttonView = makeButtonView()
+    buttonView.pressedStateDurationAfterTap = 5
+    let press = makePress(buttonView)
+    press(.began)
+    press(.ended)
+
+    // when: a new press is cancelled while the button keeps its pressed state
+    press(.began)
+    press(.cancelled)
+
+    // then: the button shows the new press, which ended
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
+
+    // when: tap it after it no longer keeps its pressed state after a tap
+    press(.began)
+    press(.ended)
+    buttonView.pressedStateDurationAfterTap = nil
+    press(.began)
+    press(.ended)
+
+    // then: the pressed state ends with the tap
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
   }
 
   func test_pressedStateDurationAfterTap_none() {
     for duration in [nil, 0] as [TimeInterval?] {
       // given: a button view that doesn't keep its pressed state after a tap
-      let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-      buttonView.configure(content: { _, _ in Empty() }, onTap: {})
+      let buttonView = makeButtonView()
       buttonView.pressedStateDurationAfterTap = duration
       let press = makePress(buttonView)
 
@@ -413,15 +423,14 @@ final class ButtonViewTests: XCTestCase {
       press(.ended)
 
       // then: it shows the normal state at once
-      expect(buttonView.buttonTest.shownState, "\(String(describing: duration))") == .normal
+      expect(shownColor(of: buttonView), "\(String(describing: duration))") == Constants.normalColor.cgColor
     }
   }
 
   func test_pressedStateDurationAfterTap_cancelledPress() {
     // given: a button view that keeps its pressed state after a tap
-    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
     var tapCount = 0
-    buttonView.configure(content: { _, _ in Empty() }, onTap: { tapCount += 1 })
+    let buttonView = makeButtonView(onTap: { tapCount += 1 })
     buttonView.pressedStateDurationAfterTap = 1
     let press = makePress(buttonView)
 
@@ -431,8 +440,57 @@ final class ButtonViewTests: XCTestCase {
 
     // then: it shows the normal state at once
     expect(tapCount) == 0
-    expect(buttonView.buttonTest.shownState) == .normal
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
   }
+
+  func test_pressedStateDurationAfterTap_doubleTapMode() {
+    // given: a button view that keeps its pressed state after a tap, and waits for a double tap before a tap
+    var tapCount = 0
+    var doubleTapCount = 0
+    var states: [ButtonState] = []
+    let buttonView = makeButtonView(onTap: { tapCount += 1 }, onContent: { states.append($0) })
+    buttonView.onDoubleTap = { doubleTapCount += 1 }
+    buttonView.doubleTapInterval = 0.05
+    buttonView.pressedStateDurationAfterTap = 0.1
+    let press = makePress(buttonView)
+
+    // when: tap it once
+    press(.began)
+    press(.ended)
+
+    // then: it keeps showing the pressed state from the release through the tap, and ends it once
+    expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
+    expect(tapCount).toEventually(beEqual(to: 1))
+    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
+    expect(states.filter { $0 == .pressed }.count) == 1
+
+    // when: tap it twice
+    press(.began)
+    press(.ended)
+    press(.began)
+    press(.ended)
+
+    // then: the double tap shows the normal state at once
+    expect(doubleTapCount) == 1
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
+  }
+
+  #if canImport(AppKit)
+  func test_pressedStateDurationAfterTap_accessibilityPress() {
+    // given: a button view that keeps its pressed state after a tap
+    var tapCount = 0
+    let buttonView = makeButtonView(onTap: { tapCount += 1 })
+    buttonView.pressedStateDurationAfterTap = 0.05
+
+    // when: an assistive technology presses it
+    expect(buttonView.accessibilityPerformPress()) == true
+
+    // then: it's tapped and keeps showing the pressed state, as with a click
+    expect(tapCount) == 1
+    expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
+    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
+  }
+  #endif
 
   #if canImport(AppKit)
   func test_performKeyEquivalent_withoutHandler() {
@@ -592,6 +650,41 @@ final class ButtonViewTests: XCTestCase {
 
   // MARK: - Helpers
 
+  /// Makes a laid out button view that shows a color for each state.
+  ///
+  /// - Parameters:
+  ///   - onTap: The tap handler.
+  ///   - onContent: The block called with the state each time the content is made.
+  /// - Returns: The button view.
+  private func makeButtonView(onTap: @escaping () -> Void = {}, onContent: @escaping (ButtonState) -> Void = { _ in }) -> ButtonView {
+    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    buttonView.configure(content: { state, _ in
+      onContent(state)
+      switch state {
+      case .normal:
+        return ColorNode(Constants.normalColor)
+      case .hovered:
+        return ColorNode(Constants.hoveredColor)
+      case .pressed:
+        return ColorNode(Constants.pressedColor)
+      case .selected:
+        return ColorNode(Constants.selectedColor)
+      case .disabled:
+        return ColorNode(Constants.disabledColor)
+      }
+    }, onTap: onTap)
+    buttonView.refresh(animated: false)
+    return buttonView
+  }
+
+  /// The color that a button view made by `makeButtonView` shows.
+  ///
+  /// - Parameter buttonView: The button view.
+  /// - Returns: The color of its content's layer.
+  private func shownColor(of buttonView: ButtonView) -> CGColor? {
+    buttonView.contentContainerView.layer().sublayers?.first?.backgroundColor
+  }
+
   /// Makes a block that moves a press on a button to a state, inside the button.
   ///
   /// - Parameter buttonView: The button view.
@@ -613,6 +706,17 @@ final class ButtonViewTests: XCTestCase {
       buttonView.buttonTest.handlePress(with: state)
     }
     #endif
+  }
+
+  // MARK: - Constants
+
+  private enum Constants {
+
+    static let normalColor = Color.red
+    static let hoveredColor = Color.yellow
+    static let pressedColor = Color.blue
+    static let selectedColor = Color.green
+    static let disabledColor = Color.gray
   }
 }
 

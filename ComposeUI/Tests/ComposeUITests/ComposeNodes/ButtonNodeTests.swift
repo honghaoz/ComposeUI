@@ -472,6 +472,63 @@ class ButtonNodeTests: XCTestCase {
     expect(button.pressedStateDurationAfterTap) == nil
   }
 
+  func test_selected_measuresTheSelectedContent() {
+    // given: a button whose content is wider when it's selected
+    let context = ComposeNodeLayoutContext(scaleFactor: 1)
+    let makeNode = { ButtonNode(content: { state in ColorNode(.red).frame(width: state == .selected ? 80 : 40, height: 20) }, onTap: {}) }
+
+    // when: it's laid out selected, and selected then deselected
+    var selected = makeNode().selected(true)
+    _ = selected.layout(containerSize: CGSize(width: 200, height: 200), context: context)
+    var deselected = makeNode().selected(true).selected(false)
+    _ = deselected.layout(containerSize: CGSize(width: 200, height: 200), context: context)
+
+    // then: it's measured in the state that it rests in
+    expect(selected.size) == CGSize(width: 80, height: 20)
+    expect(deselected.size) == CGSize(width: 40, height: 20)
+  }
+
+  func test_reusedButton_endsThePressedStateKeptAfterATap() throws {
+    // given: a reusable button that keeps its pressed state for a minute after a tap, tapped
+    var id = "first"
+    var renderedButton: ButtonView?
+    let contentView = ComposeView {
+      ButtonNode(content: { _ in ColorNode(.red) }, onTap: {})
+        .pressedStateDurationAfterTap(id == "first" ? 60 : nil)
+        .id(id)
+        .reuseId("button")
+        .onUpdate { item, _ in renderedButton = item.view as? ButtonView }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    contentView.refresh(animated: false)
+    let first = try renderedButton.unwrap()
+    #if canImport(UIKit)
+    var pressState = GestureRecognizer.State.possible
+    first.buttonTest.pressGestureRecognizer.override(
+      locationInView: { _ in CGPoint(x: 10, y: 10) },
+      state: { pressState }
+    )
+    for state in [GestureRecognizer.State.began, .ended] {
+      pressState = state
+      first.buttonTest.press()
+    }
+    #endif
+    #if canImport(AppKit)
+    first.buttonTest.handlePress(with: .began)
+    first.buttonTest.handlePress(with: .ended)
+    #endif
+    expect(first.buttonTest.shownState) == .pressed
+
+    // when: the parent replaces it with another button from the same pool
+    id = "second"
+    contentView.refresh(animated: false)
+
+    // then: the new button starts in its normal state
+    let second = try renderedButton.unwrap()
+    expect(second) === first
+    expect(second.buttonTest.shownState) == .normal
+  }
+
   func test_doubleTap() {
     // given: a compose view with a button node that has a double tap handler
     var view: ButtonView?

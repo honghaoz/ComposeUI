@@ -106,8 +106,10 @@ public struct ButtonNode: ComposeNode {
       make: { ButtonView(frame: $0.initialFrame ?? .zero) },
       update: { view, context in
         switch context.updateType {
-        case .insert,
-             .refresh:
+        case .insert:
+          // a view from the pool may still keep the pressed state of the button that it showed before
+          view.endPressedStateHold()
+        case .refresh:
           break
         case .boundsChange:
           return
@@ -145,7 +147,13 @@ public struct ButtonNode: ComposeNode {
   ///
   /// - Parameter isSelected: Whether the button is selected.
   public consuming func selected(_ isSelected: Bool) -> Self {
+    guard isSelected != self.isSelected else {
+      return consume self
+    }
+
     self.isSelected = isSelected
+    // the button rests in the selected state, so it's measured in it
+    buttonNode = makeButtonContent(isSelected ? .selected : .normal, nil).asVStack()
     return consume self
   }
 
