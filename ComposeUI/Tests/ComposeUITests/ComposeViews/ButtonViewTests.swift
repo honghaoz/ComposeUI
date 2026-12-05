@@ -493,7 +493,6 @@ final class ButtonViewTests: XCTestCase {
   func test_pressedStateDurationAfterTap_doubleTapMode_shorterThanTheDoubleTapWait() {
     // given: a button view that waits for a double tap longer than it keeps its pressed state after a tap
     var tapCount = 0
-    var tapTime: UInt64?
     var colorAtTap: CGColor?
     var normalStateTime: UInt64?
     var states: [ButtonState] = []
@@ -501,7 +500,6 @@ final class ButtonViewTests: XCTestCase {
     let buttonView = makeButtonView(
       onTap: {
         tapCount += 1
-        tapTime = DispatchTime.now().uptimeNanoseconds
         colorAtTap = tappedButtonView.flatMap { self.shownColor(of: $0) }
       },
       onContent: { state in
@@ -518,6 +516,8 @@ final class ButtonViewTests: XCTestCase {
     let press = makePress(buttonView)
 
     // when: tap it once
+    normalStateTime = nil
+    let pressTime = DispatchTime.now().uptimeNanoseconds
     press(.began)
     press(.ended)
 
@@ -526,8 +526,9 @@ final class ButtonViewTests: XCTestCase {
     expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
     expect(states.filter { $0 == .pressed }.count) == 1
     expect(colorAtTap) == Constants.pressedColor.cgColor
-    // a deadline can only be late, so this holds however long the main thread stalls
-    expect(normalStateTime.map { $0 - (tapTime ?? $0) } ?? 0) >= 50000000
+    // the tap comes after the double tap wait and the normal state after the tap's duration, both counted from the press,
+    // and a deadline can only be late, so this holds however long the main thread stalls
+    expect(normalStateTime.map { Int64($0) - Int64(pressTime) } ?? 0) >= 350000000
   }
 
   #if canImport(UIKit)
