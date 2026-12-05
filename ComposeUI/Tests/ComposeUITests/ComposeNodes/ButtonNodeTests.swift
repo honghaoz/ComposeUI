@@ -529,6 +529,62 @@ class ButtonNodeTests: XCTestCase {
     expect(second.buttonTest.shownState) == .normal
   }
 
+  func test_reusedButton_endsTheTapThatWaitsForADoubleTap() throws {
+    // given: a reusable button that waits for a double tap and keeps its pressed state after a tap, tapped once
+    var id = "first"
+    var taps: [String] = []
+    var contents: [String] = []
+    var renderedButton: ButtonView?
+    let contentView = ComposeView {
+      let currentID = id
+      ButtonNode(content: { _ in
+        contents.append(currentID)
+        return ColorNode(.red)
+      }, onTap: { taps.append(currentID) })
+        .onDoubleTap {}
+        .pressedStateDurationAfterTap(currentID == "first" ? 60 : nil)
+        .id(currentID)
+        .reuseId("button")
+        .onUpdate { item, _ in renderedButton = item.view as? ButtonView }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    contentView.refresh(animated: false)
+    let first = try renderedButton.unwrap()
+    first.doubleTapInterval = 0.05
+    #if canImport(UIKit)
+    var pressState = GestureRecognizer.State.possible
+    first.buttonTest.pressGestureRecognizer.override(
+      locationInView: { _ in CGPoint(x: 10, y: 10) },
+      state: { pressState }
+    )
+    for state in [GestureRecognizer.State.began, .ended] {
+      pressState = state
+      first.buttonTest.press()
+    }
+    #endif
+    #if canImport(AppKit)
+    first.buttonTest.handlePress(with: .began)
+    first.buttonTest.handlePress(with: .ended)
+    #endif
+    expect(first.buttonTest.shownState) == .pressed
+
+    // when: the parent replaces it with another button from the same pool while the tap waits
+    id = "second"
+    contents = []
+    contentView.refresh(animated: false)
+
+    // then: the new button shows its own content in its normal state
+    let second = try renderedButton.unwrap()
+    expect(second) === first
+    expect(second.buttonTest.shownState) == .normal
+    expect(contents.contains("first")) == false
+
+    // then: the waiting tap doesn't call the new button's tap handler
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    expect(taps) == []
+    expect(second.buttonTest.shownState) == .normal
+  }
+
   func test_doubleTap() {
     // given: a compose view with a button node that has a double tap handler
     var view: ButtonView?

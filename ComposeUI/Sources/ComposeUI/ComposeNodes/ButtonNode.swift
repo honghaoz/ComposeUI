@@ -107,8 +107,8 @@ public struct ButtonNode: ComposeNode {
       update: { view, context in
         switch context.updateType {
         case .insert:
-          // a view from the pool may still keep the pressed state of the button that it showed before
-          view.endPressedStateHold()
+          // a view from the pool may still have the input of the button that it showed before
+          view.resetInput()
         case .refresh:
           break
         case .boundsChange:
