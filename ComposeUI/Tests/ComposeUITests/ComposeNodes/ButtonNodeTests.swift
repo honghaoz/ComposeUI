@@ -493,54 +493,37 @@ class ButtonNodeTests: XCTestCase {
     var id = "first"
     var renderedButton: ButtonView?
     let contentView = ComposeView {
-      ButtonNode(content: { _ in ColorNode(.red) }, onTap: {})
-        .pressedStateDurationAfterTap(id == "first" ? 60 : nil)
-        .id(id)
+      let currentID = id
+      ButtonNode(content: { state in ColorNode(Self.color(of: currentID, in: state)) }, onTap: {})
+        .pressedStateDurationAfterTap(currentID == "first" ? 60 : nil)
+        .id(currentID)
         .reuseId("button")
         .onUpdate { item, _ in renderedButton = item.view as? ButtonView }
     }
     contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
     contentView.refresh(animated: false)
     let first = try renderedButton.unwrap()
-    #if canImport(UIKit)
-    var pressState = GestureRecognizer.State.possible
-    first.buttonTest.pressGestureRecognizer.override(
-      locationInView: { _ in CGPoint(x: 10, y: 10) },
-      state: { pressState }
-    )
-    for state in [GestureRecognizer.State.began, .ended] {
-      pressState = state
-      first.buttonTest.press()
-    }
-    #endif
-    #if canImport(AppKit)
-    first.buttonTest.handlePress(with: .began)
-    first.buttonTest.handlePress(with: .ended)
-    #endif
-    expect(first.buttonTest.shownState) == .pressed
+    tap(first)
+    expect(renderedColor(of: first)) == Self.color(of: "first", in: .pressed).cgColor
 
     // when: the parent replaces it with another button from the same pool
     id = "second"
     contentView.refresh(animated: false)
 
-    // then: the new button starts in its normal state
+    // then: the new button shows its own content in its normal state
     let second = try renderedButton.unwrap()
     expect(second) === first
-    expect(second.buttonTest.shownState) == .normal
+    expect(renderedColor(of: second)) == Self.color(of: "second", in: .normal).cgColor
   }
 
   func test_reusedButton_endsTheTapThatWaitsForADoubleTap() throws {
     // given: a reusable button that waits for a double tap and keeps its pressed state after a tap, tapped once
     var id = "first"
     var taps: [String] = []
-    var contents: [String] = []
     var renderedButton: ButtonView?
     let contentView = ComposeView {
       let currentID = id
-      ButtonNode(content: { _ in
-        contents.append(currentID)
-        return ColorNode(.red)
-      }, onTap: { taps.append(currentID) })
+      ButtonNode(content: { state in ColorNode(Self.color(of: currentID, in: state)) }, onTap: { taps.append(currentID) })
         .onDoubleTap {}
         .pressedStateDurationAfterTap(currentID == "first" ? 60 : nil)
         .id(currentID)
@@ -551,38 +534,22 @@ class ButtonNodeTests: XCTestCase {
     contentView.refresh(animated: false)
     let first = try renderedButton.unwrap()
     first.doubleTapInterval = 0.05
-    #if canImport(UIKit)
-    var pressState = GestureRecognizer.State.possible
-    first.buttonTest.pressGestureRecognizer.override(
-      locationInView: { _ in CGPoint(x: 10, y: 10) },
-      state: { pressState }
-    )
-    for state in [GestureRecognizer.State.began, .ended] {
-      pressState = state
-      first.buttonTest.press()
-    }
-    #endif
-    #if canImport(AppKit)
-    first.buttonTest.handlePress(with: .began)
-    first.buttonTest.handlePress(with: .ended)
-    #endif
-    expect(first.buttonTest.shownState) == .pressed
+    tap(first)
+    expect(renderedColor(of: first)) == Self.color(of: "first", in: .pressed).cgColor
 
     // when: the parent replaces it with another button from the same pool while the tap waits
     id = "second"
-    contents = []
     contentView.refresh(animated: false)
 
     // then: the new button shows its own content in its normal state
     let second = try renderedButton.unwrap()
     expect(second) === first
-    expect(second.buttonTest.shownState) == .normal
-    expect(contents.contains("first")) == false
+    expect(renderedColor(of: second)) == Self.color(of: "second", in: .normal).cgColor
 
-    // then: the waiting tap doesn't call the new button's tap handler
+    // then: the waiting tap doesn't call the new button's tap handler or show its pressed state
     RunLoop.main.run(until: Date().addingTimeInterval(0.15))
     expect(taps) == []
-    expect(second.buttonTest.shownState) == .normal
+    expect(renderedColor(of: second)) == Self.color(of: "second", in: .normal).cgColor
   }
 
   func test_doubleTap() {
@@ -619,5 +586,55 @@ class ButtonNodeTests: XCTestCase {
 
     // then: the button view has the double tap handler set
     expect(try view.unwrap().onDoubleTap) != nil
+  }
+
+  // MARK: - Reuse Helpers
+
+  /// The color of a button's content, which differs for each button and state.
+  ///
+  /// - Parameters:
+  ///   - id: The button's id.
+  ///   - state: The state that the content shows.
+  /// - Returns: The color.
+  private static func color(of id: String, in state: ButtonState) -> Color {
+    switch (id, state) {
+    case ("first", .pressed):
+      return .blue
+    case ("first", _):
+      return .green
+    case (_, .pressed):
+      return .yellow
+    default:
+      return .red
+    }
+  }
+
+  /// The color that a button's content shows.
+  ///
+  /// - Parameter button: The button view.
+  /// - Returns: The color of its content's layer.
+  private func renderedColor(of button: ButtonView) -> CGColor? {
+    button.contentContainerView.layer().sublayers?.first?.backgroundColor
+  }
+
+  /// Taps a button view.
+  ///
+  /// - Parameter button: The button view.
+  private func tap(_ button: ButtonView) {
+    #if canImport(UIKit)
+    var pressState = GestureRecognizer.State.possible
+    button.buttonTest.pressGestureRecognizer.override(
+      locationInView: { _ in CGPoint(x: 10, y: 10) },
+      state: { pressState }
+    )
+    for state in [GestureRecognizer.State.began, .ended] {
+      pressState = state
+      button.buttonTest.press()
+    }
+    #endif
+    #if canImport(AppKit)
+    button.buttonTest.handlePress(with: .began)
+    button.buttonTest.handlePress(with: .ended)
+    #endif
   }
 }

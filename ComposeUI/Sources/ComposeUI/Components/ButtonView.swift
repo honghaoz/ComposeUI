@@ -79,7 +79,11 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// How long the button keeps showing `.pressed` after a press is released.
   private var pressedStateKeep: PressedStateKeep = .none {
     didSet {
-      if case .untilDeadline(let task) = oldValue {
+      switch oldValue {
+      case .none,
+           .untilTap:
+        break
+      case .untilDeadline(let task):
         task.cancel()
       }
     }
@@ -464,6 +468,15 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     doubleTapTimeoutTask?.cancel()
     doubleTapTimeoutTask = nil
     doubleTapTimeoutBlock = nil
+
+    // no tap comes after a cancelled wait, so the pressed state kept until the tap ends with the wait
+    switch pressedStateKeep {
+    case .untilTap:
+      pressedStateKeep = .none
+    case .none,
+         .untilDeadline:
+      break
+    }
   }
 
   // MARK: - GestureRecognizerDelegate
@@ -585,10 +598,13 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
     /// Whether the pressed state is kept.
     var isKeeping: Bool {
-      if case .none = self {
+      switch self {
+      case .none:
         return false
+      case .untilTap,
+           .untilDeadline:
+        return true
       }
-      return true
     }
   }
 

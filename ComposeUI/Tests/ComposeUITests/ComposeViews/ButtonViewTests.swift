@@ -508,6 +508,33 @@ final class ButtonViewTests: XCTestCase {
     expect(states.filter { $0 == .pressed }.count) == 1
   }
 
+  #if canImport(UIKit)
+  func test_pressedStateDurationAfterTap_doubleTapMode_pressOnAScrollingScrollView() {
+    // given: a button view on a scroll view, which waits for a double tap and keeps its pressed state after a tap
+    var tapCount = 0
+    let buttonView = makeButtonView(onTap: { tapCount += 1 })
+    buttonView.onDoubleTap = {}
+    buttonView.doubleTapInterval = 0.05
+    buttonView.pressedStateDurationAfterTap = 0.05
+    let scrollView = MockScrollView()
+    scrollView.addSubview(buttonView)
+    let press = makePress(buttonView)
+
+    // when: tap it once, then press it again while the scroll view decelerates, before the tap
+    press(.began)
+    press(.ended)
+    scrollView.mockIsDecelerating = true
+    press(.began)
+    press(.cancelled)
+
+    // then: the press ends the wait, and the button shows its normal state
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    expect(tapCount) == 0
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
+  }
+  #endif
+
   #if canImport(AppKit)
   func test_pressedStateDurationAfterTap_accessibilityPress() {
     // given: a button view that keeps its pressed state after a tap
@@ -768,5 +795,17 @@ private func createMockKeyEvent() -> NSEvent {
     isARepeat: false,
     keyCode: 0
   ) ?? NSEvent()
+}
+#endif
+
+#if canImport(UIKit)
+/// A scroll view whose deceleration can be set.
+private final class MockScrollView: UIScrollView {
+
+  var mockIsDecelerating = false
+
+  override var isDecelerating: Bool {
+    mockIsDecelerating
+  }
 }
 #endif
