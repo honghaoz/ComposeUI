@@ -517,7 +517,8 @@ class ButtonNodeTests: XCTestCase {
   }
 
   func test_reusedButton_endsTheTapThatWaitsForADoubleTap() throws {
-    // given: a reusable button that waits for a double tap and keeps its pressed state after a tap, tapped once
+    // given: a reusable button on a manual clock, which waits for a double tap and keeps its pressed state after a tap,
+    // tapped once
     var id = "first"
     var taps: [String] = []
     var renderedButton: ButtonView?
@@ -533,6 +534,8 @@ class ButtonNodeTests: XCTestCase {
     contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
     contentView.refresh(animated: false)
     let first = try renderedButton.unwrap()
+    let clock = ManualClock()
+    first.buttonTest.scheduler = clock
     first.doubleTapInterval = 0.05
     tap(first)
     expect(renderedColor(of: first)) == Self.color(of: "first", in: .pressed).cgColor
@@ -546,8 +549,10 @@ class ButtonNodeTests: XCTestCase {
     expect(second) === first
     expect(renderedColor(of: second)) == Self.color(of: "second", in: .normal).cgColor
 
+    // when: the time of the double tap wait passes
+    clock.advance(by: 0.15)
+
     // then: the waiting tap doesn't call the new button's tap handler or show its pressed state
-    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
     expect(taps) == []
     expect(renderedColor(of: second)) == Self.color(of: "second", in: .normal).cgColor
   }

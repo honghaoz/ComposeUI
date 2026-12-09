@@ -76,6 +76,14 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// The default value is `nil`, which ends the pressed state with the tap.
   public var pressedStateDurationAfterTap: TimeInterval?
 
+  #if DEBUG
+  /// Runs the button's delayed work. Tests replace it to step the time instead of waiting for it.
+  private var scheduler: DelayScheduler = MainQueueScheduler()
+  #else
+  /// Runs the button's delayed work.
+  private let scheduler = MainQueueScheduler()
+  #endif
+
   /// How long the button keeps showing `.pressed` after a press is released.
   private var pressedStateKeep: PressedStateKeep = .none {
     didSet {
@@ -421,7 +429,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       return
     }
 
-    let task = DispatchWorkItem { [weak self] in
+    let task = scheduler.schedule(after: duration) { [weak self] in
       guard let self else {
         return
       }
@@ -429,19 +437,18 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       self.updateShownState()
     }
     pressedStateKeep = .untilDeadline(task)
-    DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: task)
   }
 
   // MARK: - Double-tap Delay
 
-  private var doubleTapTimeoutTask: DispatchWorkItem?
+  private var doubleTapTimeoutTask: ScheduledWork?
 
   private var doubleTapTimeoutBlock: (() -> Void)?
 
   private func scheduleDoubleTapTimeoutTask() {
     doubleTapTimeoutTask?.cancel()
 
-    let doubleTapTimeoutTask = DispatchWorkItem { [weak self] in
+    doubleTapTimeoutTask = scheduler.schedule(after: doubleTapInterval ?? ComposeUI.Constants.defaultDoubleTapDuration) { [weak self] in
       guard let self = self else {
         return
       }
@@ -452,12 +459,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
       block?()
     }
-    self.doubleTapTimeoutTask = doubleTapTimeoutTask
-
-    DispatchQueue.main.asyncAfter(
-      deadline: .now() + (doubleTapInterval ?? ComposeUI.Constants.defaultDoubleTapDuration),
-      execute: doubleTapTimeoutTask
-    )
   }
 
   private func cancelDoubleTapTimeoutTask() {
@@ -547,7 +548,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     pressGestureRecognizer.state = .began
     _handlePress(with: pressGestureRecognizer)
 
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { // delay to have the button UI show pressed state briefly
+    _ = scheduler.schedule(after: 0.1) { // delay to have the button UI show pressed state briefly
       pressGestureRecognizer.state = .ended
       self._handlePress(with: pressGestureRecognizer)
 
@@ -594,7 +595,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     case untilTap
 
     /// The pressed state is kept until the task ends it.
-    case untilDeadline(DispatchWorkItem)
+    case untilDeadline(ScheduledWork)
 
     /// Whether the pressed state is kept.
     var isKeeping: Bool {
@@ -640,6 +641,15 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
     var shownState: ButtonState {
       host.shownState
+    }
+
+    var scheduler: DelayScheduler {
+      get {
+        host.scheduler
+      }
+      set {
+        host.scheduler = newValue
+      }
     }
 
     #if canImport(AppKit)
