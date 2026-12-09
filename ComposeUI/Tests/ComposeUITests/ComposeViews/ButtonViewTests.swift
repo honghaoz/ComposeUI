@@ -127,8 +127,10 @@ final class ButtonViewTests: XCTestCase {
   }
 
   func test_doubleTapMode_singleTap() {
-    // given: a button view configured with tap and double tap counters and a short double tap interval
+    // given: a button view on a manual clock, configured with tap and double tap counters and a short double tap interval
     let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    let clock = ManualClock()
+    buttonView.buttonTest.scheduler = clock
 
     var tapCount = 0
     var doubleTapCount = 0
@@ -179,12 +181,16 @@ final class ButtonViewTests: XCTestCase {
     buttonView.buttonTest.handlePress(with: state)
     #endif
 
-    // then: the tap block is not triggered immediately, only after the double tap window passes
+    // then: the tap block is not triggered immediately
     expect(buttonView.buttonTest.buttonState) == .normal
     expect(tapCount) == 0 // first up does not trigger the tap block
     expect(doubleTapCount) == 0
 
-    expect(tapCount).toEventually(beEqual(to: 1)) // single tap block is triggered later
+    // when: the double tap window passes
+    clock.advance(by: 0.01)
+
+    // then: the single tap block is triggered
+    expect(tapCount) == 1
   }
 
   func test_doubleTapMode_doubleTap() {
@@ -343,10 +349,12 @@ final class ButtonViewTests: XCTestCase {
   // MARK: - Pressed State After Tap
 
   func test_pressedStateDurationAfterTap() {
-    // given: a selected button view that keeps its pressed state after a tap
+    // given: a selected button view on a manual clock, which keeps its pressed state after a tap
     var tapCount = 0
     var states: [ButtonState] = []
     let buttonView = makeButtonView(onTap: { tapCount += 1 }, onContent: { states.append($0) })
+    let clock = ManualClock()
+    buttonView.buttonTest.scheduler = clock
     buttonView.isSelected = true
     buttonView.pressedStateDurationAfterTap = 0.05
     buttonView.refresh(animated: false)
@@ -362,34 +370,38 @@ final class ButtonViewTests: XCTestCase {
     expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
     expect(states.filter { $0 == .pressed }.count) == 1
 
-    // then: it shows its selected state after the duration
-    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.selectedColor.cgColor))
+    // when: the duration passes
+    clock.advance(by: 0.05)
+
+    // then: it shows its selected state
+    expect(shownColor(of: buttonView)) == Constants.selectedColor.cgColor
   }
 
   func test_pressedStateDurationAfterTap_tapAgain() {
-    // given: a button view that keeps its pressed state after a tap, tapped once
-    var normalStateTime: UInt64?
+    // given: a button view on a manual clock, which keeps its pressed state for 2 seconds after a tap, tapped once
+    let clock = ManualClock()
+    var normalStateTime: TimeInterval?
     let buttonView = makeButtonView(onContent: { state in
       if state == .normal {
-        normalStateTime = DispatchTime.now().uptimeNanoseconds
+        normalStateTime = clock.now
       }
     })
-    buttonView.pressedStateDurationAfterTap = 0.3
+    buttonView.buttonTest.scheduler = clock
+    buttonView.pressedStateDurationAfterTap = 2
     let press = makePress(buttonView)
     press(.began)
     press(.ended)
 
-    // when: tap it again while it keeps the pressed state
-    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    // when: tap it again a second later, while it keeps the pressed state, and the second tap's duration passes
+    clock.advance(by: 1)
     normalStateTime = nil
-    let secondTapTime = DispatchTime.now().uptimeNanoseconds
     press(.began)
     press(.ended)
+    clock.advance(by: 2)
 
-    // then: it shows the normal state once the second tap's duration ends, not the first's
-    // a deadline can only be late, so this holds however long the main thread stalls
-    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
-    expect(normalStateTime.map { $0 - secondTapTime } ?? 0) >= 300000000
+    // then: it shows the normal state when the second tap's duration ends, not the first's
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
+    expect(normalStateTime) == 3
   }
 
   func test_pressedStateDurationAfterTap_newPress() {
@@ -459,11 +471,14 @@ final class ButtonViewTests: XCTestCase {
   }
 
   func test_pressedStateDurationAfterTap_doubleTapMode() {
-    // given: a button view that keeps its pressed state after a tap, and waits for a double tap before a tap
+    // given: a button view on a manual clock, which keeps its pressed state after a tap, and waits for a double tap
+    // before a tap
     var tapCount = 0
     var doubleTapCount = 0
     var states: [ButtonState] = []
     let buttonView = makeButtonView(onTap: { tapCount += 1 }, onContent: { states.append($0) })
+    let clock = ManualClock()
+    buttonView.buttonTest.scheduler = clock
     buttonView.onDoubleTap = { doubleTapCount += 1 }
     buttonView.doubleTapInterval = 0.05
     buttonView.pressedStateDurationAfterTap = 0.1
@@ -473,10 +488,20 @@ final class ButtonViewTests: XCTestCase {
     press(.began)
     press(.ended)
 
-    // then: it keeps showing the pressed state from the release through the tap, and ends it once
+    // then: it keeps showing the pressed state from the release
     expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
-    expect(tapCount).toEventually(beEqual(to: 1))
-    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
+
+    // when: the double tap wait ends
+    clock.advance(by: 0.05)
+
+    // then: the tap is called
+    expect(tapCount) == 1
+
+    // when: the tap's duration ends
+    clock.advance(by: 0.1)
+
+    // then: it shows the normal state, having shown the pressed state once, through the tap
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
     expect(states.filter { $0 == .pressed }.count) == 1
 
     // when: tap it twice
@@ -491,10 +516,12 @@ final class ButtonViewTests: XCTestCase {
   }
 
   func test_pressedStateDurationAfterTap_doubleTapMode_shorterThanTheDoubleTapWait() {
-    // given: a button view that waits for a double tap longer than it keeps its pressed state after a tap
+    // given: a button view on a manual clock, which waits 3 seconds for a double tap, longer than the second that it
+    // keeps its pressed state after a tap
+    let clock = ManualClock()
     var tapCount = 0
     var colorAtTap: CGColor?
-    var normalStateTime: UInt64?
+    var normalStateTime: TimeInterval?
     var states: [ButtonState] = []
     weak var tappedButtonView: ButtonView?
     let buttonView = makeButtonView(
@@ -505,37 +532,40 @@ final class ButtonViewTests: XCTestCase {
       onContent: { state in
         states.append(state)
         if state == .normal {
-          normalStateTime = DispatchTime.now().uptimeNanoseconds
+          normalStateTime = clock.now
         }
       }
     )
+    buttonView.buttonTest.scheduler = clock
     tappedButtonView = buttonView
     buttonView.onDoubleTap = {}
-    buttonView.doubleTapInterval = 0.3
-    buttonView.pressedStateDurationAfterTap = 0.05
+    buttonView.doubleTapInterval = 3
+    buttonView.pressedStateDurationAfterTap = 1
     let press = makePress(buttonView)
 
-    // when: tap it once
+    // when: tap it once, and the double tap wait and the tap's duration pass
     normalStateTime = nil
-    let pressTime = DispatchTime.now().uptimeNanoseconds
     press(.began)
     press(.ended)
+    clock.advance(by: 4)
 
     // then: it keeps showing the pressed state while the tap waits, past its duration, then for the tap's duration
-    expect(tapCount).toEventually(beEqual(to: 1))
-    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
+    expect(tapCount) == 1
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
     expect(states.filter { $0 == .pressed }.count) == 1
     expect(colorAtTap) == Constants.pressedColor.cgColor
-    // the tap comes after the double tap wait and the normal state after the tap's duration, both counted from the press,
-    // and a deadline can only be late, so this holds however long the main thread stalls
-    expect(normalStateTime.map { Int64($0) - Int64(pressTime) } ?? 0) >= 350000000
+    // the tap comes after the double tap wait and the normal state after the tap's duration, both counted from the press
+    expect(normalStateTime) == 4
   }
 
   #if canImport(UIKit)
   func test_pressedStateDurationAfterTap_doubleTapMode_pressOnAScrollingScrollView() {
-    // given: a button view on a scroll view, which waits for a double tap and keeps its pressed state after a tap
+    // given: a button view on a manual clock and on a scroll view, which waits for a double tap and keeps its pressed
+    // state after a tap
     var tapCount = 0
     let buttonView = makeButtonView(onTap: { tapCount += 1 })
+    let clock = ManualClock()
+    buttonView.buttonTest.scheduler = clock
     buttonView.onDoubleTap = {}
     buttonView.doubleTapInterval = 0.05
     buttonView.pressedStateDurationAfterTap = 0.05
@@ -550,9 +580,13 @@ final class ButtonViewTests: XCTestCase {
     press(.began)
     press(.cancelled)
 
-    // then: the press ends the wait, and the button shows its normal state
+    // then: the button shows its normal state
     expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
-    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+
+    // when: the time of the double tap wait and of the tap's duration passes
+    clock.advance(by: 0.15)
+
+    // then: the press ended the wait, so no tap is called, and the button still shows its normal state
     expect(tapCount) == 0
     expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
   }
@@ -560,9 +594,11 @@ final class ButtonViewTests: XCTestCase {
 
   #if canImport(AppKit)
   func test_pressedStateDurationAfterTap_accessibilityPress() {
-    // given: a button view that keeps its pressed state after a tap
+    // given: a button view on a manual clock, which keeps its pressed state after a tap
     var tapCount = 0
     let buttonView = makeButtonView(onTap: { tapCount += 1 })
+    let clock = ManualClock()
+    buttonView.buttonTest.scheduler = clock
     buttonView.pressedStateDurationAfterTap = 0.05
 
     // when: an assistive technology presses it
@@ -571,7 +607,12 @@ final class ButtonViewTests: XCTestCase {
     // then: it's tapped and keeps showing the pressed state, as with a click
     expect(tapCount) == 1
     expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
-    expect(self.shownColor(of: buttonView)).toEventually(beEqual(to: Constants.normalColor.cgColor))
+
+    // when: the duration passes
+    clock.advance(by: 0.05)
+
+    // then: it shows the normal state
+    expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
   }
   #endif
 
@@ -616,8 +657,10 @@ final class ButtonViewTests: XCTestCase {
   }
 
   func test_performKeyEquivalent_handlerReturnsTrue() {
-    // given: a button view with a tap counter and a key equivalent handler that returns true
+    // given: a button view on a manual clock, with a tap counter and a key equivalent handler that returns true
     let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    let clock = ManualClock()
+    buttonView.buttonTest.scheduler = clock
 
     var tapCount = 0
     buttonView.configure(content: { _, _ in Empty() }, onTap: {
@@ -641,14 +684,20 @@ final class ButtonViewTests: XCTestCase {
     // should trigger button press sequence
     expect(buttonView.buttonTest.buttonState) == .pressed
 
-    // wait for async completion
-    expect(tapCount).toEventually(beEqual(to: 1))
-    expect(buttonView.buttonTest.buttonState).toEventually(beEqual(to: .normal))
+    // when: the press ends, 0.1 seconds later
+    clock.advance(by: 0.1)
+
+    // then: the tap is triggered and the button returns to normal
+    expect(tapCount) == 1
+    expect(buttonView.buttonTest.buttonState) == .normal
   }
 
   func test_performKeyEquivalent_withDoubleTap() {
-    // given: a button view with tap and double tap counters and a key equivalent handler that returns true
+    // given: a button view on a manual clock, with tap and double tap counters and a key equivalent handler that
+    // returns true
     let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    let clock = ManualClock()
+    buttonView.buttonTest.scheduler = clock
 
     var tapCount = 0
     var doubleTapCount = 0
@@ -675,15 +724,20 @@ final class ButtonViewTests: XCTestCase {
     // then: it returns true
     expect(result2) == true
 
+    // when: the presses end, 0.1 seconds later
+    clock.advance(by: 0.1)
+
     // then: both taps fire and no double tap is triggered
-    // wait for async completion
-    expect(tapCount).toEventually(beEqual(to: 2))
+    expect(tapCount) == 2
     expect(doubleTapCount) == 0 // keyboard shortcuts should not trigger double-tap
   }
 
   func test_performKeyEquivalent_buttonStateSequence() {
-    // given: a button view with a key equivalent handler that returns true, starting in the normal state
+    // given: a button view on a manual clock, with a key equivalent handler that returns true, starting in the normal
+    // state
     let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    let clock = ManualClock()
+    buttonView.buttonTest.scheduler = clock
     buttonView.configure(content: { _, _ in Empty() }, onTap: {})
 
     buttonView.shouldPerformKeyEquivalent = { _ in true }
@@ -698,8 +752,11 @@ final class ButtonViewTests: XCTestCase {
     expect(result) == true
     expect(buttonView.buttonTest.buttonState) == .pressed
 
-    // Should return to normal after delay
-    expect(buttonView.buttonTest.buttonState).toEventually(beEqual(to: .normal))
+    // when: the press ends, 0.1 seconds later
+    clock.advance(by: 0.1)
+
+    // then: the button returns to normal
+    expect(buttonView.buttonTest.buttonState) == .normal
   }
 
   func test_performKeyEquivalent_multipleHandlerCalls() {
@@ -730,6 +787,27 @@ final class ButtonViewTests: XCTestCase {
     expect(handlerCallCount) == 2
   }
   #endif
+
+  // MARK: - Scheduler
+
+  func test_scheduler_default() {
+    // given: a button view with the scheduler that it's made with, the main queue's, which waits a short time for a
+    // double tap
+    var tapCount = 0
+    let buttonView = makeButtonView(onTap: { tapCount += 1 })
+    expect(buttonView.buttonTest.scheduler is MainQueueScheduler) == true
+    buttonView.onDoubleTap = {}
+    buttonView.doubleTapInterval = 0.01
+    let press = makePress(buttonView)
+
+    // when: tap it once
+    press(.began)
+    press(.ended)
+
+    // then: the tap waits, and is called once the wait passes in real time
+    expect(tapCount) == 0
+    expect(tapCount).toEventually(beEqual(to: 1))
+  }
 
   // MARK: - Helpers
 
