@@ -39,18 +39,18 @@ import UIKit
 
 extension GestureRecognizer {
 
-  private static var subclassKey: UInt8 = 0
-  private static var locationInViewBlockKey: UInt8 = 0
-  private static var stateBlockKey: UInt8 = 0
+  private static let subclassKey = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+  private static let locationInViewBlockKey = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+  private static let stateBlockKey = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
 
   /// Mock `location(in:)`, `state`.
   func override(locationInView: @escaping (View?) -> CGPoint,
                 state: @escaping () -> GestureRecognizer.State)
   {
-    guard objc_getAssociatedObject(self, &GestureRecognizer.subclassKey) == nil else {
+    guard objc_getAssociatedObject(self, GestureRecognizer.subclassKey) == nil else {
       // already subclassed, just update the properties
-      objc_setAssociatedObject(self, &GestureRecognizer.locationInViewBlockKey, locationInView, .OBJC_ASSOCIATION_COPY_NONATOMIC)
-      objc_setAssociatedObject(self, &GestureRecognizer.stateBlockKey, state, .OBJC_ASSOCIATION_COPY_NONATOMIC)
+      objc_setAssociatedObject(self, GestureRecognizer.locationInViewBlockKey, locationInView, .OBJC_ASSOCIATION_COPY_NONATOMIC)
+      objc_setAssociatedObject(self, GestureRecognizer.stateBlockKey, state, .OBJC_ASSOCIATION_COPY_NONATOMIC)
       return
     }
 
@@ -82,7 +82,7 @@ extension GestureRecognizer {
         let originalMethod = unsafeBitCast(originalMethodIMP, to: OriginalMethodIMP.self)
 
         let block: @convention(block) (AnyObject, View?) -> CGPoint = { object, parameter1 in
-          if let locationInViewBlock = objc_getAssociatedObject(object, &GestureRecognizer.locationInViewBlockKey) as? ((View?) -> CGPoint) {
+          if let locationInViewBlock = objc_getAssociatedObject(object, GestureRecognizer.locationInViewBlockKey) as? ((View?) -> CGPoint) {
             return locationInViewBlock(parameter1)
           }
           return originalMethod(object, selector, parameter1)
@@ -102,7 +102,7 @@ extension GestureRecognizer {
         let originalMethod = unsafeBitCast(originalMethodIMP, to: OriginalMethodIMP.self)
 
         let block: @convention(block) (AnyObject) -> GestureRecognizer.State = { object in
-          if let stateBlock = objc_getAssociatedObject(object, &GestureRecognizer.stateBlockKey) as? (() -> GestureRecognizer.State) {
+          if let stateBlock = objc_getAssociatedObject(object, GestureRecognizer.stateBlockKey) as? (() -> GestureRecognizer.State) {
             return stateBlock()
           }
           return originalMethod(object, selector)
@@ -117,10 +117,10 @@ extension GestureRecognizer {
     // set the instance's class to the subclass
     object_setClass(self, subclass)
 
-    objc_setAssociatedObject(self, &GestureRecognizer.locationInViewBlockKey, locationInView, .OBJC_ASSOCIATION_COPY_NONATOMIC)
-    objc_setAssociatedObject(self, &GestureRecognizer.stateBlockKey, state, .OBJC_ASSOCIATION_COPY_NONATOMIC)
+    objc_setAssociatedObject(self, GestureRecognizer.locationInViewBlockKey, locationInView, .OBJC_ASSOCIATION_COPY_NONATOMIC)
+    objc_setAssociatedObject(self, GestureRecognizer.stateBlockKey, state, .OBJC_ASSOCIATION_COPY_NONATOMIC)
 
     // mark this instance as subclassed
-    objc_setAssociatedObject(self, &GestureRecognizer.subclassKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    objc_setAssociatedObject(self, GestureRecognizer.subclassKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
   }
 }
