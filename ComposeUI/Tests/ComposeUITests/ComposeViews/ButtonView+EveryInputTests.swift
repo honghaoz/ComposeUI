@@ -466,6 +466,32 @@ final class ButtonView_EveryInputTests: XCTestCase {
     }
   }
 
+  // MARK: - Outcome Text
+
+  func test_outcome_stopsAtTheWaitLimit() {
+    // given: a button whose clock has as many waits scheduled as an outcome runs, and one with a wait more
+    let button = TestButton(.plain)
+    var ranCount = 0
+    for index in 1 ... TestButton.waitLimit {
+      _ = button.clock.schedule(after: TimeInterval(index)) { ranCount += 1 }
+    }
+    let otherButton = TestButton(.plain)
+    var otherRanCount = 0
+    for index in 1 ... TestButton.waitLimit + 1 {
+      _ = otherButton.clock.schedule(after: TimeInterval(index)) { otherRanCount += 1 }
+    }
+
+    // when: an input comes to each
+    let outcome = button.outcome {}
+    let otherOutcome = otherButton.outcome {}
+
+    // then: the first runs every wait, and the other stops at the limit and tells that work is still scheduled
+    expect(ranCount) == TestButton.waitLimit
+    expect(outcome) == "normal"
+    expect(otherRanCount) == TestButton.waitLimit
+    expect(otherOutcome) == "normal | still waiting"
+  }
+
   // MARK: - Helpers
 
   /// Checks what a button does with each input in each phase.

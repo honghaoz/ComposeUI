@@ -47,6 +47,11 @@ final class ManualClock: DelayScheduler {
   /// The work that waits for its time, in the order that it was scheduled.
   private var works: [Work] = []
 
+  /// Whether work is scheduled.
+  var hasScheduledWork: Bool {
+    !works.isEmpty
+  }
+
   func schedule(after delay: TimeInterval, _ block: @escaping () -> Void) -> ScheduledWork {
     let work = Work(time: now + delay, block: block, clock: self)
     works.append(work)

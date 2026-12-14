@@ -78,6 +78,9 @@ final class TestButton {
     }
   }
 
+  /// The most waits that an outcome runs, which is more than an input sets off in a button that works.
+  static let waitLimit = 100
+
   /// A point on the button.
   static let pointOnButton = CGPoint(x: 10, y: 10)
 
@@ -199,7 +202,7 @@ final class TestButton {
   /// called: `"normal, tap"`. Then, for each wait that ends with a change, comes the time since the input, the state if
   /// it changed, and the handlers called: `"pressed | +2s tap | +7s normal"` is a button that shows its pressed state
   /// right after the input, calls its tap handler 2 seconds later, and shows its normal state 7 seconds after the
-  /// input.
+  /// input. The text ends with `"still waiting"` when work is still scheduled after `waitLimit` waits.
   ///
   /// - Parameter input: The block that sends the input.
   /// - Returns: The text.
@@ -221,14 +224,9 @@ final class TestButton {
     var state = shownState
     var parts = [([Self.name(of: state)] + newCalls()).joined(separator: ", ")]
 
-    var waitCount = 0
-    while clock.advanceToNextWork() {
-      waitCount += 1
-      guard waitCount <= Constants.waitLimit else {
-        // a wait that schedules itself again never ends, so the text ends here instead of the test hanging
-        parts.append("still waiting")
-        break
-      }
+    var waitsLeft = Self.waitLimit
+    while waitsLeft > 0, clock.advanceToNextWork() {
+      waitsLeft -= 1
 
       var changes = newCalls()
       if shownState != state {
@@ -238,6 +236,10 @@ final class TestButton {
       if !changes.isEmpty {
         parts.append("+\(Self.seconds(clock.now - start))s " + changes.joined(separator: ", "))
       }
+    }
+    if clock.hasScheduledWork {
+      // a wait that schedules itself again never ends, so the text ends here instead of the test hanging
+      parts.append("still waiting")
     }
     return parts.joined(separator: " | ")
   }
@@ -280,9 +282,6 @@ final class TestButton {
 
     /// The time that a button keeps its pressed state after a tap, in seconds, when it keeps it.
     static let pressedStateDuration: TimeInterval = 5
-
-    /// More waits than an input sets off, in a button that works.
-    static let waitLimit = 100
 
     static let states: [ButtonState] = [.normal, .hovered, .pressed, .selected, .disabled]
   }

@@ -202,6 +202,7 @@ final class DelaySchedulerTests: XCTestCase {
     }
     _ = clock.schedule(after: 3) { ran.append("3 again at \(clock.now)") }
     clock.schedule(after: 2.5) { ran.append("cancelled") }.cancel()
+    expect(clock.hasScheduledWork) == true
 
     // when: move the time to the next work, until there's none
     var steps: [[String]] = []
@@ -213,6 +214,7 @@ final class DelaySchedulerTests: XCTestCase {
     // then: each move runs one work at its time: the soonest, and for the same time, the one scheduled first
     expect(steps) == [["1 at 1.0"], ["inner at 2.0"], ["3 at 3.0"], ["3 again at 3.0"]]
     expect(clock.now) == 3
+    expect(clock.hasScheduledWork) == false
 
     // when: move the time to the next work again
     let moved = clock.advanceToNextWork()
