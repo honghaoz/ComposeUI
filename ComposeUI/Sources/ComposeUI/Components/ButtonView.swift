@@ -657,9 +657,15 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       host.mouseEventView
     }
 
-    func handlePress(with state: GestureRecognizer.State) {
+    /// Moves a press on the button to a state.
+    ///
+    /// - Parameters:
+    ///   - state: The press's state.
+    ///   - point: Where the press is, in the button's coordinates. The default value is `nil`, the button's center.
+    func handlePress(with state: GestureRecognizer.State, at point: CGPoint? = nil) {
       let recognizer = PressGestureRecognizerMock()
       recognizer.state = state
+      recognizer.point = point
       host._handlePress(with: recognizer)
     }
     #endif
@@ -715,7 +721,17 @@ private class PressGestureRecognizerMock: ButtonPressGestureRecognizerType {
 
   var state: GestureRecognizer.State = .possible
 
+  #if DEBUG
+  /// Where tests put the press, in the coordinates of the view that asks, instead of at the view's center.
+  var point: CGPoint?
+  #endif
+
   func location(in view: View?) -> CGPoint {
+    #if DEBUG
+    if let point {
+      return point
+    }
+    #endif
     guard let view else {
       return .zero
     }
