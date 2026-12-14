@@ -217,17 +217,21 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
   // MARK: - More Than One Input
 
-  func test_viewReusedDuringAPress_theReleaseTaps() {
-    // given: a button with a press down, whose view starts showing another button
+  func test_viewReusedDuringAPress_theReleaseTapsTheNewButton() {
+    // given: a button with a press down, whose view starts showing another button, with its own tap handler
     let button = TestButton(.plain)
     button.press(.began)
-    button.reuseView()
+    var newButtonTapCount = 0
+    button.view.resetInput()
+    button.view.configure(content: { _, _ in Empty() }, onTap: { newButtonTapCount += 1 })
+    button.view.refresh(animated: false)
 
     // when: the press is released
-    let outcome = button.outcome { button.press(.ended) }
+    button.press(.ended)
 
-    // then: the tap handler is called, though the press began before the view showed this button
-    expect(outcome) == "normal, tap"
+    // then: the new button's tap handler is called, though the press began on the button before it
+    expect(newButtonTapCount) == 1
+    expect(button.tapCount) == 0
   }
 
   func test_pressBeginsAgainDuringAPress_isASecondPress() {
@@ -611,6 +615,23 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
     // then: the button has the double tap handler that it had before the key's press, which is none
     expect(button.view.onDoubleTap == nil) == true
+  }
+
+  func test_keyEquivalent_viewReusedDuringTheKeysPress_tapsTheNewButton() {
+    // given: a button pressed by a key equivalent, whose view starts showing another button, with its own tap handler
+    let button = TestButton(.plain)
+    button.pressKeyEquivalent()
+    var newButtonTapCount = 0
+    button.view.resetInput()
+    button.view.configure(content: { _, _ in Empty() }, onTap: { newButtonTapCount += 1 })
+    button.view.refresh(animated: false)
+
+    // when: the key's press ends
+    button.clock.advance(by: 0.1)
+
+    // then: the new button's tap handler is called, though the key pressed the button before it
+    expect(newButtonTapCount) == 1
+    expect(button.tapCount) == 0
   }
 
   func test_keyEquivalent_keepsTheButtonUntilTheKeysPressEnds() {

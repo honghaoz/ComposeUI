@@ -221,7 +221,15 @@ final class TestButton {
     var state = shownState
     var parts = [([Self.name(of: state)] + newCalls()).joined(separator: ", ")]
 
+    var waitCount = 0
     while clock.advanceToNextWork() {
+      waitCount += 1
+      guard waitCount <= Constants.waitLimit else {
+        // a wait that schedules itself again never ends, so the text ends here instead of the test hanging
+        parts.append("still waiting")
+        break
+      }
+
       var changes = newCalls()
       if shownState != state {
         state = shownState
@@ -272,6 +280,9 @@ final class TestButton {
 
     /// The time that a button keeps its pressed state after a tap, in seconds, when it keeps it.
     static let pressedStateDuration: TimeInterval = 5
+
+    /// More waits than an input sets off, in a button that works.
+    static let waitLimit = 100
 
     static let states: [ButtonState] = [.normal, .hovered, .pressed, .selected, .disabled]
   }
