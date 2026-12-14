@@ -1,0 +1,727 @@
+//
+//  ButtonView+PressBehaviorTests.swift
+//  ComposéUI
+//
+//  Created by Honghao Zhang on 12/13/26.
+//  Copyright © 2024 Honghao Zhang.
+//
+//  MIT License
+//
+//  Copyright (c) 2024 Honghao Zhang (github.com/honghaoz)
+//
+//  Permission is hereby granted, free of charge, to any person obtaining a copy
+//  of this software and associated documentation files (the "Software"), to
+//  deal in the Software without restriction, including without limitation the
+//  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+//  sell copies of the Software, and to permit persons to whom the Software is
+//  furnished to do so, subject to the following conditions:
+//
+//  The above copyright notice and this permission notice shall be included in
+//  all copies or substantial portions of the Software.
+//
+//  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+//  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+//  IN THE SOFTWARE.
+//
+
+#if canImport(AppKit)
+import AppKit
+#endif
+#if canImport(UIKit)
+import UIKit
+#endif
+
+import ChouTiTest
+
+@testable import ComposeUI
+
+/// Pins what a button does today where the table of `ButtonView_EveryInputTests` doesn't tell: with inputs that follow
+/// one another, where a press counts, when the handlers are called and what the content is made for.
+final class ButtonView_PressBehaviorTests: XCTestCase {
+
+  // MARK: - Where A Press Counts
+
+  func test_press_nearTheButton() {
+    // given: a 100 by 100 button with a press down
+    let button = TestButton(.plain)
+    button.press(.began)
+    #if canImport(UIKit)
+    // a touch stays a press up to 60 points off the button
+    let distance: CGFloat = 60
+    #endif
+    #if canImport(AppKit)
+    // a click stays a press on the button only
+    let distance: CGFloat = 0
+    #endif
+
+    // when: the press moves past the distance that it stays a press for
+    button.press(.changed, at: CGPoint(x: 50, y: 100 + distance + 1))
+
+    // then: the button shows its normal state
+    expect(button.shownState) == .normal
+
+    // when: the press moves back within the distance
+    button.press(.changed, at: CGPoint(x: 50, y: 100 + distance - 1))
+
+    // then: the button shows its pressed state
+    expect(button.shownState) == .pressed
+
+    // when: the press is released there
+    button.press(.ended, at: CGPoint(x: 50, y: 100 + distance - 1))
+
+    // then: the button is tapped
+    expect(button.tapCount) == 1
+
+    // when: another press is released past the distance
+    button.press(.began)
+    button.press(.ended, at: CGPoint(x: 50, y: 100 + distance + 1))
+
+    // then: the button isn't tapped
+    expect(button.tapCount) == 1
+    expect(button.shownState) == .normal
+  }
+
+  // MARK: - Scroll View
+
+  #if canImport(UIKit)
+  func test_press_onAScrollingScrollView() {
+    for isDragging in [true, false] {
+      // given: a button on a scroll view that is dragged, or that slows down
+      let button = TestButton(.plain)
+      let scrollView = MockScrollView()
+      scrollView.addSubview(button.view)
+      scrollView.mockIsDragging = isDragging
+      scrollView.mockIsDecelerating = !isDragging
+      let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
+
+      // when: a press goes down on the button
+      button.press(.began)
+
+      // then: the button cancels the press, and doesn't show its pressed state
+      expect(cancels.count, "dragged: \(isDragging)") == 1
+      expect(button.shownState, "dragged: \(isDragging)") == .normal
+
+      // when: the press is cancelled
+      let outcome = button.outcome { button.press(.cancelled) }
+
+      // then: nothing is called
+      expect(outcome, "dragged: \(isDragging)") == "normal"
+    }
+  }
+
+  func test_press_movesWhileItsScrollViewScrolls() {
+    // given: a button on a scroll view, with a press down
+    let button = TestButton(.plain)
+    let scrollView = MockScrollView()
+    scrollView.addSubview(button.view)
+    let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
+    button.press(.began)
+    expect(cancels.count) == 0
+
+    // when: the scroll view begins to drag, and the press moves
+    scrollView.mockIsDragging = true
+    button.press(.changed)
+
+    // then: the button cancels the press, and shows its pressed state until the press is cancelled
+    expect(cancels.count) == 1
+    expect(button.shownState) == .pressed
+
+    // when: the press is cancelled
+    let outcome = button.outcome { button.press(.cancelled) }
+
+    // then: the button shows its normal state, and nothing is called
+    expect(outcome) == "normal"
+  }
+  #endif
+
+  // MARK: - Handlers And Content
+
+  func test_handlers_areCalledAfterTheStateChanges() {
+    let shownStateAtTap: [TestButton.Setup: ButtonState] = [
+      .plain: .normal,
+      .keepsPressedState: .pressed,
+      .doubleTap: .normal,
+      .doubleTapAndKeepsPressedState: .pressed,
+    ]
+    for setup in TestButton.Setup.allCases {
+      // given: a button
+      let button = TestButton(setup)
+
+      // when: it's tapped, and every wait ends
+      button.press(.began)
+      button.press(.ended)
+      button.clock.advance(by: 100)
+
+      // then: when the tap handler was called, the button already showed the state that follows the tap
+      expect(button.tapCount, "\(setup)") == 1
+      expect(button.shownStatesAtHandlers, "\(setup)") == [shownStateAtTap[setup]]
+    }
+
+    for setup in [TestButton.Setup.doubleTap, .doubleTapAndKeepsPressedState] {
+      // given: a button with a double tap handler
+      let button = TestButton(setup)
+
+      // when: it's tapped twice
+      button.press(.began)
+      button.press(.ended)
+      button.press(.began)
+      button.press(.ended)
+
+      // then: when the double tap handler was called, the button already showed its normal state
+      expect(button.doubleTapCount, "\(setup)") == 1
+      expect(button.shownStatesAtHandlers, "\(setup)") == [.normal]
+    }
+  }
+
+  func test_content_isMadeOnceForEachChangeOfTheShownState() {
+    for setup in TestButton.Setup.allCases {
+      // given: a button
+      let button = TestButton(setup)
+
+      // when: it's tapped, and every wait ends
+      button.press(.began)
+      button.press(.ended)
+      button.clock.advance(by: 100)
+
+      // then: the content was made for the pressed state and for the normal state, once each
+      expect(button.madeStates, "\(setup)") == [.pressed, .normal]
+    }
+
+    // a second press shows nothing new on a button that still shows the pressed state of the first one
+    let madeStates: [TestButton.Setup: [ButtonState]] = [
+      .plain: [.pressed, .normal, .pressed, .normal],
+      .keepsPressedState: [.pressed, .normal],
+      .doubleTap: [.pressed, .normal, .pressed, .normal],
+      .doubleTapAndKeepsPressedState: [.pressed, .normal],
+    ]
+    for setup in TestButton.Setup.allCases {
+      // given: a button
+      let button = TestButton(setup)
+
+      // when: it's tapped twice, a second apart, and every wait ends
+      button.press(.began)
+      button.press(.ended)
+      button.clock.advance(by: 1)
+      button.press(.began)
+      button.press(.ended)
+      button.clock.advance(by: 100)
+
+      // then: the content was made once for each change of the state that the button shows
+      expect(button.madeStates, "\(setup)") == madeStates[setup]
+    }
+  }
+
+  // MARK: - More Than One Input
+
+  func test_viewReusedDuringAPress_theReleaseTapsTheNewButton() {
+    // given: a button with a press down, whose view starts showing another button, with its own tap handler
+    let button = TestButton(.plain)
+    button.press(.began)
+    var newButtonTapCount = 0
+    button.view.resetInput()
+    button.view.configure(content: { _, _ in Empty() }, onTap: { newButtonTapCount += 1 })
+    button.view.refresh(animated: false)
+
+    // when: the press is released
+    button.press(.ended)
+
+    // then: the new button's tap handler is called, though the press began on the button before it
+    expect(newButtonTapCount) == 1
+    expect(button.tapCount) == 0
+  }
+
+  func test_pressBeginsAgainDuringAPress_isASecondPress() {
+    // given: a button with a double tap handler and a press down
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+
+    // when: the press begins again without having ended, and is released
+    button.press(.began)
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the double tap handler is called
+    expect(outcome) == "normal, double tap"
+  }
+
+  func test_doubleTapHandler_removedDuringTheFirstPress() {
+    // given: a button with a double tap handler and a press down
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+
+    // when: the handler is removed, and the press is released during the wait for a second press
+    button.view.onDoubleTap = nil
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the tap handler is called at once
+    expect(outcome) == "normal, tap"
+  }
+
+  func test_doubleTapHandler_removedDuringTheWait() {
+    // given: a button whose tap waits for a second press
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+    button.press(.ended)
+    button.clock.advance(by: 1)
+
+    // when: the handler is removed, and a second press goes down and stays down
+    button.view.onDoubleTap = nil
+    let outcome = button.outcome { button.press(.began) }
+
+    // then: the wait goes on, and when it ends, the tap handler is called and the button shows its normal state
+    expect(outcome) == "pressed | +2s normal, tap"
+
+    // when: the press is released
+    let releaseOutcome = button.outcome { button.press(.ended) }
+
+    // then: the tap handler is called again
+    expect(releaseOutcome) == "normal, tap"
+  }
+
+  func test_doubleTapHandler_removedDuringTheSecondPress() {
+    // given: a button with a double tap handler and a second press down
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+    button.press(.ended)
+    button.press(.began)
+
+    // when: the handler is removed, and the press is released
+    button.view.onDoubleTap = nil
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the tap handler is called once
+    expect(outcome) == "normal, tap"
+  }
+
+  func test_doubleTapHandler_setDuringAPress() {
+    // given: a button without a double tap handler, with a press down
+    let button = TestButton(.plain)
+    button.press(.began)
+
+    // when: a double tap handler is set, and the press is released
+    button.view.onDoubleTap = {}
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the tap handler is called at once, since no wait for a second press began with the press
+    expect(outcome) == "normal, tap"
+  }
+
+  func test_pressedStateDuration_changedWhileATapWaits() {
+    // given: a button that keeps its pressed state after a tap, whose tap waits for a second press
+    let button = TestButton(.doubleTapAndKeepsPressedState)
+    button.press(.began)
+    button.press(.ended)
+
+    // when: the button stops keeping its pressed state after a tap, and the wait ends
+    button.view.pressedStateDurationAfterTap = nil
+    let outcome = button.outcome {}
+
+    // then: the button shows its pressed state until the tap, and no longer
+    expect(outcome) == "pressed | +3s normal, tap"
+
+    // given: a button that doesn't keep its pressed state after a tap, whose tap waits for a second press
+    let other = TestButton(.doubleTap)
+    other.press(.began)
+    other.press(.ended)
+
+    // when: the button starts keeping its pressed state for 5 seconds after a tap, and the wait ends
+    other.view.pressedStateDurationAfterTap = 5
+    let otherOutcome = other.outcome {}
+
+    // then: the button shows its normal state until the tap, and its pressed state for 5 seconds after it
+    expect(otherOutcome) == "normal | +3s pressed, tap | +8s normal"
+  }
+
+  func test_pressThatEnded_leavesTheButtonAsNew() {
+    // a button with a double tap handler, which keeps its pressed state after a tap, has every wait that a press can
+    // leave behind
+    let setup = TestButton.Setup.doubleTapAndKeepsPressedState
+    func tap(_ button: TestButton) {
+      button.press(.began)
+      button.press(.ended)
+    }
+    // a press released after the wait for a second press taps at once, and the button keeps its pressed state
+    func tapAfterTheWait(_ button: TestButton) {
+      button.press(.began)
+      button.clock.advance(by: 3)
+      button.press(.ended)
+    }
+
+    let endings: [(name: String, run: (TestButton) -> Void)] = [
+      ("a press was cancelled", { button in
+        button.press(.began)
+        button.clock.advance(by: 1)
+        button.press(.cancelled)
+      }),
+      ("a press was released off the button", { button in
+        button.press(.began)
+        button.clock.advance(by: 1)
+        button.press(.ended, at: TestButton.pointOffButton)
+      }),
+      ("the view was reused during a press", { button in
+        button.press(.began)
+        button.clock.advance(by: 1)
+        button.reuseView()
+      }),
+      ("a tap, and its waits ended", { button in
+        tap(button)
+        button.clock.advance(by: 100)
+      }),
+      ("a double tap", { button in
+        tap(button)
+        button.clock.advance(by: 1)
+        tap(button)
+      }),
+      ("a second press was cancelled", { button in
+        tap(button)
+        button.clock.advance(by: 1)
+        button.press(.began)
+        button.press(.cancelled)
+      }),
+      ("the view was reused while a tap waited", { button in
+        tap(button)
+        button.clock.advance(by: 1)
+        button.reuseView()
+      }),
+      ("a press during the kept pressed state was cancelled", { button in
+        tapAfterTheWait(button)
+        button.clock.advance(by: 1)
+        button.press(.began)
+        button.press(.cancelled)
+      }),
+      ("the view was reused during the kept pressed state", { button in
+        tapAfterTheWait(button)
+        button.clock.advance(by: 1)
+        button.reuseView()
+      }),
+    ]
+    let nextInputs: [(name: String, send: (TestButton) -> Void)] = [
+      ("nothing", { _ in }),
+      ("a press goes down", { $0.press(.began) }),
+      ("a tap", tap),
+      ("a release", { $0.press(.ended) }),
+    ]
+
+    for ending in endings {
+      for nextInput in nextInputs {
+        // given: a button whose press ended, and a new button
+        let button = TestButton(setup)
+        ending.run(button)
+        let newButton = TestButton(setup)
+
+        // when: the same input comes to both
+        let outcome = button.outcome { nextInput.send(button) }
+        let newOutcome = newButton.outcome { nextInput.send(newButton) }
+
+        // then: they do the same
+        expect(outcome, "\(nextInput.name) after \(ending.name)") == newOutcome
+      }
+    }
+  }
+
+  func test_reuseAndSelection_showAtTheNextRefresh() {
+    // given: a button with a press down
+    let button = TestButton(.plain)
+    button.press(.began)
+
+    // when: its view starts showing another button
+    button.view.resetInput()
+
+    // then: the content isn't made again before the view refreshes for the other button
+    expect(button.madeStates) == [.pressed]
+    expect(button.shownState) == .pressed
+
+    // when: the view refreshes
+    button.view.refresh(animated: false)
+
+    // then: the button shows its normal state
+    expect(button.shownState) == .normal
+
+    // when: the button is selected
+    button.view.isSelected = true
+
+    // then: the content isn't made again before the view refreshes
+    expect(button.madeStates) == [.pressed, .normal]
+    expect(button.shownState) == .normal
+
+    // when: the view refreshes
+    button.view.refresh(animated: false)
+
+    // then: the button shows its selected state
+    expect(button.shownState) == .selected
+  }
+
+  func test_buttonReleasedDuringAWait() {
+    for setup in [TestButton.Setup.keepsPressedState, .doubleTap] {
+      // given: a tapped button that keeps its pressed state, or whose tap waits for a second press, and is released
+      var tapCount = 0
+      var clock: ManualClock?
+      weak var view: ButtonView?
+      autoreleasepool {
+        let button = TestButton(setup, onTap: { tapCount += 1 })
+        button.press(.began)
+        button.press(.ended)
+        clock = button.clock
+        view = button.view
+      }
+      let tapCountBefore = tapCount
+      expect(view, "\(setup)") == nil
+
+      // when: the wait ends
+      clock?.advance(by: 100)
+
+      // then: nothing is called
+      expect(tapCount, "\(setup)") == tapCountBefore
+    }
+  }
+
+  // MARK: - Pointer
+
+  #if canImport(AppKit)
+  func test_pointer_duringAPress() {
+    // given: a button under the pointer, with a press down
+    let button = TestButton(.plain)
+    button.hover(true)
+    button.press(.began)
+    expect(button.shownState) == .pressed
+
+    // when: the pointer moves off the button, with the press still down on it
+    button.hover(false)
+
+    // then: the button shows its pressed state
+    expect(button.shownState) == .pressed
+
+    // when: the press moves off the button
+    button.press(.changed, at: TestButton.pointOffButton)
+
+    // then: the button shows its normal state
+    expect(button.shownState) == .normal
+
+    // when: the pointer moves onto the button, with the press still down off it
+    button.hover(true)
+
+    // then: the button shows its hovered state
+    expect(button.shownState) == .hovered
+
+    // when: the press moves onto the button, and is released
+    button.press(.changed)
+    button.press(.ended)
+
+    // then: the button is tapped, and shows its hovered state
+    expect(button.tapCount) == 1
+    expect(button.shownState) == .hovered
+
+    // when: the pointer moves off the button
+    button.hover(false)
+
+    // then: the button shows its normal state, and its content was made once for each change
+    expect(button.shownState) == .normal
+    expect(button.madeStates) == [.hovered, .pressed, .normal, .hovered, .pressed, .hovered, .normal]
+  }
+
+  func test_pointer_selected() {
+    // given: a selected button
+    let button = TestButton(.plain)
+    button.view.isSelected = true
+    button.view.refresh(animated: false)
+
+    // when: the pointer moves onto the button
+    button.hover(true)
+
+    // then: the button shows its selected state
+    expect(button.shownState) == .selected
+
+    // when: the button is deselected
+    button.view.isSelected = false
+    button.view.refresh(animated: false)
+
+    // then: the button shows its hovered state
+    expect(button.shownState) == .hovered
+  }
+
+  func test_pointer_leavesWhileTheButtonKeepsItsPressedState() {
+    // a button keeps its pressed state until its tap while the tap waits for a second press, then for its duration
+    let outcomes: [TestButton.Setup: String] = [
+      .keepsPressedState: "pressed | +5s normal",
+      .doubleTapAndKeepsPressedState: "pressed | +3s tap | +8s normal",
+    ]
+    for (setup, expectedOutcome) in outcomes {
+      // given: a button under the pointer, tapped, which keeps its pressed state
+      let button = TestButton(setup)
+      button.hover(true)
+      button.press(.began)
+      button.press(.ended)
+      expect(button.shownState, "\(setup)") == .pressed
+
+      // when: the pointer moves off the button, and every wait ends
+      let outcome = button.outcome { button.hover(false) }
+
+      // then: the button keeps its pressed state as long as it would, then shows its normal state, not its hovered one
+      expect(outcome, "\(setup)") == expectedOutcome
+    }
+  }
+  #endif
+
+  // MARK: - Key Equivalent
+
+  #if canImport(AppKit)
+  func test_keyEquivalent_heldKey() {
+    // given: a button
+    let button = TestButton(.plain)
+
+    // when: a key equivalent is held, which sends 5 key events, 0.06 seconds apart
+    var tapCounts: [Int] = []
+    for index in 0 ..< 5 {
+      button.pressKeyEquivalent(isARepeat: index > 0)
+      tapCounts.append(button.tapCount)
+      button.clock.advance(by: 0.06)
+    }
+    button.clock.advance(by: 100)
+
+    // then: each event taps the button 0.1 seconds after it, and the button shows its normal state between the presses
+    expect(tapCounts) == [0, 0, 1, 2, 3]
+    expect(button.tapCount) == 5
+    expect(button.madeStates) == [.pressed, .normal, .pressed, .normal, .pressed, .normal, .pressed, .normal]
+  }
+
+  func test_keyEquivalent_duringAPress() {
+    // given: a button with a press down
+    let button = TestButton(.plain)
+    button.press(.began)
+
+    // when: a key equivalent presses the button
+    let outcome = button.outcome { button.pressKeyEquivalent() }
+
+    // then: when the key's press ends, the button is tapped, and shows its normal state with the press still down
+    expect(outcome) == "pressed | +0.1s normal, tap"
+
+    // when: the press is released
+    let releaseOutcome = button.outcome { button.press(.ended) }
+
+    // then: the button is tapped again
+    expect(releaseOutcome) == "normal, tap"
+  }
+
+  func test_keyEquivalent_doubleTapHandler() {
+    // given: a button with a double tap handler
+    let button = TestButton(.doubleTap)
+
+    // when: a key equivalent presses the button
+    button.pressKeyEquivalent()
+
+    // then: the button has no double tap handler during the key's press
+    expect(button.view.onDoubleTap == nil) == true
+
+    // when: the key's press ends, and the button is tapped twice
+    button.clock.advance(by: 0.1)
+    button.press(.began)
+    button.press(.ended)
+    button.press(.began)
+    button.press(.ended)
+
+    // then: the button has its double tap handler again
+    expect(button.doubleTapCount) == 1
+  }
+
+  func test_keyEquivalent_doubleTapHandlerSetDuringTheKeysPress() {
+    // given: a button without a double tap handler, pressed by a key equivalent
+    let button = TestButton(.plain)
+    button.pressKeyEquivalent()
+
+    // when: a double tap handler is set during the key's press, and the press ends
+    button.view.onDoubleTap = {}
+    button.clock.advance(by: 0.1)
+
+    // then: the button has the double tap handler that it had before the key's press, which is none
+    expect(button.view.onDoubleTap == nil) == true
+  }
+
+  func test_keyEquivalent_viewReusedDuringTheKeysPress_tapsTheNewButton() {
+    // given: a button pressed by a key equivalent, whose view starts showing another button, with its own tap handler
+    let button = TestButton(.plain)
+    button.pressKeyEquivalent()
+    var newButtonTapCount = 0
+    button.view.resetInput()
+    button.view.configure(content: { _, _ in Empty() }, onTap: { newButtonTapCount += 1 })
+    button.view.refresh(animated: false)
+
+    // when: the key's press ends
+    button.clock.advance(by: 0.1)
+
+    // then: the new button's tap handler is called, though the key pressed the button before it
+    expect(newButtonTapCount) == 1
+    expect(button.tapCount) == 0
+  }
+
+  func test_keyEquivalent_keepsTheButtonUntilTheKeysPressEnds() {
+    // given: a button pressed by a key equivalent, and released
+    var tapCount = 0
+    var clock: ManualClock?
+    weak var view: ButtonView?
+    autoreleasepool {
+      let button = TestButton(.plain, onTap: { tapCount += 1 })
+      button.pressKeyEquivalent()
+      clock = button.clock
+      view = button.view
+    }
+
+    // then: the key's press keeps the view
+    expect(view) != nil
+
+    // when: the key's press ends
+    autoreleasepool {
+      clock?.advance(by: 0.1)
+    }
+
+    // then: the tap handler is called, and the view is gone
+    expect(tapCount) == 1
+    expect(view) == nil
+  }
+  #endif
+}
+
+#if canImport(UIKit)
+/// Counts the times that a gesture is cancelled, which turns its recognizer off and on again.
+private final class GestureCancelRecorder {
+
+  /// The number of times that the gesture was cancelled.
+  private(set) var count = 0
+
+  private var observation: NSKeyValueObservation?
+
+  init(_ gestureRecognizer: GestureRecognizer) {
+    var isEnabled = gestureRecognizer.isEnabled
+    observation = gestureRecognizer.observe(\.isEnabled, options: [.new]) { [weak self] _, change in
+      guard let newValue = change.newValue else {
+        return
+      }
+      if !isEnabled, newValue {
+        self?.count += 1
+      }
+      isEnabled = newValue
+    }
+  }
+
+  deinit {
+    observation?.invalidate()
+  }
+}
+
+/// A scroll view whose scrolling can be set.
+private final class MockScrollView: UIScrollView {
+
+  var mockIsDragging = false
+  var mockIsDecelerating = false
+
+  override var isDragging: Bool {
+    mockIsDragging
+  }
+
+  override var isDecelerating: Bool {
+    mockIsDecelerating
+  }
+}
+#endif

@@ -189,4 +189,39 @@ final class DelaySchedulerTests: XCTestCase {
     expect(ran) == ["negative at 2.0", "zero at 2.0"]
     expect(clock.now) == 2
   }
+
+  func test_manualClock_advanceToNextWork() {
+    // given: a manual clock with work for three times, two of them the same, one of which schedules more work, and
+    // with cancelled work
+    let clock = ManualClock()
+    var ran: [String] = []
+    _ = clock.schedule(after: 3) { ran.append("3 at \(clock.now)") }
+    _ = clock.schedule(after: 1) {
+      ran.append("1 at \(clock.now)")
+      _ = clock.schedule(after: 1) { ran.append("inner at \(clock.now)") }
+    }
+    _ = clock.schedule(after: 3) { ran.append("3 again at \(clock.now)") }
+    clock.schedule(after: 2.5) { ran.append("cancelled") }.cancel()
+    expect(clock.hasScheduledWork) == true
+
+    // when: move the time to the next work, until there's none
+    var steps: [[String]] = []
+    while clock.advanceToNextWork() {
+      steps.append(ran)
+      ran = []
+    }
+
+    // then: each move runs one work at its time: the soonest, and for the same time, the one scheduled first
+    expect(steps) == [["1 at 1.0"], ["inner at 2.0"], ["3 at 3.0"], ["3 again at 3.0"]]
+    expect(clock.now) == 3
+    expect(clock.hasScheduledWork) == false
+
+    // when: move the time to the next work again
+    let moved = clock.advanceToNextWork()
+
+    // then: nothing runs, and the time stays
+    expect(moved) == false
+    expect(ran) == []
+    expect(clock.now) == 3
+  }
 }

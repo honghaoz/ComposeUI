@@ -47,6 +47,11 @@ final class ManualClock: DelayScheduler {
   /// The work that waits for its time, in the order that it was scheduled.
   private var works: [Work] = []
 
+  /// Whether work is scheduled.
+  var hasScheduledWork: Bool {
+    !works.isEmpty
+  }
+
   func schedule(after delay: TimeInterval, _ block: @escaping () -> Void) -> ScheduledWork {
     let work = Work(time: now + delay, block: block, clock: self)
     works.append(work)
@@ -62,12 +67,35 @@ final class ManualClock: DelayScheduler {
   func advance(by interval: TimeInterval) {
     precondition(interval >= 0, "the time only moves forward")
     let end = now + interval
-    while let work = works.filter({ $0.time <= end }).min(by: { $0.time < $1.time }) {
-      works.removeAll { $0 === work }
-      now = max(now, work.time)
-      work.block()
+    while let work = nextWork, work.time <= end {
+      run(work)
     }
     now = end
+  }
+
+  /// Moves the time to the next scheduled work, and runs it.
+  ///
+  /// A test calls it until it returns `false` to look at the state after each wait, without knowing the waits' times.
+  ///
+  /// - Returns: Whether work was scheduled.
+  func advanceToNextWork() -> Bool {
+    guard let work = nextWork else {
+      return false
+    }
+    run(work)
+    return true
+  }
+
+  /// The work that runs next: the soonest, and of the work for the same time, the one scheduled first.
+  private var nextWork: Work? {
+    works.min { $0.time < $1.time }
+  }
+
+  /// Runs scheduled work at its time.
+  private func run(_ work: Work) {
+    works.removeAll { $0 === work }
+    now = max(now, work.time)
+    work.block()
   }
 
   private func cancel(_ work: Work) {
