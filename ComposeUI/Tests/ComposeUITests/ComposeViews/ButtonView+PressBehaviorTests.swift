@@ -541,6 +541,28 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // then: the button shows its hovered state
     expect(button.shownState) == .hovered
   }
+
+  func test_pointer_leavesWhileTheButtonKeepsItsPressedState() {
+    // a button keeps its pressed state until its tap while the tap waits for a second press, then for its duration
+    let outcomes: [TestButton.Setup: String] = [
+      .keepsPressedState: "pressed | +5s normal",
+      .doubleTapAndKeepsPressedState: "pressed | +3s tap | +8s normal",
+    ]
+    for (setup, expectedOutcome) in outcomes {
+      // given: a button under the pointer, tapped, which keeps its pressed state
+      let button = TestButton(setup)
+      button.hover(true)
+      button.press(.began)
+      button.press(.ended)
+      expect(button.shownState, "\(setup)") == .pressed
+
+      // when: the pointer moves off the button, and every wait ends
+      let outcome = button.outcome { button.hover(false) }
+
+      // then: the button keeps its pressed state as long as it would, then shows its normal state, not its hovered one
+      expect(outcome, "\(setup)") == expectedOutcome
+    }
+  }
   #endif
 
   // MARK: - Key Equivalent
