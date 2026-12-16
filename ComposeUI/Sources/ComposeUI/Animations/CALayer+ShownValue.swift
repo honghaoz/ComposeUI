@@ -57,9 +57,10 @@ extension CALayer {
   /// The value a key path shows at a time, computed from the model value and the key path's keyed animations, see
   /// `shownValue(forKeyPath:)`.
   ///
-  /// An animation that hasn't been committed yet shows its start. When an animation that shows can't be computed, such
-  /// as a keyframe animation, a group, or one that repeats, the value is read from `presentation()` instead, which is
-  /// for the time of the transaction's first presentation read, and is `nil` before the layer is first committed.
+  /// An animation that hasn't been committed yet and has no begin time shows its start. When an animation that shows
+  /// can't be computed, such as a keyframe animation, a group, or one that repeats, the value is read from
+  /// `presentation()` instead, which is for the time of the transaction's first presentation read, and is `nil` before
+  /// the layer is first committed.
   ///
   /// - Parameters:
   ///   - keyPath: The key path.
