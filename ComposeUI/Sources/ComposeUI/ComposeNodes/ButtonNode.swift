@@ -159,6 +159,8 @@ public struct ButtonNode: ComposeNode {
 
   /// Set how long the button keeps showing `.pressed` after a tap, such as while what the tap opens animates in.
   ///
+  /// A button that keeps its pressed state doesn't detect double taps: each tap performs the tap action at once.
+  ///
   /// - Parameter duration: The duration. `nil` ends the pressed state with the tap.
   public consuming func pressedStateDurationAfterTap(_ duration: TimeInterval?) -> Self {
     pressedStateDurationAfterTap = duration

@@ -52,7 +52,8 @@ final class TestButton {
     /// A tap handler and a double tap handler, which waits 3 seconds for a second press.
     case doubleTap
 
-    /// A tap handler and a double tap handler, and the pressed state kept after a tap.
+    /// A tap handler and a double tap handler, and the pressed state kept after a tap, so the button detects no double
+    /// tap.
     case doubleTapAndKeepsPressedState
 
     var hasDoubleTap: Bool {
@@ -75,6 +76,11 @@ final class TestButton {
            .doubleTapAndKeepsPressedState:
         return true
       }
+    }
+
+    /// Whether the button waits for a second tap, which a button that keeps its pressed state after a tap doesn't.
+    var detectsDoubleTap: Bool {
+      hasDoubleTap && !keepsPressedState
     }
   }
 
