@@ -45,7 +45,8 @@ extension CALayer {
   ///
   /// - Parameter keyPath: The key path.
   /// - Returns: The value.
-  func shownValue(forKeyPath keyPath: String) -> Any? {
+  @_spi(Private)
+  public func shownValue(forKeyPath keyPath: String) -> Any? {
     // a key path usually has nothing animating, so its model value is returned without reading the clock, which
     // converts the time through every layer up the tree
     guard let animations = animationSequence(forKeyPath: keyPath) else {
