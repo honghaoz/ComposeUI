@@ -42,7 +42,7 @@ import ChouTiTest
 /// Pins what a button does today with each input in each phase of a press, whether or not it's meant, so that a change
 /// to how `ButtonView` keeps its state shows as a changed outcome.
 ///
-/// Each test is a table for one setup of a button: for each phase that the button can be in, what it does with each
+/// Each test is a table for a setup of a button: for each phase that the button can be in, what it does with each
 /// input, as the text that `TestButton.outcome(of:)` returns. `"pressed | +2s tap | +7s normal"` is a button that shows
 /// its pressed state right after the input, calls its tap handler 2 seconds later, and shows its normal state 7 seconds
 /// after the input. The waits differ, so that the times tell them apart: 3 seconds for a second press, 5 seconds of
@@ -196,6 +196,10 @@ final class ButtonView_EveryInputTests: XCTestCase {
 
     // then: a button in each phase does it
     check(.keepsPressedState, outcomes)
+
+    // then: so does a button that has a double tap handler too, since a button that keeps its pressed state detects no
+    // double tap
+    check(.doubleTapAndKeepsPressedState, outcomes)
   }
 
   func test_everyInputInEveryPhase_doubleTap() {
@@ -303,128 +307,6 @@ final class ButtonView_EveryInputTests: XCTestCase {
 
     // then: a button in each phase does it
     check(.doubleTap, outcomes)
-  }
-
-  func test_everyInputInEveryPhase_doubleTapAndKeepsPressedState() {
-    // given: what a button with a double tap handler, which keeps its pressed state after a tap, does with each input
-    // in each phase
-    let outcomes: [Phase: [Input: String]] = [
-      .noPress: [
-        .pressBegins: "pressed",
-        .pressMovesOffButton: "normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed, tap | +5s normal",
-        .pressEndsOffButton: "normal",
-        .pressIsCancelled: "normal",
-        .nothing: "normal",
-        .viewIsReused: "normal",
-        .selected: "selected",
-        .pointerEnters: "hovered",
-        .keyEquivalent: "pressed | +0.1s tap | +5.1s normal",
-        .accessibilityPress: "pressed, tap | +5s normal",
-      ],
-      .pressDown: [
-        .pressBegins: "pressed",
-        .pressMovesOffButton: "normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed | +2s tap | +7s normal",
-        .pressEndsOffButton: "normal",
-        .pressIsCancelled: "normal",
-        .nothing: "pressed",
-        .viewIsReused: "normal",
-        .selected: "pressed",
-        .pointerEnters: "pressed",
-        .keyEquivalent: "pressed | +0.1s tap | +5.1s normal",
-        .accessibilityPress: "pressed, tap | +5s normal",
-      ],
-      .pressDownOffButton: [
-        .pressBegins: "pressed",
-        .pressMovesOffButton: "normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed | +2s tap | +7s normal",
-        .pressEndsOffButton: "normal",
-        .pressIsCancelled: "normal",
-        .nothing: "normal",
-        .viewIsReused: "normal",
-        .selected: "selected",
-        .pointerEnters: "hovered",
-        .keyEquivalent: "pressed | +0.1s tap | +5.1s normal",
-        .accessibilityPress: "pressed, tap | +5s normal",
-      ],
-      .pressDownAfterTheDoubleTapWait: [
-        .pressBegins: "pressed",
-        .pressMovesOffButton: "normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed, tap | +5s normal",
-        .pressEndsOffButton: "normal",
-        .pressIsCancelled: "normal",
-        .nothing: "pressed",
-        .viewIsReused: "normal",
-        .selected: "pressed",
-        .pointerEnters: "pressed",
-        .keyEquivalent: "pressed | +0.1s tap | +5.1s normal",
-        .accessibilityPress: "pressed, tap | +5s normal",
-      ],
-      .tapWaitsForASecondPress: [
-        .pressBegins: "pressed",
-        .pressMovesOffButton: "pressed | +2s tap | +7s normal",
-        .pressMovesOntoButton: "pressed | +2s tap | +7s normal",
-        .pressEndsOnButton: "pressed | +2s tap | +7s normal",
-        .pressEndsOffButton: "normal",
-        .pressIsCancelled: "normal",
-        .nothing: "pressed | +2s tap | +7s normal",
-        .viewIsReused: "normal",
-        .selected: "pressed | +2s tap | +7s selected",
-        .pointerEnters: "pressed | +2s tap | +7s hovered",
-        .keyEquivalent: "pressed | +0.1s tap | +5.1s normal",
-        .accessibilityPress: "pressed, tap | +5s normal",
-      ],
-      .secondPressDown: [
-        .pressBegins: "pressed",
-        .pressMovesOffButton: "normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "normal, double tap",
-        .pressEndsOffButton: "normal",
-        .pressIsCancelled: "normal",
-        .nothing: "pressed",
-        .viewIsReused: "normal",
-        .selected: "pressed",
-        .pointerEnters: "pressed",
-        .keyEquivalent: "pressed | +0.1s tap | +5.1s normal",
-        .accessibilityPress: "pressed, tap | +5s normal",
-      ],
-      .keepsPressedStateAfterATap: [
-        .pressBegins: "pressed",
-        .pressMovesOffButton: "pressed | +4s normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed, tap | +5s normal",
-        .pressEndsOffButton: "pressed | +4s normal",
-        .pressIsCancelled: "pressed | +4s normal",
-        .nothing: "pressed | +4s normal",
-        .viewIsReused: "normal",
-        .selected: "pressed | +4s selected",
-        .pointerEnters: "pressed | +4s hovered",
-        .keyEquivalent: "pressed | +0.1s tap | +5.1s normal",
-        .accessibilityPress: "pressed, tap | +5s normal",
-      ],
-      .keyEquivalentDown: [
-        .pressBegins: "pressed | +0.1s tap | +5.1s normal",
-        .pressMovesOffButton: "normal | +0.1s pressed, tap | +5.1s normal",
-        .pressMovesOntoButton: "pressed | +0.1s tap | +5.1s normal",
-        .pressEndsOnButton: "pressed, tap | +0.1s tap | +5.1s normal",
-        .pressEndsOffButton: "normal | +0.1s pressed, tap | +5.1s normal",
-        .pressIsCancelled: "normal | +0.1s pressed, tap | +5.1s normal",
-        .nothing: "pressed | +0.1s tap | +5.1s normal",
-        .viewIsReused: "normal | +0.1s pressed, tap | +5.1s normal",
-        .selected: "pressed | +0.1s tap | +5.1s selected",
-        .pointerEnters: "pressed | +0.1s tap | +5.1s hovered",
-        .keyEquivalent: "pressed | +0.1s tap | +0.1s tap | +5.1s normal",
-        .accessibilityPress: "pressed, tap | +0.1s tap | +5.1s normal",
-      ],
-    ]
-
-    // then: a button in each phase does it
-    check(.doubleTapAndKeepsPressedState, outcomes)
   }
 
   // MARK: - A Press In Another State
@@ -570,7 +452,7 @@ private enum Phase: CaseIterable {
     case .pressDownAfterTheDoubleTapWait,
          .tapWaitsForASecondPress,
          .secondPressDown:
-      return setup.hasDoubleTap
+      return setup.detectsDoubleTap
     case .keepsPressedStateAfterATap:
       return setup.keepsPressedState
     case .keyEquivalentDown:

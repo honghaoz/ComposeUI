@@ -135,6 +135,9 @@ public struct ButtonNode: ComposeNode {
 
   /// Set the action to perform when the button is double tapped.
   ///
+  /// The action isn't performed on a button that keeps its pressed state after a tap, with
+  /// `pressedStateDurationAfterTap(_:)`.
+  ///
   /// - Parameter block: The action to perform when the button is double tapped.
   public consuming func onDoubleTap(block: @escaping () -> Void) -> Self {
     onDoubleTap = block
@@ -158,6 +161,8 @@ public struct ButtonNode: ComposeNode {
   }
 
   /// Set how long the button keeps showing `.pressed` after a tap, such as while what the tap opens animates in.
+  ///
+  /// A button that keeps its pressed state doesn't detect double taps: each tap performs the tap action at once.
   ///
   /// - Parameter duration: The duration. `nil` ends the pressed state with the tap.
   public consuming func pressedStateDurationAfterTap(_ duration: TimeInterval?) -> Self {
