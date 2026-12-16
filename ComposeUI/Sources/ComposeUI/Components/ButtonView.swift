@@ -84,16 +84,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   private let scheduler = MainQueueScheduler()
   #endif
 
-  /// How long the button keeps showing `.pressed` after a press is released.
-  private var pressedStateKeep: PressedStateKeep = .none {
+  /// The work that ends the pressed state kept after a tap, while the button keeps it.
+  private var keptPressedState: ScheduledWork? {
     didSet {
-      switch oldValue {
-      case .none,
-           .untilTap:
-        break
-      case .untilDeadline(let task):
-        task.cancel()
-      }
+      oldValue?.cancel()
     }
   }
 
@@ -227,7 +221,57 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   ///
   ///  First up is before the double-tap delay, and second down comes in time, then it's a double tap
 
-  private var isDoubleTap: Bool = false
+  /// Where a button is in telling a tap from a double tap.
+  private enum DoubleTapPhase {
+
+    /// No press is being told apart.
+    case idle
+
+    /// A first press went down, and the wait for a second press runs.
+    case firstPress(wait: ScheduledWork)
+
+    /// The first press was released during the wait, and its tap waits for the rest of it.
+    ///
+    /// The button keeps showing `.pressed` until the tap, if it kept the pressed state after a tap at the release.
+    case tapWaiting(wait: ScheduledWork, keepsPressedState: Bool)
+
+    /// A press went down during the wait, so its release is a double tap.
+    case secondPress
+
+    /// The wait for a second press, while it runs.
+    var wait: ScheduledWork? {
+      switch self {
+      case .firstPress(let wait),
+           .tapWaiting(let wait, _):
+        return wait
+      case .idle,
+           .secondPress:
+        return nil
+      }
+    }
+
+    /// Whether the button keeps showing `.pressed` until the tap that waits.
+    var keepsPressedState: Bool {
+      switch self {
+      case .tapWaiting(_, let keepsPressedState):
+        return keepsPressedState
+      case .idle,
+           .firstPress,
+           .secondPress:
+        return false
+      }
+    }
+  }
+
+  /// Where the button is in telling a tap from a double tap.
+  private var doubleTapPhase: DoubleTapPhase = .idle {
+    didSet {
+      // a wait ends with its phase, unless the next phase goes on with it
+      if let wait = oldValue.wait, wait !== doubleTapPhase.wait {
+        wait.cancel()
+      }
+    }
+  }
 
   #if canImport(UIKit)
   @objc private func handlePress() {
@@ -250,19 +294,22 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       #endif
 
       if onDoubleTap != nil {
-        if doubleTapTimeoutTask != nil {
-          // there's a double-tap timeout task, this means the second down is before the double-tap timeout
-          // we should mark this session as a double tap
-          isDoubleTap = true
-          cancelDoubleTapTimeoutTask()
-        } else {
-          // there's no double-tap timeout task, this is the first down
-          scheduleDoubleTapTimeoutTask()
+        switch doubleTapPhase {
+        case .idle:
+          // no wait runs, so this is the first down
+          doubleTapPhase = .firstPress(wait: makeDoubleTapWait())
+        case .firstPress,
+             .tapWaiting:
+          // a wait runs, so this down is before its end: the press is the second one of a double tap
+          doubleTapPhase = .secondPress
+        case .secondPress:
+          // a second press that goes down again stays one
+          break
         }
       }
 
       // a new press shows itself, so the pressed state kept after an earlier tap ends
-      pressedStateKeep = .none
+      endKeptPressedState()
       buttonState = .pressed
       updateShownState()
 
@@ -297,31 +344,25 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
       if onDoubleTap != nil {
         // double tap mode
-        if isDoubleTap {
+        switch doubleTapPhase {
+        case .secondPress:
           // this is the second up, trigger double tap action
           reset()
           triggerHapticFeedback()
           onDoubleTap?()
-        } else {
-          // this is the first up
-          if doubleTapTimeoutTask != nil {
-            // there's a double-tap timeout task, this means the first up is before the double-tap timeout
-            // we should schedule the single tap action
+        case .firstPress(let wait),
+             .tapWaiting(let wait, _):
+          // a wait runs, so the first up is before its end: the tap waits for the rest of it
 
-            // the pressed state is kept from the release until the tap, which keeps it for its own duration
-            if keepsPressedStateAfterTap {
-              pressedStateKeep = .untilTap
-            }
-            buttonState = buttonResetState
-            updateShownState()
-            doubleTapTimeoutBlock = { [weak self] in
-              self?.tap()
-            }
-          } else {
-            // there's no double-tap timeout task, this means the first up is after the double-tap timeout
-            // we can trigger the single tap action directly
-            tap()
-          }
+          // the pressed state is kept from the release until the tap, which keeps it for its own duration
+          let keepsPressedState = doubleTapPhase.keepsPressedState || keepsPressedStateAfterTap
+          doubleTapPhase = .tapWaiting(wait: wait, keepsPressedState: keepsPressedState)
+          buttonState = buttonResetState
+          updateShownState()
+        case .idle:
+          // no wait runs, so the first up is after its end
+          // we can trigger the single tap action directly
+          tap()
         }
       } else {
         // single tap mode
@@ -367,8 +408,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   private func reset(refreshesNow: Bool = true) {
     buttonState = buttonResetState
 
-    isDoubleTap = false
-    cancelDoubleTapTimeoutTask()
+    // no tap comes after a wait that ends here, so the pressed state kept until the tap ends with it
+    doubleTapPhase = .idle
 
     updateShownState(refreshesNow: refreshesNow)
   }
@@ -377,7 +418,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   ///
   /// Used when the view starts showing another button, which is configured next.
   func resetInput() {
-    pressedStateKeep = .none
+    keptPressedState = nil
     reset(refreshesNow: false)
   }
 
@@ -398,7 +439,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
   private func updateShownState(refreshesNow: Bool = true) {
     let state: ButtonState
-    if buttonState == .pressed || pressedStateKeep.isKeeping {
+    if buttonState == .pressed || keptPressedState != nil || doubleTapPhase.keepsPressedState {
       state = .pressed
     } else if isSelected {
       state = .selected
@@ -425,58 +466,53 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// Keeps the pressed state for `pressedStateDurationAfterTap` from now, or ends it if the button doesn't keep it.
   private func keepPressedStateAfterTap() {
     guard let duration = pressedStateDurationAfterTap, duration > 0 else {
-      pressedStateKeep = .none
+      keptPressedState = nil
       return
     }
 
-    let task = scheduler.schedule(after: duration) { [weak self] in
+    keptPressedState = scheduler.schedule(after: duration) { [weak self] in
       guard let self else {
         return
       }
-      self.pressedStateKeep = .none
+      self.keptPressedState = nil
       self.updateShownState()
     }
-    pressedStateKeep = .untilDeadline(task)
+  }
+
+  /// Ends the pressed state that the button keeps, after a tap or until a tap that waits.
+  private func endKeptPressedState() {
+    keptPressedState = nil
+    switch doubleTapPhase {
+    case .tapWaiting(let wait, _):
+      doubleTapPhase = .tapWaiting(wait: wait, keepsPressedState: false)
+    case .idle,
+         .firstPress,
+         .secondPress:
+      break
+    }
   }
 
   // MARK: - Double-tap Delay
 
-  private var doubleTapTimeoutTask: ScheduledWork?
-
-  private var doubleTapTimeoutBlock: (() -> Void)?
-
-  private func scheduleDoubleTapTimeoutTask() {
-    doubleTapTimeoutTask?.cancel()
-
-    doubleTapTimeoutTask = scheduler.schedule(after: doubleTapInterval ?? ComposeUI.Constants.defaultDoubleTapDuration) { [weak self] in
-      guard let self = self else {
-        return
-      }
-
-      self.doubleTapTimeoutTask = nil
-      let block = self.doubleTapTimeoutBlock
-      self.doubleTapTimeoutBlock = nil
-
-      block?()
+  /// Starts the wait for a second press.
+  private func makeDoubleTapWait() -> ScheduledWork {
+    scheduler.schedule(after: doubleTapInterval ?? ComposeUI.Constants.defaultDoubleTapDuration) { [weak self] in
+      self?.doubleTapWaitEnded()
     }
   }
 
-  private func cancelDoubleTapTimeoutTask() {
-    guard doubleTapTimeoutTask != nil else {
-      return
-    }
-
-    doubleTapTimeoutTask?.cancel()
-    doubleTapTimeoutTask = nil
-    doubleTapTimeoutBlock = nil
-
-    // no tap comes after a cancelled wait, so the pressed state kept until the tap ends with the wait
-    switch pressedStateKeep {
-    case .untilTap:
-      pressedStateKeep = .none
-    case .none,
-         .untilDeadline:
-      break
+  /// Called when the wait for a second press ends without one.
+  private func doubleTapWaitEnded() {
+    switch doubleTapPhase {
+    case .firstPress:
+      // the press is still down, so its release is a tap at once
+      doubleTapPhase = .idle
+    case .tapWaiting:
+      // the tap ends the phase, and keeps the pressed state for its own duration from here
+      tap()
+    case .idle,
+         .secondPress:
+      ComposeUI.assertFailure("the wait for a second press ended in a phase that has none: \(doubleTapPhase)")
     }
   }
 
@@ -582,32 +618,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     return true
   }
   #endif
-
-  // MARK: - PressedStateKeep
-
-  /// How long the button keeps showing `.pressed` after a press is released.
-  private enum PressedStateKeep {
-
-    /// The pressed state isn't kept.
-    case none
-
-    /// The pressed state is kept until the tap that waits for a possible double tap.
-    case untilTap
-
-    /// The pressed state is kept until the task ends it.
-    case untilDeadline(ScheduledWork)
-
-    /// Whether the pressed state is kept.
-    var isKeeping: Bool {
-      switch self {
-      case .none:
-        return false
-      case .untilTap,
-           .untilDeadline:
-        return true
-      }
-    }
-  }
 
   // MARK: - Constants
 

@@ -245,6 +245,15 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
     // then: the double tap handler is called
     expect(outcome) == "normal, double tap"
+
+    // when: a press begins three times without having ended, and is released
+    button.press(.began)
+    button.press(.began)
+    button.press(.began)
+    let thirdOutcome = button.outcome { button.press(.ended) }
+
+    // then: it stays a second press, so the double tap handler is called
+    expect(thirdOutcome) == "normal, double tap"
   }
 
   func test_doubleTapHandler_removedDuringTheFirstPress() {
@@ -279,6 +288,25 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
     // then: the tap handler is called again
     expect(releaseOutcome) == "normal, tap"
+  }
+
+  func test_doubleTapHandler_removedDuringTheWait_aNewPressEndsThePressedStateKeptUntilTheTap() {
+    // given: a button that keeps its pressed state after a tap, whose tap waits for a second press, so it keeps its
+    // pressed state until the tap
+    let button = TestButton(.doubleTapAndKeepsPressedState)
+    button.press(.began)
+    button.press(.ended)
+    button.clock.advance(by: 1)
+    expect(button.shownState) == .pressed
+
+    // when: the handler is removed, a new press goes down, and it moves off the button
+    button.view.onDoubleTap = nil
+    button.press(.began)
+    let outcome = button.outcome { button.press(.changed, at: TestButton.pointOffButton) }
+
+    // then: the button shows its normal state, since the new press ended the pressed state kept until the tap, and the
+    // tap comes when the wait ends, with its own pressed state
+    expect(outcome) == "normal | +2s pressed, tap | +7s normal"
   }
 
   func test_doubleTapHandler_removedDuringTheSecondPress() {
@@ -333,6 +361,48 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
     // then: the button shows its normal state until the tap, and its pressed state for 5 seconds after it
     expect(otherOutcome) == "normal | +3s pressed, tap | +8s normal"
+  }
+
+  func test_pressedStateDuration_changedWhileATapWaits_thenARelease() {
+    // given: a button that keeps its pressed state after a tap, whose tap waits for a second press
+    let button = TestButton(.doubleTapAndKeepsPressedState)
+    button.press(.began)
+    button.press(.ended)
+
+    // when: the button stops keeping its pressed state after a tap, and a release comes with the tap still waiting
+    button.view.pressedStateDurationAfterTap = nil
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the button goes on showing its pressed state until the tap, as the first release set it to
+    expect(outcome) == "pressed | +3s normal, tap"
+
+    // given: a button that doesn't keep its pressed state after a tap, whose tap waits for a second press
+    let other = TestButton(.doubleTap)
+    other.press(.began)
+    other.press(.ended)
+
+    // when: the button starts keeping its pressed state for 5 seconds after a tap, and a release comes with the tap
+    // still waiting
+    other.view.pressedStateDurationAfterTap = 5
+    let otherOutcome = other.outcome { other.press(.ended) }
+
+    // then: the button shows its pressed state from that release until the tap, and for 5 seconds after it
+    expect(otherOutcome) == "pressed | +3s tap | +8s normal"
+  }
+
+  func test_pressedStateDuration_removedWhileTheButtonKeepsItsPressedState_theNextTapEndsIt() {
+    // given: a tapped button that keeps its pressed state
+    let button = TestButton(.keepsPressedState)
+    button.press(.began)
+    button.press(.ended)
+    expect(button.shownState) == .pressed
+
+    // when: the button stops keeping its pressed state after a tap, and a release without a press taps it again
+    button.view.pressedStateDurationAfterTap = nil
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the pressed state kept by the first tap ends with the second one
+    expect(outcome) == "normal, tap"
   }
 
   func test_pressThatEnded_leavesTheButtonAsNew() {
@@ -478,6 +548,41 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     }
   }
 
+  // MARK: - Scheduler
+
+  func test_doubleTapWait_thatEndsInAPhaseWithoutOne_asserts() {
+    // given: a button with a double tap handler, on a scheduler that runs work also after it's cancelled, which a
+    // scheduler mustn't
+    var messages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in messages.append(message) }
+    defer { Assert.resetTestAssertionFailureHandler() }
+    let button = TestButton(.doubleTap)
+    button.view.buttonTest.scheduler = CancelIgnoringScheduler(clock: button.clock)
+
+    // when: a press is cancelled, and the wait that it started ends all the same
+    button.press(.began)
+    button.press(.cancelled)
+    button.clock.advance(by: 3)
+
+    // then: the button asserts, and does nothing
+    expect(messages) == ["the wait for a second press ended in a phase that has none: idle"]
+    expect(button.tapCount) == 0
+    expect(button.shownState) == .normal
+
+    // when: a second press is down, and the wait that it ended ends all the same
+    messages = []
+    button.press(.began)
+    button.press(.ended)
+    button.press(.began)
+    button.clock.advance(by: 3)
+
+    // then: the button asserts, and the press stays a second press, whose release is a double tap
+    expect(messages) == ["the wait for a second press ended in a phase that has none: secondPress"]
+    button.press(.ended)
+    expect(button.tapCount) == 0
+    expect(button.doubleTapCount) == 1
+  }
+
   // MARK: - Pointer
 
   #if canImport(AppKit)
@@ -520,6 +625,25 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // then: the button shows its normal state, and its content was made once for each change
     expect(button.shownState) == .normal
     expect(button.madeStates) == [.hovered, .pressed, .normal, .hovered, .pressed, .hovered, .normal]
+  }
+
+  func test_pointer_pressMovesOffAButtonUnderThePointer() {
+    // given: a button under the pointer, with a press down
+    let button = TestButton(.plain)
+    button.hover(true)
+    button.press(.began)
+
+    // when: the press moves off the button, before the pointer is told to have left it
+    button.press(.changed, at: TestButton.pointOffButton)
+
+    // then: the button shows its normal state, not its hovered one
+    expect(button.shownState) == .normal
+
+    // when: the press is released off the button
+    button.press(.ended, at: TestButton.pointOffButton)
+
+    // then: the button shows its hovered state, since the pointer is still told to be over it
+    expect(button.shownState) == .hovered
   }
 
   func test_pointer_selected() {
@@ -681,6 +805,23 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(view) == nil
   }
   #endif
+}
+
+/// A scheduler that runs work also after it's cancelled, which a `DelayScheduler` mustn't do.
+private struct CancelIgnoringScheduler: DelayScheduler {
+
+  /// The clock that the work runs on.
+  let clock: ManualClock
+
+  func schedule(after delay: TimeInterval, _ block: @escaping () -> Void) -> ScheduledWork {
+    _ = clock.schedule(after: delay, block)
+    return UncancellableWork()
+  }
+
+  private final class UncancellableWork: ScheduledWork {
+
+    func cancel() {}
+  }
 }
 
 #if canImport(UIKit)
