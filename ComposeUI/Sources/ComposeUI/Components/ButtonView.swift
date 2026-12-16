@@ -103,8 +103,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// The handler to be called when the button is double tapped.
   ///
   /// The default value is `nil`.
-  /// If this value is set, the button's single tap action will be slightly delayed to detect double taps.
-  /// It isn't called on a button that keeps its pressed state after a tap, with `pressedStateDurationAfterTap`.
+  /// If this value is set, the button's single tap action will be slightly delayed to detect double taps, unless the
+  /// button keeps its pressed state after a tap, with `pressedStateDurationAfterTap`: such a button detects no double
+  /// tap, and calls its tap handler at once.
   public var onDoubleTap: (() -> Void)?
 
   /// The override double tap interval.

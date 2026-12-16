@@ -360,6 +360,44 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(secondPressOutcome) == "pressed, tap | +5s normal"
   }
 
+  func test_pressedStateDuration_setDuringTheWait_thenASecondPress() {
+    // given: a button whose tap waits for a second press
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+    button.press(.ended)
+    button.clock.advance(by: 1)
+
+    // when: the button starts to keep its pressed state after a tap, and a second press goes down and is released
+    // during the wait
+    button.view.pressedStateDurationAfterTap = 5
+    button.press(.began)
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the release is a tap, and the tap that waited isn't called, though two presses were released
+    expect(outcome) == "pressed, tap | +5s normal"
+    expect(button.tapCount) == 1
+
+    // given: another button whose tap waits for a second press
+    let heldButton = TestButton(.doubleTap)
+    heldButton.press(.began)
+    heldButton.press(.ended)
+    heldButton.clock.advance(by: 1)
+
+    // when: the button starts to keep its pressed state after a tap, and a second press goes down and stays down
+    heldButton.view.pressedStateDurationAfterTap = 5
+    let heldOutcome = heldButton.outcome { heldButton.press(.began) }
+
+    // then: the wait goes on, and when it ends, the tap handler is called, and the button shows its normal state after
+    // the tap's duration, though the press is still down
+    expect(heldOutcome) == "pressed | +2s tap | +7s normal"
+
+    // when: the press is released
+    let releaseOutcome = heldButton.outcome { heldButton.press(.ended) }
+
+    // then: the tap handler is called again
+    expect(releaseOutcome) == "pressed, tap | +5s normal"
+  }
+
   func test_pressedStateDuration_removedDuringAPress() {
     // given: a button with a double tap handler, which keeps its pressed state after a tap, with a press down
     let button = TestButton(.doubleTapAndKeepsPressedState)
