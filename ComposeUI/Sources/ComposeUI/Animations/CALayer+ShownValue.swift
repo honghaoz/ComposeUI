@@ -54,6 +54,26 @@ extension CALayer {
     return shownValue(forKeyPath: keyPath, animations: animations.lazy.map(\.animation), at: currentTime)
   }
 
+  /// The value a key path shows at a time, computed from the model value and the key path's keyed animations, see
+  /// `shownValue(forKeyPath:)`.
+  ///
+  /// An animation that hasn't been committed yet and has no begin time shows its start. When an animation that shows
+  /// can't be computed, such as a keyframe animation, a group, or one that repeats, the value is read from
+  /// `presentation()` instead, which is for the time of the transaction's first presentation read, and is `nil` before
+  /// the layer is first committed.
+  ///
+  /// - Parameters:
+  ///   - keyPath: The key path.
+  ///   - time: The time in the layer's time space, such as `convertTime(CACurrentMediaTime(), from: nil)`.
+  /// - Returns: The value.
+  @_spi(Private)
+  public func shownValue(forKeyPath keyPath: String, at time: TimeInterval) -> Any? {
+    guard let animations = animationSequence(forKeyPath: keyPath) else {
+      return modelValue(forKeyPath: keyPath)
+    }
+    return shownValue(forKeyPath: keyPath, animations: animations.lazy.map(\.animation), at: time)
+  }
+
   /// The color a color key path shows, see `shownValue(forKeyPath:)`.
   ///
   /// - Parameter keyPath: The key path.
