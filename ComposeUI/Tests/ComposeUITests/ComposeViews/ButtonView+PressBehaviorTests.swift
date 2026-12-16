@@ -246,13 +246,18 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // then: the double tap handler is called
     expect(outcome) == "normal, double tap"
 
-    // when: a press begins three times without having ended, and is released
+    // when: a press begins three times without having ended
     button.press(.began)
     button.press(.began)
     button.press(.began)
+
+    // then: no wait runs, since a second press that goes down again stays one, and starts no wait
+    expect(button.clock.hasScheduledWork) == false
+
+    // when: the press is released
     let thirdOutcome = button.outcome { button.press(.ended) }
 
-    // then: it stays a second press, so the double tap handler is called
+    // then: the double tap handler is called
     expect(thirdOutcome) == "normal, double tap"
   }
 
@@ -576,9 +581,13 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.press(.began)
     button.clock.advance(by: 3)
 
-    // then: the button asserts, and the press stays a second press, whose release is a double tap
+    // then: the button asserts
     expect(messages) == ["the wait for a second press ended in a phase that has none: secondPress"]
+
+    // when: the press is released
     button.press(.ended)
+
+    // then: it's a double tap, since the press stayed a second press
     expect(button.tapCount) == 0
     expect(button.doubleTapCount) == 1
   }
