@@ -279,18 +279,19 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.press(.ended)
     button.clock.advance(by: 1)
 
-    // when: the handler is removed, and a second press goes down and stays down
+    // when: the handler is removed, and a second press goes down and stays down past the time of the wait
     button.view.onDoubleTap = nil
     let outcome = button.outcome { button.press(.began) }
 
-    // then: the wait goes on, and when it ends, the tap handler is called and the button shows its normal state
-    expect(outcome) == "pressed | +2s normal, tap"
+    // then: the tap that waited isn't called, and the button goes on showing the press
+    expect(outcome) == "pressed"
 
     // when: the press is released
     let releaseOutcome = button.outcome { button.press(.ended) }
 
-    // then: the tap handler is called again
+    // then: the release is the only tap
     expect(releaseOutcome) == "normal, tap"
+    expect(button.tapCount) == 1
   }
 
   func test_doubleTapHandler_removedDuringTheSecondPress() {
@@ -367,35 +368,20 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.press(.ended)
     button.clock.advance(by: 1)
 
-    // when: the button starts to keep its pressed state after a tap, and a second press goes down and is released
-    // during the wait
+    // when: the button starts to keep its pressed state after a tap, and a second press goes down and stays down past
+    // the time of the wait
     button.view.pressedStateDurationAfterTap = 5
-    button.press(.began)
-    let outcome = button.outcome { button.press(.ended) }
+    let outcome = button.outcome { button.press(.began) }
 
-    // then: the release is a tap, and the tap that waited isn't called, though two presses were released
-    expect(outcome) == "pressed, tap | +5s normal"
-    expect(button.tapCount) == 1
-
-    // given: another button whose tap waits for a second press
-    let heldButton = TestButton(.doubleTap)
-    heldButton.press(.began)
-    heldButton.press(.ended)
-    heldButton.clock.advance(by: 1)
-
-    // when: the button starts to keep its pressed state after a tap, and a second press goes down and stays down
-    heldButton.view.pressedStateDurationAfterTap = 5
-    let heldOutcome = heldButton.outcome { heldButton.press(.began) }
-
-    // then: the wait goes on, and when it ends, the tap handler is called, and the button shows its normal state after
-    // the tap's duration, though the press is still down
-    expect(heldOutcome) == "pressed | +2s tap | +7s normal"
+    // then: the tap that waited isn't called, and the button goes on showing the press
+    expect(outcome) == "pressed"
 
     // when: the press is released
-    let releaseOutcome = heldButton.outcome { heldButton.press(.ended) }
+    let releaseOutcome = button.outcome { button.press(.ended) }
 
-    // then: the tap handler is called again
+    // then: the release is the only tap, and the button keeps its pressed state after it
     expect(releaseOutcome) == "pressed, tap | +5s normal"
+    expect(button.tapCount) == 1
   }
 
   func test_pressedStateDuration_removedDuringAPress() {
