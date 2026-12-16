@@ -91,6 +91,24 @@ class CALayer_ShownValueTests: XCTestCase {
     expect(layer.timeConversionCount) == 1
   }
 
+  func test_shownValue_atTime() throws {
+    // given: a layer whose border width animates from 0 to 20 over two seconds, from 1000, and whose position doesn't
+    let layer = TimeConversionCountingLayer()
+    layer.position = CGPoint(x: 3, y: 4)
+    layer.add(animation(keyPath: "borderWidth", from: 0.0, to: 20.0), forKey: "borderWidth")
+
+    // when: reading them at 1001.5, while the clock is at 1000.5
+    let (borderWidth, position) = AnimationClock.sharingTime(at: 1000.5) {
+      (layer.shownValue(forKeyPath: "borderWidth", at: 1001.5), layer.shownValue(forKeyPath: "position", at: 1001.5))
+    }
+
+    // then: the border width is three quarters of the way at the given time, without the clock's time, and the
+    // position is the model value
+    expect(borderWidth as? Double) == 15
+    expect(position as? CGPoint) == CGPoint(x: 3, y: 4)
+    expect(layer.timeConversionCount) == 0
+  }
+
   // MARK: - Clamped Numbers
 
   func test_shownValue_opacity_isTheModelsType() throws {
