@@ -152,6 +152,122 @@ class CATransaction_ExtensionsTests: XCTestCase {
     expect(layer.animationKeys()) == nil
   }
 
+  #if DEBUG && !COMPOSEUI_BENCHMARK
+  func test_disableAnimations_workCommitsTheTransaction_asserts() {
+    // given: a layer hosted in the test window, and no transaction open
+    let layer = makeTestLayer()
+    CATransaction.flush()
+
+    var assertionMessages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessages.append(message)
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+
+    // when: the work flushes the transaction
+    CATransaction.disableAnimations {
+      layer.opacity = 0.3
+      CATransaction.flush()
+    }
+
+    // then: it asserts
+    expect(assertionMessages) == [Constants.committedTransactionMessage]
+    assertionMessages = []
+
+    // when: the work turns the run loop, which commits the transaction too
+    CATransaction.disableAnimations {
+      layer.opacity = 0.6
+      RunLoop.main.run(until: Date())
+    }
+
+    // then: it asserts
+    expect(assertionMessages) == [Constants.committedTransactionMessage]
+    CATransaction.flush()
+  }
+
+  func test_disableAnimations_workFlushesInAnExplicitTransaction_keepsAnimationsOff() {
+    // given: a layer hosted in the test window, in an explicit transaction
+    let layer = makeTestLayer()
+    var assertionMessages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessages.append(message)
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+    CATransaction.begin()
+
+    // when: the work flushes, then changes the layer
+    CATransaction.disableAnimations {
+      CATransaction.flush()
+      layer.opacity = 0.3
+    }
+    CATransaction.commit()
+
+    // then: the flush waits for the explicit transaction, so nothing asserts and the change doesn't animate
+    expect(assertionMessages) == []
+    expect(layer.animationKeys()) == nil
+  }
+
+  func test_disableAnimations_nested_assertsForTheBlockThatCommits() {
+    // given: a layer hosted in the test window, and no transaction open
+    let layer = makeTestLayer()
+    CATransaction.flush()
+
+    var assertionMessages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessages.append(message)
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+
+    // when: a block runs inside another one, and neither commits the transaction
+    CATransaction.disableAnimations {
+      CATransaction.disableAnimations {
+        layer.opacity = 0.3
+      }
+      layer.opacity = 0.6
+    }
+
+    // then: nothing asserts
+    expect(assertionMessages) == []
+
+    // when: a block flushes, then runs another block, as a render pass that sets a layer's value after a flush does
+    CATransaction.disableAnimations {
+      CATransaction.flush()
+      CATransaction.disableAnimations {
+        layer.opacity = 0.9
+      }
+    }
+
+    // then: the outer block asserts, and the inner one, which committed nothing, doesn't
+    expect(assertionMessages) == [Constants.committedTransactionMessage]
+    CATransaction.flush()
+  }
+  #endif
+
+  func test_disableAnimations_animationWithoutDuration_isDropped() {
+    // given: a layer hosted in the test window, in a transaction with a duration
+    let layer = makeTestLayer()
+    CATransaction.begin()
+    CATransaction.setAnimationDuration(2)
+
+    // when: adding an animation without a duration with animations disabled, and another one after the block
+    CATransaction.disableAnimations {
+      layer.add(CABasicAnimation(keyPath: "opacity"), forKey: "inBlock")
+    }
+    layer.add(CABasicAnimation(keyPath: "opacity"), forKey: "afterBlock")
+    CATransaction.commit()
+    CATransaction.flush()
+
+    // then: the block's zero duration drops its animation, and the one after the block runs
+    expect(layer.animation(forKey: "inBlock")) == nil
+    expect(layer.animation(forKey: "afterBlock")) != nil
+  }
+
   func test_disableAnimationsIfNeeded() {
     // given: a layer hosted in the test window
     let layer = makeTestLayer()
@@ -269,5 +385,13 @@ class CATransaction_ExtensionsTests: XCTestCase {
     expect(didThrow) == true
     expect(disablesActionsAfterWork) == false
     expect(animationDurationAfterWork) == 2
+  }
+
+  // MARK: - Constants
+
+  private enum Constants {
+
+    /// The message of the assertion for a block that committed the current transaction.
+    static let committedTransactionMessage = "the block committed the current transaction, such as with CATransaction.flush(), which turns implicit animations back on for the rest of the block"
   }
 }

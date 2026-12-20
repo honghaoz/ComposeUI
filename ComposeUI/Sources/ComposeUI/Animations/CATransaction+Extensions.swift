@@ -43,6 +43,9 @@ public extension CATransaction {
   ///   changed after the block returns.
   /// - Important: On a thread without a run loop, call it in an explicit transaction. Nothing else commits the changes
   ///   there in time.
+  /// - Important: The block must not commit the current transaction, as `CATransaction.flush()`, a turn of the run loop
+  ///   and a snapshot after screen updates do. The commit shows the block's changes half done, and implicit animations
+  ///   are back on for the rest of the block. It asserts in debug builds.
   ///
   /// - Parameter work: The block to execute.
   /// - Returns: The result of the work block.
@@ -60,13 +63,59 @@ public extension CATransaction {
     // duration drops it. on AppKit, `NSAnimationContext.current.duration` is the transaction's duration, so it's zero
     // in the block too
     CATransaction.setAnimationDuration(0)
+    #if DEBUG && !COMPOSEUI_BENCHMARK
+    let marksTransaction = markTransaction()
+    #endif
     defer {
+      #if DEBUG && !COMPOSEUI_BENCHMARK
+      assertTransactionIsMarked(unmarking: marksTransaction)
+      #endif
       CATransaction.setDisableActions(disablesActions)
       CATransaction.setAnimationDuration(animationDuration)
     }
     return try work()
   }
 }
+
+#if DEBUG && !COMPOSEUI_BENCHMARK
+extension CATransaction {
+
+  /// Marks the current transaction, so that `assertTransactionIsMarked(unmarking:)` can tell whether the block
+  /// committed it.
+  ///
+  /// - Returns: Whether this call marked the transaction. `false` when an outer block already marked it.
+  @usableFromInline
+  static func markTransaction() -> Bool {
+    guard CATransaction.value(forKey: Constants.markKey) == nil else {
+      return false
+    }
+    CATransaction.setValue(true, forKey: Constants.markKey)
+    return true
+  }
+
+  /// Asserts that the current transaction still has its mark, which a transaction that begins after a commit doesn't.
+  ///
+  /// - Parameter unmarking: Whether to remove the mark, for the block that marked the transaction.
+  @usableFromInline
+  static func assertTransactionIsMarked(unmarking: Bool) {
+    ComposeUI.assert(
+      CATransaction.value(forKey: Constants.markKey) != nil,
+      "the block committed the current transaction, such as with CATransaction.flush(), which turns implicit animations back on for the rest of the block"
+    )
+    if unmarking {
+      CATransaction.setValue(nil, forKey: Constants.markKey)
+    }
+  }
+
+  // MARK: - Constants
+
+  private enum Constants {
+
+    /// The key of the mark on a transaction.
+    static let markKey = "io.chouti.composeui.markTransaction"
+  }
+}
+#endif
 
 extension CATransaction {
 
