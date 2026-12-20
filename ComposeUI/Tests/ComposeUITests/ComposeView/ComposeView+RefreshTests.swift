@@ -28,6 +28,8 @@
 //  IN THE SOFTWARE.
 //
 
+import QuartzCore
+
 import ChouTi
 
 import ChouTiTest
@@ -258,6 +260,39 @@ class ComposeView_RefreshTests: XCTestCase {
     let passBeginTime = try unwrap(beginTimes.first)
     let layoutEnd = try unwrap(layoutEndTime)
     expect(passBeginTime) >= layoutEnd
+  }
+
+  func test_refresh_commitsWithCurrentTransaction() throws {
+    // given: a view in a window that renders a layer that counts its layouts, and no transaction open
+    let testWindow = TestWindow()
+    var size: CGFloat = 50
+    var renderedLayer: LayoutCountingLayer?
+    let view = ComposeView {
+      LayerNode<LayoutCountingLayer>(update: { layer, _ in
+        renderedLayer = layer
+      })
+      .frame(width: size, height: size)
+    }
+    view.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+    testWindow.contentView().addSubview(view)
+    view.refresh(animated: false)
+    CATransaction.flush()
+    let layer = try unwrap(renderedLayer)
+    let layoutCount = layer.layoutCount
+
+    // when: a refresh resizes the layer
+    size = 80
+    view.refresh(animated: false)
+
+    // then: the layer is resized but not laid out, so the pass didn't commit the resize
+    expect(layer.bounds.size) == CGSize(width: 80, height: 80)
+    expect(layer.layoutCount) == layoutCount
+
+    // when: the transaction commits
+    CATransaction.flush()
+
+    // then: the resize is committed with it
+    expect(layer.layoutCount) == layoutCount + 1
   }
 
   func test_setNeedsRefresh_merging() {
