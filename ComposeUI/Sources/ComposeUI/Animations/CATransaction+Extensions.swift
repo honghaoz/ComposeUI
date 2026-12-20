@@ -34,7 +34,15 @@ public extension CATransaction {
 
   /// Execute the block with Core Animation implicit animations disabled and return the result.
   ///
+  /// The block runs in the current transaction, with actions off and a zero animation duration. Both settings are set
+  /// back after the block. The block's changes are committed with the transaction, not on their own.
+  ///
   /// If you need to disable implicit animations for a specific layer, prefer to use `CALayer.disableActions(for:_:)` instead.
+  ///
+  /// - Important: Other settings the block changes in the current transaction, such as a completion block, stay
+  ///   changed after the block returns.
+  /// - Important: On a thread without a run loop, call it in an explicit transaction. Nothing else commits the changes
+  ///   there in time.
   ///
   /// - Parameter work: The block to execute.
   /// - Returns: The result of the work block.
@@ -42,29 +50,38 @@ public extension CATransaction {
   @inlinable
   @inline(__always)
   static func disableAnimations<T>(_ work: () throws -> T) rethrows -> T {
-    CATransaction.begin()
-    defer {
-      CATransaction.commit()
-    }
+    // a transaction begun here would commit on its own when no transaction is open, as in a touch or a display link
+    // callback. that commit would send the block's changes to the screen apart from the frame's other changes. so the
+    // settings are changed in the current transaction and set back after the block
+    let disablesActions = CATransaction.disableActions()
+    let animationDuration = CATransaction.animationDuration()
     CATransaction.setDisableActions(true)
+    // turning off actions doesn't stop an animation that the block adds without a duration. a transaction with a zero
+    // duration drops it. on AppKit, `NSAnimationContext.current.duration` is the transaction's duration, so it's zero
+    // in the block too
     CATransaction.setAnimationDuration(0)
+    defer {
+      CATransaction.setDisableActions(disablesActions)
+      CATransaction.setAnimationDuration(animationDuration)
+    }
     return try work()
   }
 }
 
 extension CATransaction {
 
-  /// Execute the block with Core Animation implicit animations disabled, in a nested transaction only when the current
-  /// transaction doesn't already disable actions.
+  /// Execute the block with Core Animation implicit animations disabled, like `disableAnimations(_:)`, but without
+  /// changing the settings of a transaction that already disables actions.
   ///
-  /// If the current transaction already disables actions, the block runs directly in the current transaction, so no
-  /// extra cost from a nested transaction.
+  /// In a transaction that already disables actions, the block runs as it is, with the transaction's animation
+  /// duration. That saves changing the settings and setting them back.
   ///
   /// If the block turns actions back on with `CATransaction.setDisableActions(false)`, actions are turned off again
   /// after the block, so implicit animations stay off for the rest of the current transaction.
   ///
-  /// - Important: Other settings the block changes in the current transaction, such as the animation duration or a
-  ///   completion block, stay changed after the block returns.
+  /// - Important: Other settings the block changes in the current transaction, such as a completion block, stay
+  ///   changed after the block returns. In a transaction that already disables actions, so does the animation
+  ///   duration.
   ///
   /// - Parameter work: The block to execute.
   @inline(__always)

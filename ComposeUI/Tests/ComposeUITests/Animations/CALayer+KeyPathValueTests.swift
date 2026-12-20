@@ -1275,6 +1275,47 @@ class CALayer_KeyPathValueTests: XCTestCase {
     expect(layer.animationKeys()) == nil
   }
 
+  func test_setKeyPathValue_commitsWithCurrentTransaction() throws {
+    // given: a layer and a view's layer in a window, which count their layouts, and no transaction open
+    let testWindow = TestWindow()
+    let layer = LayoutCountingLayer()
+    layer.frame = CGRect(x: 0, y: 0, width: 50, height: 50)
+    testWindow.layer.addSublayer(layer)
+    let view = LayoutCountingView(frame: CGRect(x: 100, y: 200, width: 100, height: 50))
+    #if canImport(AppKit)
+    view.wantsLayer = true
+    #endif
+    testWindow.contentView().addSubview(view)
+    let viewLayer = try unwrap(view.layer() as? LayoutCountingLayer)
+    CATransaction.flush()
+    let layoutCount = layer.layoutCount
+    let viewLayoutCount = viewLayer.layoutCount
+
+    // when: resizing the layer
+    layer.setKeyPathValue("bounds.size", CGSize(width: 80, height: 80))
+
+    // then: the layer isn't laid out, so the resize isn't committed yet
+    expect(layer.layoutCount) == layoutCount
+
+    // when: the transaction commits
+    CATransaction.flush()
+
+    // then: the resize is committed with it
+    expect(layer.layoutCount) == layoutCount + 1
+
+    // when: resizing the view's layer, with no transaction open again
+    viewLayer.setKeyPathValue("bounds.size", CGSize(width: 150, height: 80))
+
+    // then: the view's layer isn't laid out, so the resize isn't committed yet
+    expect(viewLayer.layoutCount) == viewLayoutCount
+
+    // when: the transaction commits
+    CATransaction.flush()
+
+    // then: the resize is committed with it
+    expect(viewLayer.layoutCount) == viewLayoutCount + 1
+  }
+
   func test_skippingViewSync() {
     // given: two views in a window that count their frame sets
     let testWindow = TestWindow()
