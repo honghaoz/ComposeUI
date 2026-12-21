@@ -155,14 +155,15 @@ extension CALayer {
   /// The opacity the layer shows at a time, given its opacity animations, as a number that keeps the precision a rate
   /// of change takes, see `shownValue(forKeyPath:animations:at:)`.
   ///
-  /// With a phase time other than the time, it's the opacity at the time of the motion that the animations are in at
-  /// the phase time, which has no jump in it: an animation that begins, ends or steps between the two times counts as
-  /// it shows at the phase time. A rate of change measured between two times takes both opacities in one phase.
+  /// With a phase time other than the time, only the basic animations that are in flight at the phase time are read
+  /// at the time, and the rest shows as at the phase time, see `KeyPathAnimation.effect(at:phaseTime:)`. So the opacity
+  /// differs from the one at the phase time only by those animations' own motion, without the jump of an animation
+  /// that begins, ends or steps in between, which a rate of change measured between the two takes.
   ///
   /// - Parameters:
   ///   - animations: The layer's animations that change the opacity, in the order Core Animation applies them.
   ///   - time: The time in the layer's time space, see `currentTime`.
-  ///   - phaseTime: The time that decides each animation's phase, see `KeyPathAnimation.effect(at:phaseTime:)`.
+  ///   - phaseTime: The time that decides what each animation shows.
   /// - Returns: The opacity, or `nil` when an animation can't be evaluated.
   func composedOpacity(animations: some Sequence<KeyPathAnimation>, at time: TimeInterval, phaseTime: TimeInterval) -> Double? {
     composedNumber(model: Double(opacity), clampedTo: 0 ... 1, animations: animations, at: time, phaseTime: phaseTime)
@@ -259,23 +260,25 @@ private extension KeyPathAnimation {
   /// fill, whatever its timing or kind. Whether it has ended depends on its timing, so that's decided once its timing is
   /// known to be evaluated.
   ///
-  /// The phase time decides the animation's phase: whether it has begun or ended, and for a keyframe animation, the
-  /// keyframes that it's between and whether it can be evaluated. It's the time itself for the value that shows at
-  /// the time. With another phase time, the effect is the one at the time of the motion that the animation is in at
-  /// the phase time, held at the motion's start or end outside of it, so it changes without a jump from one to the
-  /// other.
+  /// The phase time decides what the animation shows: whether it has begun or ended, and all of a keyframe animation.
+  /// It's the time itself for the value that shows at the time. With another phase time, only a basic animation that
+  /// is in flight at the phase time is read at the time, held at its start before it begins, so the effect differs
+  /// between the two times only by the animation's own motion. An animation that holds its start or its end, and a
+  /// keyframe animation, whose motion changes at each keyframe, are read at the phase time.
   ///
   /// - Parameters:
   ///   - time: The time in the layer's time space, see `CALayer.currentTime`.
-  ///   - phaseTime: The time that decides the animation's phase.
+  ///   - phaseTime: The time that decides what the animation shows.
   /// - Returns: The effect.
   func effect(at time: TimeInterval, phaseTime: TimeInterval) -> AnimationEffect {
     let animation = animation
-    // the begin time and the speed are read once, since each read is a message to the animation
+    // the begin time and the speed are read once, since each read is a message to the animation. an unset (zero) begin
+    // time becomes the time of the commit, so the animation has begun
     let beginTime = animation.beginTime
+    let hasBegun = beginTime == 0 || phaseTime >= beginTime
     // an animation that hasn't begun shows only with a backwards fill, whatever its timing or its speed, which only
-    // sets how it runs once it begins. an unset (zero) begin time becomes the time of the commit, so it has begun
-    if beginTime != 0, phaseTime < beginTime, !animation.fillsBackwards {
+    // sets how it runs once it begins
+    if !hasBegun, !animation.fillsBackwards {
       return .noEffect
     }
     // a negative speed runs the animation backwards from its end once it begins, which isn't evaluated
@@ -284,23 +287,23 @@ private extension KeyPathAnimation {
       return .unevaluable
     }
     // an animation that has ended shows only when it's kept with a forwards fill
-    if CAAnimation.remainingTime(beginTime: beginTime, duration: animation.duration, speed: speed, at: phaseTime) == nil, !animation.showsOnceEnded {
+    let hasEnded = CAAnimation.remainingTime(beginTime: beginTime, duration: animation.duration, speed: speed, at: phaseTime) == nil
+    if hasEnded, !animation.showsOnceEnded {
       return .noEffect
     }
-    let elapsed = CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: time)
     if let basicAnimation = directAnimation as? CABasicAnimation {
       guard basicAnimation.byValue == nil else {
         return .unevaluable
       }
+      let positionTime = hasBegun && !hasEnded ? time : phaseTime
       return .shows(
         basicAnimation,
         from: basicAnimation.fromValue,
         to: basicAnimation.toValue,
-        progress: basicAnimation.progress(forElapsedTime: elapsed)
+        progress: basicAnimation.progress(forElapsedTime: CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: positionTime))
       )
     } else if let keyframeAnimation = directAnimation as? CAKeyframeAnimation {
-      let phaseElapsed = phaseTime == time ? elapsed : CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: phaseTime)
-      return keyframeAnimation.effect(forElapsedTime: elapsed, phaseElapsedTime: phaseElapsed)
+      return keyframeAnimation.effect(forElapsedTime: CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: phaseTime))
     } else {
       return .unevaluable
     }
@@ -309,8 +312,8 @@ private extension KeyPathAnimation {
 
 private extension CAKeyframeAnimation {
 
-  /// How the animation affects the value its key path shows after an elapsed time, in the phase that it's in after
-  /// another, see `KeyPathAnimation.effect(at:phaseTime:)`.
+  /// How the animation affects the value its key path shows after an elapsed time at which it shows, see
+  /// `KeyPathAnimation.effect(at:)`.
   ///
   /// The keyframes are looked up as Core Animation looks them up. The linear mode shows between two values, each at its
   /// key time, and the discrete mode shows each value from its key time to the next one, which takes one more key time
@@ -321,15 +324,11 @@ private extension CAKeyframeAnimation {
   ///
   /// It's never inlined, so that the effect of a basic animation, as most animations are, doesn't carry its body.
   ///
-  /// - Parameters:
-  ///   - elapsed: The animation's elapsed time, see `timeSinceBegin(at:)`.
-  ///   - phaseElapsed: The elapsed time that decides the keyframes that the animation is between, and whether it can
-  ///     be evaluated. With another one than the elapsed time, the value is held at the nearer of the two keyframes
-  ///     when the elapsed time isn't between them.
+  /// - Parameter elapsed: The animation's elapsed time, see `timeSinceBegin(at:)`.
   /// - Returns: The effect. It's unevaluable for a path, which replaces the values, for the paced and cubic modes, for
   ///   key times that aren't as many as the mode takes, from 0 to 1, and from the end on with several keyframes there.
   @inline(never)
-  func effect(forElapsedTime elapsed: TimeInterval, phaseElapsedTime phaseElapsed: TimeInterval) -> AnimationEffect {
+  func effect(forElapsedTime elapsed: TimeInterval) -> AnimationEffect {
     let isDiscrete: Bool
     switch calculationMode {
     case .linear:
@@ -348,9 +347,7 @@ private extension CAKeyframeAnimation {
 
     // the animation's own timing function maps the time before the keyframes are looked up. where its output is below 0
     // or above 1, the animation shows its first or its last value, unlike a basic animation, which goes past its values
-    let curve = AnimationCurve(timingFunction: timingFunction, duration: duration)
-    let time = curve.progress(forElapsedTime: elapsed)
-    let phaseTime = phaseElapsed == elapsed ? time : curve.progress(forElapsedTime: phaseElapsed)
+    let time = AnimationCurve(timingFunction: timingFunction, duration: duration).progress(forElapsedTime: elapsed)
 
     let intervalCount = isDiscrete ? values.count : values.count - 1
     var index: Int
@@ -361,7 +358,7 @@ private extension CAKeyframeAnimation {
       }
       // with several keyframes at 1, what Core Animation shows from 1 on depends on the timing function and on whether
       // the animation has ended: the first of them, the last of them, or no number at all
-      guard phaseTime < 1 || keyTimes[intervalCount - 1].doubleValue < 1 else {
+      guard time < 1 || keyTimes[intervalCount - 1].doubleValue < 1 else {
         return .unevaluable
       }
       // the interval is the first one that ends after the time, or the last one, so keyframes with the same key time
@@ -369,7 +366,7 @@ private extension CAKeyframeAnimation {
       // order, as Core Animation requires, since checking that takes a pass over them all on every read, and they're
       // searched from the first instead of by halves, since an animation usually has a few
       index = 0
-      while index < intervalCount - 1, phaseTime >= keyTimes[index + 1].doubleValue {
+      while index < intervalCount - 1, time >= keyTimes[index + 1].doubleValue {
         index += 1
       }
       let start = keyTimes[index].doubleValue
@@ -378,10 +375,11 @@ private extension CAKeyframeAnimation {
       // division gives negative infinity, which shows the first value
       progress = min(max((time - start) / (end - start), 0), 1)
     } else {
-      // the times are brought within 0 to 1 before they're scaled, since a timing function can put one beyond what an
-      // index can hold, or give no number, which isn't above 0, and converting either to an index would trap
-      index = min(Int((phaseTime > 0 ? min(phaseTime, 1) : 0) * Double(intervalCount)), intervalCount - 1)
-      progress = min(max((time > 0 ? min(time, 1) : 0) * Double(intervalCount) - Double(index), 0), 1)
+      // the time is brought within 0 to 1 before it's scaled, since a timing function can put it beyond what an index
+      // can hold, or give no number, which isn't above 0, and converting either to an index would trap
+      let position = (time > 0 ? min(time, 1) : 0) * Double(intervalCount)
+      index = min(Int(position), intervalCount - 1)
+      progress = position - Double(index)
     }
 
     if isDiscrete {

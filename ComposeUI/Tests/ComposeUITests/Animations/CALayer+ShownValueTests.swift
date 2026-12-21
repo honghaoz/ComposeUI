@@ -645,19 +645,23 @@ class CALayer_ShownValueTests: XCTestCase {
     let steps = keyframes(keyPath: "opacity", values: [0.2, 0.8], calculationMode: .discrete)
     let laterAnimation = animation(keyPath: "opacity", from: 0.0, to: 1.0, beginTime: 1001)
     laterAnimation.fillMode = .removed
+    let keptAnimation = animation(keyPath: "opacity", from: 0.0, to: 1.0, beginTime: 997)
+    keptAnimation.isRemovedOnCompletion = false
 
     let cases: [(name: String, animation: CAPropertyAnimation, time: TimeInterval, phaseTime: TimeInterval, opacity: Double?)] = [
       ("in flight, in its own phase", animation(keyPath: "opacity", from: 0.0, to: 1.0), 1000.5, 1000.5, 0.25),
+      ("in flight at both times", animation(keyPath: "opacity", from: 0.0, to: 1.0), 1000.5, 1001.5, 0.25),
       ("before it begins, in the phase that it's in flight in", laterAnimation, 1000, 1001.5, 0),
       ("in flight, in the phase before it begins", laterAnimation, 1001.5, 1000, 0.5),
+      ("in flight, in the phase before it begins, with a backwards fill", animation(keyPath: "opacity", from: 0.0, to: 1.0, beginTime: 1001), 1001.5, 1000, 0),
       ("once it has ended, in the phase that it's in flight in", animation(keyPath: "opacity", from: 0.0, to: 1.0, beginTime: 997), 1000, 998, 1),
       ("in flight, in the phase once it has ended", animation(keyPath: "opacity", from: 0.0, to: 1.0, beginTime: 997), 997.5, 1000, 0.5),
-      ("before a step, in the phase after it", steps, 1000.5, 1001.5, 0.8),
-      ("after a step, in the phase before it", steps, 1001.5, 1000.5, 0.2),
-      ("between keyframes, in the phase between the two before", keyframes(keyPath: "opacity", values: [0.0, 0.2, 1.0]), 1001.5, 1000.5, 0.2),
-      ("between keyframes, in the phase between the two after", keyframes(keyPath: "opacity", values: [0.0, 0.2, 1.0]), 1000.5, 1001.5, 0.2),
-      ("at its end with several keyframes, in the phase before its end", keyframeAnimation, 1002.5, 1001, 0.6),
-      ("before its end, in the phase at its end with several keyframes", keyframeAnimation, 1001, 1002.5, nil),
+      ("in flight, in the phase once it has ended, kept with a forwards fill", keptAnimation, 997.5, 1000, 1),
+      ("keyframes before a step, in the phase after it", steps, 1000.5, 1001.5, 0.8),
+      ("keyframes after a step, in the phase before it", steps, 1001.5, 1000.5, 0.2),
+      ("keyframes between two keyframes, in the phase between the two before", keyframes(keyPath: "opacity", values: [0.0, 0.2, 1.0]), 1001.5, 1000.5, 0.1),
+      ("keyframes at their end with several keyframes, in the phase before their end", keyframeAnimation, 1002.5, 1001, 0.4),
+      ("keyframes before their end, in the phase at their end with several keyframes", keyframeAnimation, 1001, 1002.5, nil),
     ]
     for testCase in cases {
       // given: a layer at 0.5 with an opacity animation over two seconds
@@ -668,8 +672,9 @@ class CALayer_ShownValueTests: XCTestCase {
       // when: composing the opacity at a time, in the phase of another time
       let opacity = layer.composedOpacity(animations: layer.propertyAnimations(forKeyPath: "opacity").map(KeyPathAnimation.direct), at: testCase.time, phaseTime: testCase.phaseTime)
 
-      // then: the phase time decides whether the animation shows, the keyframes that it's between and whether it can
-      // be evaluated, and the time where it is in that motion, held at the motion's start or end outside of it
+      // then: the phase time decides whether the animation shows. a basic animation that's in flight then is read at
+      // the time, held at its start or its end outside of its duration, and one that holds its start or its end then,
+      // and a keyframe animation, are read at the phase time
       if let expected = testCase.opacity {
         expect(try unwrap(opacity, testCase.name), testCase.name).to(beApproximatelyEqual(to: expected, within: 1e-9))
       } else {

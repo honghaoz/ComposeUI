@@ -164,14 +164,17 @@ extension CALayer {
   /// The opacity the layer shows with its opacity animations and its rate of change per second.
   ///
   /// The opacity is the one `shownValue(forKeyPath:animations:at:)` computes at the current time of the animation
-  /// clock, see `AnimationClock`. The rate is measured from the opacity a sampling interval earlier of the motion that
-  /// shows now, see `composedOpacity(animations:at:phaseTime:)`, so an animation that began or ended within the
-  /// interval, or a keyframe animation that stepped, puts no jump in it. An animation `animateOpacity` added at the
-  /// current time hasn't moved yet, so the layer still shows the motion it replaced, and this returns that motion's
-  /// opacity and rate.
+  /// clock, see `AnimationClock`. An animation `animateOpacity` added at the current time hasn't moved yet, so the
+  /// layer still shows the motion it replaced, and this returns that motion's opacity and rate.
   ///
-  /// - Important: An animation that can't be evaluated, see `shownValue(forKeyPath:animations:at:)`, isn't supported.
-  ///   It asserts, and the opacity is the one the presentation layer shows, or the model opacity without one, at rest.
+  /// The rate is the one of the basic animations that are in flight now, springs among them, measured from where they
+  /// were a sampling interval earlier, see `composedOpacity(animations:at:phaseTime:)`. An animation that holds its
+  /// start or its end is at rest, and a keyframe animation adds its opacity and no rate, since its rate changes at
+  /// each keyframe, which a rate over an interval gets wrong around every one of them.
+  ///
+  /// - Important: An animation that can't be evaluated, see `shownValue(forKeyPath:animations:at:)`, or whose opacity
+  ///   isn't a number, isn't supported. It asserts, and the opacity is the one the presentation layer shows, or the
+  ///   model opacity without one, at rest.
   ///
   /// - Returns: The opacity, clamped to [0, 1] after each animation like the render server does, and its rate, zero
   ///   when it pushes past a bound. `nil` when the layer has no opacity animation.
@@ -212,10 +215,14 @@ extension CALayer {
     // an animation that changes the opacity through another key path isn't among the opacity animations, since the new
     // animation doesn't replace it
     let animations = opacityAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }
-    // the earlier opacity is of the motion that shows now, so an animation that began, ended or stepped in between
-    // isn't measured as a rate
+    // the earlier opacity differs from the current one only by where the basic animations in flight now were, so an
+    // animation that began, ended or stepped in between isn't measured as a rate
+    // an opacity that isn't a number, as a timing function with control points that aren't finite gives, counts as one
+    // that can't be evaluated, so that the rate, which a spring starts with, is always a number. the change is finite
+    // only when both opacities are
     guard let value = composedOpacity(animations: animations, at: now, phaseTime: now),
-          let earlierValue = composedOpacity(animations: animations, at: samplingStart, phaseTime: now)
+          let earlierValue = composedOpacity(animations: animations, at: samplingStart, phaseTime: now),
+          (value - earlierValue).isFinite
     else {
       ComposeUI.assertFailure("unsupported in-flight opacity animation among: \(opacityAnimations.map(\.animation))")
       // Core Animation's own evaluation is for one time, so it gives no rate
