@@ -72,9 +72,9 @@ struct AnimationCurve {
   /// Reads the curve of a timing function, to evaluate it at fractions, or at times within a duration.
   ///
   /// - Parameters:
-  ///   - timingFunction: The timing function.
+  ///   - timingFunction: The timing function, or `nil` for a linear curve.
   ///   - duration: The duration of the curve, in seconds.
-  init(timingFunction: CAMediaTimingFunction, duration: TimeInterval = 1) {
+  init(timingFunction: CAMediaTimingFunction?, duration: TimeInterval = 1) {
     self.duration = duration
     shape = Self.timingFunctionShape(of: timingFunction)
   }

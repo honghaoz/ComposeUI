@@ -359,6 +359,282 @@ class CALayer_ShownValueTests: XCTestCase {
     }
   }
 
+  // MARK: - Keyframes
+
+  func test_shownValue_keyframes_linear_interpolatesBetweenKeyframes() throws {
+    let cases: [(name: String, keyTimes: [NSNumber]?, shown: [(time: TimeInterval, value: Double)])] = [
+      ("spread evenly", nil, [(1000.5, 5), (1001, 10), (1001.5, 20)]),
+      ("at key times", [0, 0.25, 1], [(1000.25, 5), (1000.5, 10), (1001.25, 20)]),
+    ]
+    for testCase in cases {
+      // given: a layer whose border width animates through 0, 10 and 30 over two seconds, from 1000
+      let layer = CALayer()
+      layer.add(keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: testCase.keyTimes), forKey: "borderWidth")
+
+      for shown in testCase.shown {
+        // when: reading the border width between two keyframes, or at one
+        let borderWidth = layer.shownValue(forKeyPath: "borderWidth", at: shown.time)
+
+        // then: it's as far between the two values as the time is between their key times
+        let description = "\(testCase.name) at \(shown.time)"
+        expect(try unwrap((borderWidth as? NSNumber)?.doubleValue, description), description) == shown.value
+      }
+    }
+  }
+
+  func test_shownValue_keyframes_discrete_showsEachValueUntilTheNext() throws {
+    let cases: [(name: String, keyTimes: [NSNumber]?, shown: [(time: TimeInterval, value: Double)])] = [
+      ("spread evenly", nil, [(1000.5, 0), (1001, 10), (1001.5, 30)]),
+      ("at key times", [0, 0.25, 0.75, 1], [(1000.25, 0), (1000.5, 10), (1001.25, 10), (1001.5, 30)]),
+    ]
+    for testCase in cases {
+      // given: a layer whose border width steps through 0, 10 and 30 over two seconds, from 1000, with timing functions
+      // for its keyframes
+      let layer = CALayer()
+      let animation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: testCase.keyTimes, calculationMode: .discrete)
+      animation.timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .easeIn)]
+      layer.add(animation, forKey: "borderWidth")
+
+      for shown in testCase.shown {
+        // when: reading the border width within a value's time, or as it begins
+        let borderWidth = layer.shownValue(forKeyPath: "borderWidth", at: shown.time)
+
+        // then: it's the value itself, whatever the keyframes' timing functions
+        let description = "\(testCase.name) at \(shown.time)"
+        expect(try unwrap((borderWidth as? NSNumber)?.doubleValue, description), description) == shown.value
+      }
+    }
+  }
+
+  func test_shownValue_keyframes_timingFunctions() throws {
+    let easeIn = CAMediaTimingFunction(name: .easeIn)
+    let easeOut = CAMediaTimingFunction(name: .easeOut)
+    // a curve that dips below 0 at first and goes past 1 before it ends
+    let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -0.5, 0.7, 1.5)
+    // a curve that goes further below 0 and past 1 than an index can hold
+    let hugeOvershoot = CAMediaTimingFunction(controlPoints: 0.3, -1e20, 0.7, 1e20)
+    let cases: [(name: String, timingFunction: CAMediaTimingFunction?, timingFunctions: [CAMediaTimingFunction]?, shown: [(time: TimeInterval, value: Double)])] = [
+      ("each keyframe's", nil, [easeIn, easeOut], [(1000.5, 10 * easeIn.solveForInput(0.5)), (1001.5, 10 + 20 * easeOut.solveForInput(0.5))]),
+      ("fewer than keyframes", nil, [easeIn], [(1000.5, 10 * easeIn.solveForInput(0.5)), (1001.5, 20)]),
+      ("more than keyframes", nil, [easeIn, easeOut, easeIn], [(1000.5, 10 * easeIn.solveForInput(0.5)), (1001.5, 10 + 20 * easeOut.solveForInput(0.5))]),
+      ("the animation's", easeIn, nil, [(1001, 20 * easeIn.solveForInput(0.5)), (1001.5, 10 + 20 * (2 * easeIn.solveForInput(0.75) - 1))]),
+      (
+        "the animation's and each keyframe's",
+        easeIn,
+        [easeIn, easeOut],
+        [(1001, 10 * easeIn.solveForInput(2 * easeIn.solveForInput(0.5))), (1001.5, 10 + 20 * easeOut.solveForInput(2 * easeIn.solveForInput(0.75) - 1))]
+      ),
+      ("the animation's past its ends", overshoot, nil, [(1000.2, 0), (1001, 10), (1001.8, 30)]),
+      ("the animation's far past its ends", hugeOvershoot, nil, [(1000.6, 0), (1001.4, 30)]),
+      ("each keyframe's past its ends", nil, [overshoot, overshoot], [(1000.1, 10 * overshoot.solveForInput(0.1)), (1001.9, 10 + 20 * overshoot.solveForInput(0.9))]),
+    ]
+    for testCase in cases {
+      // given: a layer whose border width animates through 0, 10 and 30 over two seconds, from 1000, with timing functions
+      let layer = CALayer()
+      let animation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0])
+      animation.timingFunction = testCase.timingFunction
+      animation.timingFunctions = testCase.timingFunctions
+      layer.add(animation, forKey: "borderWidth")
+
+      for shown in testCase.shown {
+        // when: reading the border width
+        let borderWidth = layer.shownValue(forKeyPath: "borderWidth", at: shown.time)
+
+        // then: the animation's timing function maps the time, kept within the duration, and a keyframe's paces the way
+        // to the next keyframe, past the two values where it goes past its ends, and linearly without one
+        let description = "\(testCase.name) at \(shown.time)"
+        expect(try unwrap((borderWidth as? NSNumber)?.doubleValue, description), description).to(beApproximatelyEqual(to: shown.value, within: 1e-9))
+      }
+    }
+
+    // then: the curve goes past its ends at the times read, so they tell a clamped value from one that isn't
+    expect(overshoot.solveForInput(0.1)) < -0.01
+    expect(overshoot.solveForInput(0.9)) > 1.01
+  }
+
+  func test_shownValue_keyframes_timingFunctionThatIsNotFinite_doesNotTrap() {
+    // a curve with control points that aren't finite, which gives no number between its ends
+    let notFinite = CAMediaTimingFunction(controlPoints: 0.3, -.infinity, 0.7, .infinity)
+    let cases: [(name: String, keyTimes: [NSNumber]?, calculationMode: CAAnimationCalculationMode, timingFunction: CAMediaTimingFunction?, timingFunctions: [CAMediaTimingFunction]?)] = [
+      ("the animation's", nil, .linear, notFinite, nil),
+      ("the animation's, discrete", nil, .discrete, notFinite, nil),
+      ("the animation's, at key times", [0, 0.5, 1], .linear, notFinite, nil),
+      ("the animation's, discrete at key times", [0, 0.3, 0.6, 1], .discrete, notFinite, nil),
+      ("each keyframe's", nil, .linear, nil, [notFinite, notFinite]),
+    ]
+    for testCase in cases {
+      // given: a layer whose border width animates through 0, 10 and 30 over two seconds, from 1000, with a timing
+      // function that isn't finite, which isn't supported
+      let layer = CALayer()
+      let animation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: testCase.keyTimes, calculationMode: testCase.calculationMode)
+      animation.timingFunction = testCase.timingFunction
+      animation.timingFunctions = testCase.timingFunctions
+      layer.add(animation, forKey: "borderWidth")
+
+      // then: reading the border width doesn't trap, whatever the value is
+      _ = layer.shownValue(forKeyPath: "borderWidth", at: 1000.5)
+    }
+  }
+
+  func test_shownValue_keyframes_equalKeyTimes_jumpToTheNextValue() throws {
+    let cases: [(name: String, values: [Double], keyTimes: [NSNumber], calculationMode: CAAnimationCalculationMode, shown: [(time: TimeInterval, value: Double)])] = [
+      ("in between", [0, 10, 30, 60], [0, 0.5, 0.5, 1], .linear, [(1000.5, 5), (1001, 30), (1001.5, 45)]),
+      ("at the start", [5, 10, 30], [0, 0, 1], .linear, [(999, 10), (1000, 10), (1001, 20)]),
+      ("several at the start", [0, 10, 30, 60], [0, 0, 0, 1], .linear, [(999, 30), (1000, 30), (1001, 45)]),
+      ("at the end", [5, 10, 30], [0, 1, 1], .linear, [(1000, 5), (1001, 7.5), (1001.5, 8.75)]),
+      ("in between, discrete", [0, 10, 30], [0, 0.5, 0.5, 1], .discrete, [(1000.5, 0), (1001, 30), (1001.5, 30)]),
+      ("at the start, discrete", [0, 10, 30], [0, 0, 0.5, 1], .discrete, [(999, 10), (1000, 10), (1001, 30)]),
+    ]
+    for testCase in cases {
+      // given: a layer whose border width animates through values, some of them at the same key time, over two seconds
+      // from 1000
+      let layer = CALayer()
+      layer.add(keyframes(keyPath: "borderWidth", values: testCase.values, keyTimes: testCase.keyTimes, calculationMode: testCase.calculationMode), forKey: "borderWidth")
+
+      for shown in testCase.shown {
+        // when: reading the border width before, at and after the key time
+        let borderWidth = layer.shownValue(forKeyPath: "borderWidth", at: shown.time)
+
+        // then: it jumps to the last of the values at the key time, which the start begins with, while the end comes
+        // before any of its values but the first shows, as Core Animation shows them
+        let description = "\(testCase.name) at \(shown.time)"
+        expect(try unwrap((borderWidth as? NSNumber)?.doubleValue, description), description) == shown.value
+      }
+    }
+  }
+
+  func test_shownValue_keyframes_fewerThanTwoValues_showNothing() throws {
+    let cases: [(name: String, values: [Any]?, keyTimes: [NSNumber]?, calculationMode: CAAnimationCalculationMode)] = [
+      ("no values", nil, nil, .linear),
+      ("an empty array of values", [], nil, .linear),
+      ("one value", [7.0], nil, .linear),
+      ("one value at a key time", [7.0], [0], .linear),
+      ("one discrete value", [7.0], nil, .discrete),
+      ("one discrete value between key times", [7.0], [0, 1], .discrete),
+    ]
+    for testCase in cases {
+      // given: a layer with a border width of 4, raised by an additive animation of 2 over two seconds from 1000, with
+      // a keyframe animation of fewer than two values
+      let layer = CALayer()
+      layer.borderWidth = 4
+      layer.add(animation(keyPath: "borderWidth", from: 0.0, to: 2.0, isAdditive: true), forKey: "raise")
+      layer.add(keyframes(keyPath: "borderWidth", values: testCase.values, keyTimes: testCase.keyTimes, calculationMode: testCase.calculationMode), forKey: "keyframes")
+
+      // when: reading the border width at 1000.5
+      let shown = layer.shownValue(forKeyPath: "borderWidth", at: 1000.5)
+
+      // then: the keyframe animation shows nothing, as in Core Animation, so the model value is raised by a quarter of 2
+      expect(try unwrap((shown as? NSNumber)?.doubleValue, testCase.name), testCase.name) == 4.5
+    }
+  }
+
+  func test_shownValue_keyframes_showWhileTheAnimationShows() throws {
+    let cases: [(name: String, beginTime: TimeInterval, fillMode: CAMediaTimingFillMode, speed: Float, isRemovedOnCompletion: Bool, time: TimeInterval, shown: Double)] = [
+      ("before it begins, with a backwards fill", 1001, .both, 1, true, 1000.5, 0),
+      ("before it begins, without a backwards fill", 1001, .removed, 1, true, 1000.5, 4),
+      ("waiting for the commit to begin", 0, .both, 1, true, 1000.5, 0),
+      ("as it begins", 1000, .both, 1, true, 1000, 0),
+      ("at twice the speed", 1000, .both, 2, true, 1000.75, 20),
+      ("once it has ended, kept with a forwards fill", 1000, .both, 1, false, 1002.5, 30),
+      ("once it has ended, kept without a forwards fill", 1000, .backwards, 1, false, 1002.5, 4),
+      ("once it has ended, removed on completion", 1000, .both, 1, true, 1002.5, 4),
+    ]
+    for testCase in cases {
+      // given: a layer with a border width of 4, and a keyframe animation of it through 0, 10 and 30 over two seconds
+      let layer = CALayer()
+      layer.borderWidth = 4
+      let animation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], beginTime: testCase.beginTime)
+      animation.fillMode = testCase.fillMode
+      animation.speed = testCase.speed
+      animation.isRemovedOnCompletion = testCase.isRemovedOnCompletion
+
+      // when: reading the border width
+      let shown = layer.shownValue(forKeyPath: "borderWidth", animations: [.direct(animation)], at: testCase.time)
+
+      // then: the animation shows its first value until it begins with a backwards fill, its last value once it has
+      // ended when it's kept with a forwards fill, and otherwise the layer shows its model value
+      expect(try unwrap((shown as? NSNumber)?.doubleValue, testCase.name), testCase.name) == testCase.shown
+    }
+  }
+
+  func test_shownValue_keyframes_composeWithOtherAnimations() throws {
+    // given: a layer at (100, 100) with an additive keyframe animation of its position, and a layer with a shadow radius
+    // of 10 with an additive keyframe animation under a discrete one, over two seconds from 1000
+    let pointLayer = CALayer()
+    pointLayer.position = CGPoint(x: 100, y: 100)
+    pointLayer.add(keyframes(keyPath: "position", values: [CGPoint(x: -40, y: 20), CGPoint(x: -20, y: 20), CGPoint.zero], isAdditive: true), forKey: "position")
+    let radiusLayer = CALayer()
+    radiusLayer.shadowRadius = 10
+    radiusLayer.add(keyframes(keyPath: "shadowRadius", values: [4.0, 2.0, 0.0], isAdditive: true), forKey: "shadowRadius")
+    radiusLayer.add(keyframes(keyPath: "shadowRadius", values: [2.0, 6.0], calculationMode: .discrete, isAdditive: true), forKey: "shadowRadius-1")
+    radiusLayer.add(animation(keyPath: "shadowRadius", from: 1.0, to: 0.0, isAdditive: true), forKey: "shadowRadius-2")
+
+    // when: reading them a quarter of the way
+    let position = pointLayer.shownValue(forKeyPath: "position", at: 1000.5)
+    let shadowRadius = radiusLayer.shownValue(forKeyPath: "shadowRadius", at: 1000.5)
+
+    // then: each additive animation adds the value it shows to the value below it
+    expect(position as? CGPoint) == CGPoint(x: 70, y: 120)
+    expect(shadowRadius as? Double) == 15.75
+  }
+
+  func test_shownValue_keyframes_clampedNumbers() throws {
+    // given: a layer whose opacity holds 0.2 for half a second, then eases out to 1 over a second and a half, from 1000,
+    // and a layer at 0.5 with two additive keyframe animations of its opacity, through 0.8 and -0.3 to 0
+    let easeOut = CAMediaTimingFunction(name: .easeOut)
+    let fadeLayer = CALayer()
+    let fade = keyframes(keyPath: "opacity", values: [0.2, 0.2, 1.0], keyTimes: [0, 0.25, 1])
+    fade.timingFunctions = [CAMediaTimingFunction(name: .linear), easeOut]
+    fadeLayer.add(fade, forKey: "opacity")
+    let stackLayer = CALayer()
+    stackLayer.opacity = 0.5
+    stackLayer.add(keyframes(keyPath: "opacity", values: [0.8, 0.8, 0.0], keyTimes: [0, 0.5, 1], isAdditive: true), forKey: "opacity")
+    stackLayer.add(keyframes(keyPath: "opacity", values: [-0.3, -0.3, 0.0], keyTimes: [0, 0.5, 1], isAdditive: true), forKey: "opacity-1")
+
+    // when: reading the opacities
+    let held = AnimationClock.sharingTime(at: 1000.25) {
+      fadeLayer.shownOpacity(forKeyPath: "opacity")
+    }
+    let fading = AnimationClock.sharingTime(at: 1001.25) {
+      fadeLayer.shownOpacity(forKeyPath: "opacity")
+    }
+    let stacked = stackLayer.shownValue(forKeyPath: "opacity", at: 1000.5)
+
+    // then: the fade holds its first value, then eases to its last one, as the property's Float, and the stack is
+    // clamped to [0, 1] after each animation, as the render server clamps it, instead of the unclamped sum 1
+    expect(held) == 0.2
+    expect(try unwrap(fading)).to(beApproximatelyEqual(to: Float(0.2 + 0.8 * easeOut.solveForInput(0.5)), within: 1e-6))
+    expect(try unwrap(stacked as? Float)).to(beApproximatelyEqual(to: 0.7, within: 1e-6))
+  }
+
+  func test_shownValue_keyframes_interpolateValuesOfEachKind() throws {
+    // given: a layer whose background color, shadow path and transform animate through keyframes over two seconds, from
+    // 1000
+    let layer = CALayer()
+    let green = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
+    func rect(width: CGFloat) -> CGPath {
+      CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 100), transform: nil)
+    }
+    let offsets: [CGFloat] = [0, 100, 300]
+    let transforms = offsets.map { NSValue(caTransform3D: CATransform3DMakeTranslation($0, 0, 0)) }
+    layer.add(keyframes(keyPath: "backgroundColor", values: [red, blue, green]), forKey: "backgroundColor")
+    layer.add(keyframes(keyPath: "shadowPath", values: [rect(width: 100), rect(width: 200), rect(width: 400)]), forKey: "shadowPath")
+    layer.add(keyframes(keyPath: "transform", values: transforms), forKey: "transform")
+
+    // when: reading them three quarters of the way, and the color at the second keyframe
+    let shown = AnimationClock.sharingTime(at: 1001.5) {
+      (color: layer.shownColor(forKeyPath: "backgroundColor"), path: layer.shownPath(forKeyPath: "shadowPath"), transform: layer.shownValue(forKeyPath: "transform"))
+    }
+    let colorAtKeyframe = layer.shownValue(forKeyPath: "backgroundColor", at: 1001)
+
+    // then: they're halfway between the second and the third keyframes, see `AnimationInterpolation`, and the color at
+    // the keyframe is the keyframe's color itself
+    try expectExtendedSRGBComponents(of: unwrap(shown.color), toBe: [0, 0.5, 0.5, 1])
+    expect(try PathPoints(unwrap(shown.path))) == PathPoints(rect(width: 300))
+    expect(try unwrap(shown.transform as? CATransform3D).m41).to(beApproximatelyEqual(to: 200, within: 1e-9))
+    expect(colorAtKeyframe as AnyObject) === blue
+  }
+
   // MARK: - Typed Values
 
   func test_shownColorPathAndOpacity() throws {
@@ -395,10 +671,12 @@ class CALayer_ShownValueTests: XCTestCase {
     let patternColor = try CGColor(patternSpace: CGColorSpace(patternBaseSpace: nil).unwrap(), pattern: pattern, components: &alpha).unwrap()
     let square = CGPath(rect: CGRect(x: 0, y: 0, width: 100, height: 100), transform: nil)
     let ellipse = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 100, height: 100), transform: nil)
-    let keyframeAnimation = CAKeyframeAnimation(keyPath: "backgroundColor")
-    keyframeAnimation.values = [red, blue]
-    keyframeAnimation.beginTime = 1000
-    keyframeAnimation.duration = 2
+    let pathAnimation = keyframes(keyPath: "position", values: [CGPoint.zero, CGPoint(x: 10, y: 10)])
+    pathAnimation.path = CGPath(rect: CGRect(x: 0, y: 0, width: 10, height: 10), transform: nil)
+    let repeatingKeyframeAnimation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0])
+    repeatingKeyframeAnimation.repeatCount = 2
+    let keyframeRotation = keyframes(keyPath: "transform", values: [0.0, Double.pi / 2, Double.pi])
+    keyframeRotation.valueFunction = CAValueFunction(name: .rotateZ)
     let byAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
     byAnimation.byValue = blue
     let repeatingAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
@@ -409,10 +687,6 @@ class CALayer_ShownValueTests: XCTestCase {
     reversedAnimation.speed = -1
     let reversedOpacityAnimation = animation(keyPath: "opacity", from: 0.0, to: 1.0)
     reversedOpacityAnimation.speed = -1
-    let opacityKeyframeAnimation = CAKeyframeAnimation(keyPath: "opacity")
-    opacityKeyframeAnimation.values = [0, 1]
-    opacityKeyframeAnimation.beginTime = 1000
-    opacityKeyframeAnimation.duration = 2
     let opacityByAnimation = animation(keyPath: "opacity", from: 0.0, to: 1.0)
     opacityByAnimation.byValue = 1.0
     let repeatingOpacityAnimation = animation(keyPath: "opacity", from: 0.0, to: 1.0)
@@ -421,7 +695,25 @@ class CALayer_ShownValueTests: XCTestCase {
     rotation.valueFunction = CAValueFunction(name: .rotateZ)
 
     let cases: [(name: String, keyPath: String, animation: CAAnimation)] = [
-      ("a keyframe animation", "backgroundColor", keyframeAnimation),
+      ("paced keyframes", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], calculationMode: .paced)),
+      ("cubic keyframes", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], calculationMode: .cubic)),
+      ("cubic paced keyframes", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], calculationMode: .cubicPaced)),
+      ("keyframes along a path", "position", pathAnimation),
+      ("fewer key times than keyframes", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 1])),
+      ("more key times than keyframes", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.5, 1, 1])),
+      ("no key times in their array", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [])),
+      ("key times from after 0", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0.2, 0.5, 1])),
+      ("key times to before 1", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.5, 0.8])),
+      ("as many discrete key times as keyframes", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.2, 1], calculationMode: .discrete)),
+      ("two more discrete key times than keyframes", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.2, 0.5, 1, 1], calculationMode: .discrete)),
+      ("discrete key times from after 0", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0.1, 0.2, 0.5, 1], calculationMode: .discrete)),
+      ("discrete key times to before 1", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.2, 0.5, 0.8], calculationMode: .discrete)),
+      ("repeating keyframes", "borderWidth", repeatingKeyframeAnimation),
+      ("keyframes of other kinds", "shadowOffset", keyframes(keyPath: "shadowOffset", values: [1.0, CGSize(width: 8, height: 4)])),
+      ("an unresolved keyframe", "backgroundColor", keyframes(keyPath: "backgroundColor", values: [red, NSNull()])),
+      ("keyframes with a value function", "transform", keyframeRotation),
+      ("paced opacity keyframes", "opacity", keyframes(keyPath: "opacity", values: [0.0, 0.5, 1.0], calculationMode: .paced)),
+      ("opacity keyframes of colors", "opacity", keyframes(keyPath: "opacity", values: [red, blue])),
       ("a by value", "backgroundColor", byAnimation),
       ("an unresolved from value", "backgroundColor", animation(keyPath: "backgroundColor", from: NSNull(), to: blue)),
       ("an unresolved to value", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: NSNull())),
@@ -435,7 +727,6 @@ class CALayer_ShownValueTests: XCTestCase {
       ("paths of other segments", "shadowPath", animation(keyPath: "shadowPath", from: square, to: ellipse)),
       ("an additive color", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: blue, isAdditive: true)),
       ("an additive number over a size", "shadowOffset", animation(keyPath: "shadowOffset", from: 1.0, to: 0.0, isAdditive: true)),
-      ("an opacity keyframe animation", "opacity", opacityKeyframeAnimation),
       ("an opacity by value", "opacity", opacityByAnimation),
       ("an opacity from a color", "opacity", animation(keyPath: "opacity", from: red, to: 1.0)),
       ("an opacity to a color", "opacity", animation(keyPath: "opacity", from: 0.0, to: red)),
@@ -465,7 +756,7 @@ class CALayer_ShownValueTests: XCTestCase {
   }
 
   func test_shownValue_unevaluableAnimation_isThePresentationValue() throws {
-    // given: a hosted red layer with a keyframe animation of its background color that holds green
+    // given: a hosted red layer with a cubic keyframe animation of its background color that holds green
     let testWindow = TestWindow()
     let layer = CALayer()
     layer.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
@@ -474,6 +765,7 @@ class CALayer_ShownValueTests: XCTestCase {
     let green = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
     let keyframeAnimation = CAKeyframeAnimation(keyPath: "backgroundColor")
     keyframeAnimation.values = [green, green]
+    keyframeAnimation.calculationMode = .cubic
     keyframeAnimation.duration = 100
     layer.add(keyframeAnimation, forKey: "keyframes")
     CATransaction.flush()
@@ -564,27 +856,228 @@ class CALayer_ShownValueTests: XCTestCase {
         let shown = try unwrap(hostedLayer.presentation()?.value(forKeyPath: testCase.keyPath), description)
         let twin = makeLayer(for: testCase)
         let computed = try unwrap(twin.shownValue(forKeyPath: testCase.keyPath, animations: twin.propertyAnimations(forKeyPath: testCase.keyPath).map(KeyPathAnimation.direct), at: time), description)
-        switch testCase.keyPath {
-        case "backgroundColor":
-          try expectExtendedSRGBComponents(of: colorValue(computed), toBe: colorValue(shown).extendedSRGBComponents(), within: 1e-4)
-        case "position":
-          let point = try unwrap(computed as? CGPoint, description)
-          let shownPoint = try unwrap(shown as? CGPoint, description)
-          expect(point.x, description).to(beApproximatelyEqual(to: shownPoint.x, within: 1e-3))
-          expect(point.y, description).to(beApproximatelyEqual(to: shownPoint.y, within: 1e-3))
-        case "shadowOffset":
-          let size = try unwrap(computed as? CGSize, description)
-          let shownSize = try unwrap(shown as? CGSize, description)
-          expect(size.width, description).to(beApproximatelyEqual(to: shownSize.width, within: 1e-4))
-          expect(size.height, description).to(beApproximatelyEqual(to: shownSize.height, within: 1e-4))
-        case "shadowPath":
-          expect(try pathValue(computed).boundingBoxOfPath.width, description).to(try beApproximatelyEqual(to: pathValue(shown).boundingBoxOfPath.width, within: 1e-4))
-          expect(try pathValue(computed).boundingBoxOfPath.height, description).to(try beApproximatelyEqual(to: pathValue(shown).boundingBoxOfPath.height, within: 1e-4))
-        default:
-          expect(try numberScalar(computed), description).to(try beApproximatelyEqual(to: numberScalar(shown), within: 1e-4))
+        try expectValue(computed, toMatch: shown, ofKeyPath: testCase.keyPath, within: testCase.keyPath == "position" ? 1e-3 : 1e-4, description)
+      }
+    }
+  }
+
+  func test_shownValue_keyframes_matchThePresentationLayer() throws {
+    // given: layers on a paused timeline, each with keyframe animations from 100 over 10 s, kept once they end, of values
+    // the render server doesn't clamp, so the presentation layer reports what shows
+    let testWindow = TestWindow()
+    let root = CALayer()
+    root.speed = 0
+    root.timeOffset = 100
+    testWindow.layer.addSublayer(root)
+    CATransaction.flush()
+
+    func keyframes(_ keyPath: String = "borderWidth",
+                   _ values: [Any]? = [0.0, 10.0, 30.0],
+                   keyTimes: [NSNumber]? = nil,
+                   calculationMode: CAAnimationCalculationMode = .linear,
+                   timingFunction: CAMediaTimingFunction? = nil,
+                   timingFunctions: [CAMediaTimingFunction]? = nil,
+                   isAdditive: Bool = false,
+                   isCumulative: Bool = false,
+                   speed: Float = 1) -> CAKeyframeAnimation
+    {
+      let animation = CAKeyframeAnimation(keyPath: keyPath)
+      animation.values = values
+      animation.keyTimes = keyTimes
+      animation.calculationMode = calculationMode
+      animation.timingFunction = timingFunction
+      animation.timingFunctions = timingFunctions
+      animation.isAdditive = isAdditive
+      animation.isCumulative = isCumulative
+      animation.speed = speed
+      animation.beginTime = 100
+      animation.duration = 10
+      animation.fillMode = .both
+      animation.isRemovedOnCompletion = false
+      return animation
+    }
+    func rect(width: CGFloat) -> CGPath {
+      CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 100), transform: nil)
+    }
+
+    let linear = CAMediaTimingFunction(name: .linear)
+    let easeIn = CAMediaTimingFunction(name: .easeIn)
+    let easeOut = CAMediaTimingFunction(name: .easeOut)
+    // curves that dip below 0 at first and go past 1 before they end, the second by more than a third, past the first
+    // and the last of three intervals
+    let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -0.5, 0.7, 1.5)
+    let farOvershoot = CAMediaTimingFunction(controlPoints: 0.3, -2, 0.7, 3)
+    let hugeOvershoot = CAMediaTimingFunction(controlPoints: 0.3, -1e20, 0.7, 1e20)
+    let green = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
+    let transforms = [
+      CATransform3DIdentity,
+      CATransform3DTranslate(CATransform3DMakeRotation(.pi / 2, 0, 0, 1), 40, 0, 0),
+      CATransform3DMakeScale(2, 3, 1),
+    ].map { NSValue(caTransform3D: $0) }
+    // settings that only the cubic modes and an animation along a path read
+    let cubicSettingsKeyframes = keyframes()
+    cubicSettingsKeyframes.tensionValues = [1, 1, 1]
+    cubicSettingsKeyframes.continuityValues = [1, 1, 1]
+    cubicSettingsKeyframes.biasValues = [1, 1, 1]
+    let rotationModeKeyframes = keyframes("position", [CGPoint.zero, CGPoint(x: 40, y: 0), CGPoint(x: 40, y: 40)])
+    rotationModeKeyframes.rotationMode = .rotateAuto
+
+    let cases: [(name: String, keyPath: String, model: Any, animations: [CAKeyframeAnimation])] = [
+      ("spread evenly", "borderWidth", 4.0, [keyframes()]),
+      ("at key times", "borderWidth", 4.0, [keyframes(keyTimes: [0, 0.2, 1])]),
+      ("equal key times", "borderWidth", 4.0, [keyframes("borderWidth", [0.0, 10.0, 30.0, 60.0], keyTimes: [0, 0.5, 0.5, 1])]),
+      ("equal key times at the start", "borderWidth", 4.0, [keyframes("borderWidth", [5.0, 10.0, 30.0], keyTimes: [0, 0, 1])]),
+      ("several key times at the start", "borderWidth", 4.0, [keyframes("borderWidth", [0.0, 10.0, 30.0, 60.0], keyTimes: [0, 0, 0, 1])]),
+      (
+        "equal key times at the start, with a timing function past its ends",
+        "borderWidth",
+        4.0,
+        [keyframes("borderWidth", [5.0, 10.0, 30.0], keyTimes: [0, 0, 1], timingFunction: overshoot)]
+      ),
+      (
+        "discrete with equal key times at the start, with a timing function past its ends",
+        "borderWidth",
+        4.0,
+        [keyframes(keyTimes: [0, 0, 0.5, 1], calculationMode: .discrete, timingFunction: overshoot)]
+      ),
+      ("four values, with a timing function far past its ends", "borderWidth", 4.0, [keyframes("borderWidth", [0.0, 10.0, 30.0, 60.0], timingFunction: farOvershoot)]),
+      ("a timing function further past its ends than an index holds", "borderWidth", 4.0, [keyframes(timingFunction: hugeOvershoot)]),
+      ("discrete, with a timing function further past its ends than an index holds", "borderWidth", 4.0, [keyframes(calculationMode: .discrete, timingFunction: hugeOvershoot)]),
+      ("discrete", "borderWidth", 4.0, [keyframes(calculationMode: .discrete)]),
+      ("discrete at key times", "borderWidth", 4.0, [keyframes(keyTimes: [0, 0.2, 0.5, 1], calculationMode: .discrete)]),
+      ("discrete with equal key times", "borderWidth", 4.0, [keyframes(keyTimes: [0, 0.5, 0.5, 1], calculationMode: .discrete)]),
+      ("discrete with timing functions", "borderWidth", 4.0, [keyframes(calculationMode: .discrete, timingFunction: easeIn, timingFunctions: [easeIn, easeIn, easeIn])]),
+      ("keyframe timing functions", "borderWidth", 4.0, [keyframes(timingFunctions: [easeIn, easeOut])]),
+      ("fewer timing functions than keyframes", "borderWidth", 4.0, [keyframes(timingFunctions: [easeIn])]),
+      ("more timing functions than keyframes", "borderWidth", 4.0, [keyframes(timingFunctions: [easeIn, easeOut, easeIn])]),
+      ("the animation's timing function", "borderWidth", 4.0, [keyframes(timingFunction: easeIn)]),
+      ("the animation's timing function past its ends", "borderWidth", 4.0, [keyframes(timingFunction: overshoot)]),
+      ("keyframe timing functions past their ends", "borderWidth", 4.0, [keyframes(timingFunctions: [overshoot, overshoot])]),
+      (
+        "key times with both timing functions",
+        "borderWidth",
+        4.0,
+        [keyframes("borderWidth", [0.0, 10.0, 30.0, 60.0], keyTimes: [0, 0.3, 0.7, 1], timingFunction: easeOut, timingFunctions: [easeIn, easeOut, easeIn])]
+      ),
+      ("additive", "borderWidth", 4.0, [keyframes(isAdditive: true)]),
+      ("cumulative", "borderWidth", 4.0, [keyframes(isCumulative: true)]),
+      ("at twice the speed", "borderWidth", 4.0, [keyframes(speed: 2)]),
+      ("one value", "borderWidth", 4.0, [keyframes("borderWidth", [7.0])]),
+      ("no values", "borderWidth", 4.0, [keyframes("borderWidth", nil)]),
+      ("tension, continuity and bias values in the linear mode", "borderWidth", 4.0, [cubicSettingsKeyframes]),
+      ("a rotation mode without a path", "position", CGPoint(x: 50, y: 50), [rotationModeKeyframes]),
+      (
+        "an additive stack",
+        "borderWidth",
+        4.0,
+        [keyframes(isAdditive: true), keyframes(calculationMode: .discrete, isAdditive: true), keyframes("borderWidth", [7.0], isAdditive: true)]
+      ),
+      ("a hold, then a fade", "opacity", Float(1), [keyframes("opacity", [0.2, 0.2, 1.0], keyTimes: [0, 0.3, 1], timingFunctions: [linear, easeOut])]),
+      ("colors", "backgroundColor", blue, [keyframes("backgroundColor", [red, blue, green], keyTimes: [0, 0.2, 1])]),
+      ("additive points", "position", CGPoint(x: 50, y: 50), [keyframes("position", [CGPoint(x: -40, y: 20), CGPoint(x: -20, y: 20), CGPoint.zero], isAdditive: true)]),
+      (
+        "discrete sizes",
+        "shadowOffset",
+        CGSize(width: 1, height: 1),
+        [keyframes("shadowOffset", [CGSize(width: 4, height: 4), CGSize(width: 2, height: 8), CGSize(width: 1, height: 1)], calculationMode: .discrete)]
+      ),
+      ("paths", "shadowPath", rect(width: 400), [keyframes("shadowPath", [rect(width: 100), rect(width: 200), rect(width: 400)])]),
+      ("transforms", "transform", CATransform3DIdentity, [keyframes("transform", transforms)]),
+    ]
+    // each case is on a hosted layer, which Core Animation shows, and on a detached twin, which the value is computed
+    // for, since the twin has no presentation layer for the computation to fall back to
+    func makeLayer(for testCase: (name: String, keyPath: String, model: Any, animations: [CAKeyframeAnimation])) -> CALayer {
+      let layer = CALayer()
+      layer.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+      // without implicit animations, which the value would include
+      CATransaction.disableAnimations {
+        layer.setValue(testCase.model, forKeyPath: testCase.keyPath)
+      }
+      for (index, animation) in testCase.animations.enumerated() {
+        layer.add(animation, forKey: "\(testCase.keyPath)-\(index)")
+      }
+      return layer
+    }
+    let hostedLayers = cases.map { testCase -> CALayer in
+      let layer = makeLayer(for: testCase)
+      root.addSublayer(layer)
+      return layer
+    }
+
+    // before the animations begin, as they begin, between and at keyframes, and after they end
+    for time in [99, 100, 100.5, 102, 103, 105, 106, 108, 109.5, 111] {
+      // when: moving the timeline
+      root.timeOffset = time
+      CATransaction.flush()
+
+      for (testCase, hostedLayer) in zip(cases, hostedLayers) {
+        // then: the computed value is the one the presentation layer shows, within Core Animation's single precision
+        // solving of timing functions. the twin is made after the commit, which drops a detached layer's animations
+        let description = "\(testCase.name) at \(time)"
+        let shown = try unwrap(hostedLayer.presentation()?.value(forKeyPath: testCase.keyPath), description)
+        let computed = try unwrap(makeLayer(for: testCase).shownValue(forKeyPath: testCase.keyPath, at: time), description)
+        try expectValue(computed, toMatch: shown, ofKeyPath: testCase.keyPath, within: 1e-3, description)
+      }
+    }
+  }
+
+  func test_shownValue_keyframes_severalKeyframesAtTheEnd_fallBackFromTheEnd() throws {
+    // a curve that dips below 0 at first and goes past 1 before it ends, from before 9 tenths of the way
+    let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -0.5, 0.7, 1.5)
+    let cases: [(name: String, values: [Double], keyTimes: [NSNumber], calculationMode: CAAnimationCalculationMode, timingFunction: CAMediaTimingFunction?, endTime: TimeInterval, shownFromTheEnd: CGFloat)] = [
+      ("two keyframes", [5, 10, 30], [0, 1, 1], .linear, nil, 110, 10),
+      ("three keyframes", [0, 10, 30, 60], [0, 1, 1, 1], .linear, nil, 110, 10),
+      ("two keyframes after another", [0, 10, 30, 60], [0, 0.5, 1, 1], .linear, nil, 110, 30),
+      ("two discrete key times", [0, 10, 30], [0, 0.5, 1, 1], .discrete, nil, 110, 10),
+      ("three discrete key times", [0, 10, 30], [0, 1, 1, 1], .discrete, nil, 110, 0),
+      ("three keyframes, with a timing function past its end", [0, 10, 30, 60], [0, 1, 1, 1], .linear, overshoot, 109, 60),
+      ("two discrete key times, with a timing function past its end", [0, 10, 30], [0, 0.5, 1, 1], .discrete, overshoot, 109, 30),
+    ]
+    // given: layers on a timeline paused at 100, each with a keyframe animation of its border width from 100 over 10 s,
+    // kept once it ends, with several keyframes at 1
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5))
+    // each animation is on a hosted layer, which Core Animation shows, and on a detached twin, which has no presentation
+    // layer for the computation to fall back to
+    func makeLayer(for testCase: (name: String, values: [Double], keyTimes: [NSNumber], calculationMode: CAAnimationCalculationMode, timingFunction: CAMediaTimingFunction?, endTime: TimeInterval, shownFromTheEnd: CGFloat)) -> CALayer {
+      let layer = CALayer()
+      let animation = keyframes(keyPath: "borderWidth", values: testCase.values, keyTimes: testCase.keyTimes, calculationMode: testCase.calculationMode, beginTime: 100)
+      animation.timingFunction = testCase.timingFunction
+      animation.duration = 10
+      animation.isRemovedOnCompletion = false
+      layer.add(animation, forKey: "borderWidth")
+      return layer
+    }
+    let hostedLayers = cases.map { testCase -> CALayer in
+      let layer = makeLayer(for: testCase)
+      timeline.timeline.addSublayer(layer)
+      return layer
+    }
+
+    for time in [99, 100.5, 105, 107, 109, 110, 111] {
+      // when: moving the timeline
+      timeline.show(at: time)
+
+      for (testCase, hostedLayer) in zip(cases, hostedLayers) {
+        let description = "\(testCase.name) at \(time)"
+        let shown = try unwrap(hostedLayer.presentation(), description).borderWidth
+        let computed = makeLayer(for: testCase).shownValue(forKeyPath: "borderWidth", at: time)
+        if time < testCase.endTime {
+          // then: before the animation is at its end, the computed value is the one the presentation layer shows
+          expect(try numberScalar(unwrap(computed, description)), description).to(beApproximatelyEqual(to: shown, within: 1e-3))
+        } else {
+          // then: from its end on, where Core Animation shows the first of the keyframes at 1 as the animation ends, but
+          // the last of them where the timing function is above 1, the value isn't computed, and is the presentation
+          // value, which the twin doesn't have
+          expect(computed, description) == nil
+          expect(shown, description).to(beApproximatelyEqual(to: testCase.shownFromTheEnd, within: 1e-3))
+          expect(try numberScalar(unwrap(hostedLayer.shownValue(forKeyPath: "borderWidth", at: time), description)), description) == shown
         }
       }
     }
+
+    // then: the curve is above 1 from the time that the animations with it count as at their end
+    expect(overshoot.solveForInput(0.9)) > 1
+    expect(overshoot.solveForInput(0.7)) < 1
   }
 
   #if canImport(AppKit)
@@ -636,9 +1129,96 @@ class CALayer_ShownValueTests: XCTestCase {
     }
     expect(radiusRenderer.renderedOpacity(x: 0, y: 0)) > renderedCorner + 0.1
   }
+
+  func test_shownValue_timingFunctionsPastTheirEnds_matchWhatRenders() throws {
+    // a curve that dips well below 0 at first and goes well past 1 before it ends
+    let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -2, 0.7, 3)
+    let basicAnimation = animation(keyPath: "opacity", from: 0.3, to: 0.6, beginTime: 10)
+    basicAnimation.timingFunction = overshoot
+    let keyframeAnimation = keyframes(keyPath: "opacity", values: [0.3, 0.45, 0.6], beginTime: 10)
+    keyframeAnimation.timingFunction = overshoot
+    let keyframeTimingAnimation = keyframes(keyPath: "opacity", values: [0.3, 0.45, 0.6], beginTime: 10)
+    keyframeTimingAnimation.timingFunctions = [overshoot, overshoot]
+
+    let cases: [(name: String, animation: CAPropertyAnimation, shown: [(time: TimeInterval, opacity: Double, presentedOpacity: Double)])] = [
+      (
+        "a basic animation's timing function",
+        basicAnimation,
+        [(10.2, 0.3 + 0.3 * overshoot.solveForInput(0.1), 0.3), (11.8, 0.3 + 0.3 * overshoot.solveForInput(0.9), 0.6)]
+      ),
+      ("a keyframe animation's timing function", keyframeAnimation, [(10.2, 0.3, 0.3), (11.8, 0.6, 0.6)]),
+      (
+        "keyframe timing functions",
+        keyframeTimingAnimation,
+        [
+          (10.2, 0.3 + 0.15 * overshoot.solveForInput(0.2), 0.3 + 0.15 * overshoot.solveForInput(0.2)),
+          (11.8, 0.45 + 0.15 * overshoot.solveForInput(0.8), 0.45 + 0.15 * overshoot.solveForInput(0.8)),
+        ]
+      ),
+    ]
+    for testCase in cases {
+      // given: a rendered white layer whose opacity animates from 0.3 to 0.6 over two seconds from 10, with a timing
+      // function that goes past its ends
+      let renderer = try PausedLayerRenderer(time: 10)
+      let layer = renderer.layer
+      layer.disableActions(for: "opacity") {
+        layer.opacity = 0.5
+      }
+      layer.add(testCase.animation, forKey: "opacity")
+
+      for shown in testCase.shown {
+        // when: moving the timeline to where the timing function is past an end
+        renderer.move(to: shown.time)
+
+        // then: the computed opacity is the one that renders: past the values for a basic animation's timing function and
+        // a keyframe's, and within them for a keyframe animation's own, while the presentation layer keeps a basic
+        // animation within its values too
+        let description = "\(testCase.name) at \(shown.time)"
+        let opacity = try Double(unwrap(layer.shownValue(forKeyPath: "opacity", animations: layer.propertyAnimations(forKeyPath: "opacity").map(KeyPathAnimation.direct), at: shown.time) as? Float, description))
+        expect(opacity, description).to(beApproximatelyEqual(to: shown.opacity, within: 1e-6))
+        expect(renderer.renderedOpacity(), description).to(beApproximatelyEqual(to: opacity, within: 0.01))
+        expect(try Double(unwrap(layer.presentation(), description).opacity), description).to(beApproximatelyEqual(to: shown.presentedOpacity, within: 1e-4))
+      }
+    }
+
+    // then: the curve is far enough past its ends at the times read to tell the values apart in the render
+    expect(overshoot.solveForInput(0.1)) < -0.2
+    expect(overshoot.solveForInput(0.9)) > 1.2
+  }
   #endif
 
   // MARK: - Helpers
+
+  /// Expects a computed value of a key path to be the one that a presentation layer shows, each number within a
+  /// tolerance.
+  private func expectValue(_ computed: Any, toMatch shown: Any, ofKeyPath keyPath: String, within tolerance: CGFloat, _ description: String) throws {
+    switch keyPath {
+    case "backgroundColor":
+      try expectExtendedSRGBComponents(of: colorValue(computed), toBe: colorValue(shown).extendedSRGBComponents(), within: tolerance)
+    case "position":
+      let point = try unwrap(computed as? CGPoint, description)
+      let shownPoint = try unwrap(shown as? CGPoint, description)
+      expect(point.x, description).to(beApproximatelyEqual(to: shownPoint.x, within: tolerance))
+      expect(point.y, description).to(beApproximatelyEqual(to: shownPoint.y, within: tolerance))
+    case "shadowOffset":
+      let size = try unwrap(computed as? CGSize, description)
+      let shownSize = try unwrap(shown as? CGSize, description)
+      expect(size.width, description).to(beApproximatelyEqual(to: shownSize.width, within: tolerance))
+      expect(size.height, description).to(beApproximatelyEqual(to: shownSize.height, within: tolerance))
+    case "shadowPath":
+      expect(try pathValue(computed).boundingBoxOfPath.width, description).to(try beApproximatelyEqual(to: pathValue(shown).boundingBoxOfPath.width, within: tolerance))
+      expect(try pathValue(computed).boundingBoxOfPath.height, description).to(try beApproximatelyEqual(to: pathValue(shown).boundingBoxOfPath.height, within: tolerance))
+    case "transform":
+      let transform = try unwrap(computed as? CATransform3D, description)
+      let shownTransform = try unwrap(shown as? CATransform3D, description)
+      let components: [KeyPath<CATransform3D, CGFloat>] = [\.m11, \.m12, \.m13, \.m14, \.m21, \.m22, \.m23, \.m24, \.m31, \.m32, \.m33, \.m34, \.m41, \.m42, \.m43, \.m44]
+      for (index, component) in components.enumerated() {
+        expect(transform[keyPath: component], "\(description), component \(index)").to(beApproximatelyEqual(to: shownTransform[keyPath: component], within: tolerance))
+      }
+    default:
+      expect(try numberScalar(computed), description).to(try beApproximatelyEqual(to: numberScalar(shown), within: tolerance))
+    }
+  }
 
   /// A basic animation from a value to a value over two seconds, linear, from a begin time, with a backwards and a
   /// forwards fill.
@@ -649,6 +1229,25 @@ class CALayer_ShownValueTests: XCTestCase {
     animation.beginTime = beginTime
     animation.duration = 2
     animation.timingFunction = CAMediaTimingFunction(name: .linear)
+    animation.fillMode = .both
+    animation.isAdditive = isAdditive
+    return animation
+  }
+
+  /// A keyframe animation of values over two seconds from a begin time, with a backwards and a forwards fill.
+  private func keyframes(keyPath: String,
+                         values: [Any]?,
+                         keyTimes: [NSNumber]? = nil,
+                         calculationMode: CAAnimationCalculationMode = .linear,
+                         beginTime: TimeInterval = 1000,
+                         isAdditive: Bool = false) -> CAKeyframeAnimation
+  {
+    let animation = CAKeyframeAnimation(keyPath: keyPath)
+    animation.values = values
+    animation.keyTimes = keyTimes
+    animation.calculationMode = calculationMode
+    animation.beginTime = beginTime
+    animation.duration = 2
     animation.fillMode = .both
     animation.isAdditive = isAdditive
     return animation
