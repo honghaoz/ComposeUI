@@ -507,10 +507,10 @@ class RenderableTransition_OpacityTests: XCTestCase {
     expect(animation.toValue as? Float) == 0
     expect(animation.fillMode) == .both
 
-    // the animation is scheduled in the future by the delay, and evaluates to its held start delta until then
+    // the animation is scheduled in the future by the delay, and the layer shows the start value until then
     let now = layer.currentTime
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
-    expect(try unwrap(animation.scalarValue(at: now))).to(beApproximatelyEqual(to: -1, within: 1e-6))
+    expect(layer.shownValue(forKeyPath: "opacity", at: now) as? Float) == 0
   }
 
   func test_delayedInsert_withInFlightAnimation_freezesAtSampledValue() throws {

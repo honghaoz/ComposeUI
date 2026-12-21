@@ -533,6 +533,7 @@ class CALayer_ShownValueTests: XCTestCase {
       ("before it begins, with a backwards fill", 1001, .both, 1, true, 1000.5, 0),
       ("before it begins, without a backwards fill", 1001, .removed, 1, true, 1000.5, 4),
       ("waiting for the commit to begin", 0, .both, 1, true, 1000.5, 0),
+      ("waiting for the commit to begin, at a negative time, without a backwards fill", 0, .removed, 1, true, -5, 0),
       ("as it begins", 1000, .both, 1, true, 1000, 0),
       ("at twice the speed", 1000, .both, 2, true, 1000.75, 20),
       ("once it has ended, kept with a forwards fill", 1000, .both, 1, false, 1002.5, 30),
