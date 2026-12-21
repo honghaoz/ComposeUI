@@ -379,12 +379,14 @@ class CALayer_AnimationsTests: XCTestCase {
   }
 
   func test_animate_delayed_nilFromValue_unevaluableAnimationInFlight_resolvesToTheModelValue() throws {
-    // given: an unhosted green layer with a keyframe animation of its background color, which can't be evaluated
+    // given: an unhosted green layer with a cubic keyframe animation of its background color from blue, which can't be
+    // evaluated
     let green = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
     let layer = CALayer()
     layer.backgroundColor = green
     let keyframeAnimation = CAKeyframeAnimation(keyPath: "backgroundColor")
-    keyframeAnimation.values = [green, CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)]
+    keyframeAnimation.values = [CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1), green]
+    keyframeAnimation.calculationMode = .cubic
     keyframeAnimation.duration = 2
     layer.add(keyframeAnimation, forKey: "keyframes")
 

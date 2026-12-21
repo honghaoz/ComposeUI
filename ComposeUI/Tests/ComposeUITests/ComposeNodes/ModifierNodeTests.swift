@@ -2824,8 +2824,8 @@ class ModifierNodeTests: XCTestCase {
   }
 
   func test_colorsAndShadowPath_animatedUpdate_unevaluableAnimationsWithoutPresentation_startFromTheModelValues() throws {
-    // given: a layer with red colors and a 100 point wide shadow path, and keyframe animations of each, which the shown
-    // value can't evaluate, while the layer has no presentation layer to fall back to
+    // given: a layer with red colors and a 100 point wide shadow path, and cubic keyframe animations of each, which the
+    // shown value can't evaluate, while the layer has no presentation layer to fall back to
     let renderable = Renderable.layer(CALayer())
     func path(width: CGFloat) -> CGPath {
       CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 10), transform: nil)
@@ -2841,6 +2841,7 @@ class ModifierNodeTests: XCTestCase {
     for (keyPath, value) in [("backgroundColor", Color.green.cgColor), ("borderColor", Color.green.cgColor), ("shadowColor", Color.green.cgColor), ("shadowPath", path(width: 50))] as [(String, Any)] {
       let keyframeAnimation = CAKeyframeAnimation(keyPath: keyPath)
       keyframeAnimation.values = [value, value]
+      keyframeAnimation.calculationMode = .cubic
       keyframeAnimation.duration = 10
       layer.add(keyframeAnimation, forKey: "keyframe-\(keyPath)")
     }

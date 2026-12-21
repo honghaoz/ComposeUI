@@ -58,9 +58,9 @@ extension CALayer {
   /// `shownValue(forKeyPath:)`.
   ///
   /// An animation that hasn't been committed yet and has no begin time shows its start. When an animation that shows
-  /// can't be computed, such as a keyframe animation, a group, or one that repeats, the value is read from
-  /// `presentation()` instead, which is for the time of the transaction's first presentation read, and is `nil` before
-  /// the layer is first committed.
+  /// can't be computed, such as a group, one that repeats, or a keyframe animation along a path or in a paced or cubic
+  /// mode, the value is read from `presentation()` instead, which is for the time of the transaction's first
+  /// presentation read, and is `nil` before the layer is first committed.
   ///
   /// - Parameters:
   ///   - keyPath: The key path.
@@ -105,7 +105,8 @@ extension CALayer {
   /// show, one that hasn't begun without a backwards fill or has ended, has no effect, whatever its values. The
   /// properties the render server clamps after each animation are clamped the same way: `opacity` and `shadowOpacity` to
   /// [0, 1], and `cornerRadius` at 0, see `animate(keyPath:to:timing:updateAnimation:)`. The values interpolate as Core
-  /// Animation interpolates them, see `AnimationInterpolation`.
+  /// Animation interpolates them, see `AnimationInterpolation`, a keyframe animation's between the two keyframes that
+  /// it's between at the time.
   ///
   /// - Parameters:
   ///   - keyPath: The key path.
@@ -114,9 +115,10 @@ extension CALayer {
   ///   - time: The time in the layer's time space, see `currentTime`.
   /// - Returns: The value. When an animation can't be evaluated, it's the presentation value instead: one that has begun
   ///   or fills backwards, and has a time offset, repeats or autoreverses, see `hasEvaluableTiming`, or a negative speed,
-  ///   or one that shows and changes the key path through another key path, see `KeyPathAnimation.indirect`, isn't a
-  ///   basic animation from a value to a value, has values that don't interpolate, see `AnimationInterpolation`, or has
-  ///   a value function, which only applies to a transform.
+  ///   or one that shows and changes the key path through another key path, see `KeyPathAnimation.indirect`, is
+  ///   neither a basic animation from a value to a value nor a keyframe animation of values in the linear or discrete
+  ///   mode, whose key times, if any, are as many as the mode takes, from 0 to 1, has values that don't interpolate, see
+  ///   `AnimationInterpolation`, or has a value function, which only applies to a transform.
   func shownValue(forKeyPath keyPath: String, animations: some Sequence<KeyPathAnimation>, at time: TimeInterval) -> Any? {
     switch keyPath {
     case "opacity":
@@ -154,8 +156,8 @@ extension CALayer {
         continue
       case .unevaluable:
         return nil
-      case .shows(let animation, let progress):
-        guard let from = (animation.fromValue as? NSNumber)?.doubleValue, let to = (animation.toValue as? NSNumber)?.doubleValue else {
+      case .shows(let animation, let from, let to, let progress):
+        guard let from = (from as? NSNumber)?.doubleValue, let to = (to as? NSNumber)?.doubleValue else {
           return nil
         }
         let animatedValue = from + (to - from) * progress
@@ -174,13 +176,13 @@ extension CALayer {
         continue
       case .unevaluable:
         return .unevaluable
-      case .shows(let animation, let progress):
+      case .shows(let animation, let from, let to, let progress):
         // a value function, which only applies to a transform, shows its output instead of the interpolated value. the
         // values are read as objects, as Core Animation keeps them, and told apart by their type IDs, since casting an
         // `Any` costs far more
         guard animation.valueFunction == nil,
-              let from = animation.fromValue.map({ $0 as AnyObject }), CFGetTypeID(from) != CFNullGetTypeID(),
-              let to = animation.toValue.map({ $0 as AnyObject }), CFGetTypeID(to) != CFNullGetTypeID(),
+              let from = from.map({ $0 as AnyObject }), CFGetTypeID(from) != CFNullGetTypeID(),
+              let to = to.map({ $0 as AnyObject }), CFGetTypeID(to) != CFNullGetTypeID(),
               let animatedValue = AnimationInterpolation.value(from: from, to: to, progress: progress)
         else {
           return .unevaluable
@@ -261,10 +263,96 @@ private extension KeyPathAnimation {
     guard animation.shows(atElapsedTime: elapsed, time: time) else {
       return .noEffect
     }
-    guard let basicAnimation = directAnimation as? CABasicAnimation, basicAnimation.byValue == nil else {
+    if let basicAnimation = directAnimation as? CABasicAnimation {
+      guard basicAnimation.byValue == nil else {
+        return .unevaluable
+      }
+      return .shows(
+        basicAnimation,
+        from: basicAnimation.fromValue,
+        to: basicAnimation.toValue,
+        progress: basicAnimation.progress(forElapsedTime: elapsed)
+      )
+    } else if let keyframeAnimation = directAnimation as? CAKeyframeAnimation {
+      return keyframeAnimation.effect(forElapsedTime: elapsed)
+    } else {
       return .unevaluable
     }
-    return .shows(basicAnimation, progress: basicAnimation.progress(forElapsedTime: elapsed))
+  }
+}
+
+private extension CAKeyframeAnimation {
+
+  /// How the animation affects the value its key path shows after an elapsed time at which it shows, see
+  /// `KeyPathAnimation.effect(at:)`.
+  ///
+  /// The keyframes are looked up as Core Animation looks them up. The linear mode shows between two values, each at its
+  /// key time, and the discrete mode shows each value from its key time to the next one, which takes one more key time
+  /// than values. Without key times, the values are spread evenly. Fewer than two values show nothing.
+  ///
+  /// It's never inlined, so that the effect of a basic animation, as most animations are, doesn't carry its body.
+  ///
+  /// - Parameter elapsed: The animation's elapsed time, see `timeSinceBegin(at:)`.
+  /// - Returns: The effect. It's unevaluable for a path, which replaces the values, for the paced and cubic modes, and
+  ///   for key times that aren't as many as the mode takes, from 0 to 1.
+  @inline(never)
+  func effect(forElapsedTime elapsed: TimeInterval) -> AnimationEffect {
+    let isDiscrete: Bool
+    switch calculationMode {
+    case .linear:
+      isDiscrete = false
+    case .discrete:
+      isDiscrete = true
+    default:
+      return .unevaluable
+    }
+    guard path == nil else {
+      return .unevaluable
+    }
+    guard let values, values.count > 1 else {
+      return .noEffect
+    }
+
+    // the animation's own timing function maps the time before the keyframes are looked up. Core Animation keeps its
+    // output within the duration, unlike a basic animation's, which goes past its values where its timing function does
+    let time = min(max(AnimationCurve(timingFunction: timingFunction, duration: duration).progress(forElapsedTime: elapsed), 0), 1)
+
+    let intervalCount = isDiscrete ? values.count : values.count - 1
+    var index: Int
+    var progress: Double
+    if let keyTimes {
+      guard keyTimes.count == intervalCount + 1, keyTimes[0].doubleValue == 0, keyTimes[intervalCount].doubleValue == 1 else {
+        return .unevaluable
+      }
+      // the interval is the first one that ends after the time, or the last one, so keyframes with the same key time
+      // jump from one value to the next, and the last of them shows at that time. the key times are taken to be in
+      // order, as Core Animation requires, since checking that takes a pass over them all on every read, and they're
+      // searched from the first instead of by halves, since an animation usually has a few
+      index = 0
+      while index < intervalCount - 1, time >= keyTimes[index + 1].doubleValue {
+        index += 1
+      }
+      let start = keyTimes[index].doubleValue
+      let end = keyTimes[index + 1].doubleValue
+      // only the last interval is found with no length, with two keyframes at 1, and it shows the first of them
+      progress = end > start ? (time - start) / (end - start) : 0
+    } else {
+      let position = time * Double(intervalCount)
+      index = min(Int(position), intervalCount - 1)
+      progress = position - Double(index)
+    }
+
+    if isDiscrete {
+      let value = values[index]
+      return .shows(self, from: value, to: value, progress: 0)
+    } else {
+      // a keyframe's timing function paces the interval to the next keyframe, and goes past the two values where it
+      // goes past 0 or 1. an interval without one is linear
+      if let timingFunctions, index < timingFunctions.count {
+        progress = AnimationCurve(timingFunction: timingFunctions[index]).progress(atFraction: progress)
+      }
+      return .shows(self, from: values[index], to: values[index + 1], progress: progress)
+    }
   }
 }
 
@@ -277,8 +365,9 @@ private enum AnimationEffect {
   /// The animation may show, but its timing or kind isn't evaluated, see `CALayer.shownValue(forKeyPath:animations:at:)`.
   case unevaluable
 
-  /// The animation shows its values at a progress, from its from value (0) to its to value (1).
-  case shows(CABasicAnimation, progress: Double)
+  /// The animation shows a value at a progress from one of its values (0) to another (1): a basic animation's from and
+  /// to values, or the two keyframes that a keyframe animation is between. A value is `nil` when the animation has none.
+  case shows(CAPropertyAnimation, from: Any?, to: Any?, progress: Double)
 }
 
 /// A key path's composed value, or that an animation of it can't be evaluated.

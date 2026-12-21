@@ -593,6 +593,30 @@ class CALayer_RetargetTests: XCTestCase {
     expect(opacityAnimation.fromValue as? Float) == 0.25
   }
 
+  func test_retarget_keyframeAnimationInFlight_startsFromTheValueItsKeyframesShow() throws {
+    // given: a layer whose opacity holds 0.2 for a second, then fades to 1 over a second, from 1000
+    let layer = CALayer()
+    let fade = CAKeyframeAnimation(keyPath: "opacity")
+    fade.values = [0.2, 0.2, 1.0]
+    fade.keyTimes = [0, 0.5, 1]
+    fade.beginTime = 1000
+    fade.duration = 2
+    layer.add(fade, forKey: "fade")
+
+    // when: retargeting the opacity halfway through the fade, where the layer has no presentation layer to read
+    AnimationClock.sharingTime(at: 1001.5) {
+      layer.retarget(keyPath: "opacity", to: Float(0))
+    }
+
+    // then: the fade is replaced by an animation that begins at the clock's time, from the opacity that its keyframes
+    // show then
+    expect(layer.animation(forKey: "fade")) == nil
+    let animation = try (layer.animation(forKey: "opacity") as? CABasicAnimation).unwrap()
+    expect(animation.beginTime) == 1001.5
+    expect(animation.fromValue as? Float) == 0.6
+    expect(animation.toValue as? Float) == 0
+  }
+
   func test_retarget_hosted_startsFromTheValueAtTheClocksTime() throws {
     // given: a hosted layer whose background color animates from red to blue over two seconds, and shows it
     let testWindow = TestWindow()
