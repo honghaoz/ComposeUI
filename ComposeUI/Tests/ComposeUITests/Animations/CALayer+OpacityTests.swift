@@ -397,6 +397,75 @@ class CALayer_OpacityTests: XCTestCase {
     }
   }
 
+  func test_interruptedOpacityState_jumpWithinTheSamplingInterval_isNotMeasuredAsARate() throws {
+    func basicAnimation(from: Double, to: Double, beginTime: TimeInterval) -> CABasicAnimation {
+      let animation = CABasicAnimation(keyPath: "opacity")
+      animation.fromValue = from
+      animation.toValue = to
+      animation.beginTime = beginTime
+      animation.duration = 1
+      return animation
+    }
+    func keyframeAnimation(_ values: [Double], keyTimes: [NSNumber]?, calculationMode: CAAnimationCalculationMode) -> CAKeyframeAnimation {
+      let animation = CAKeyframeAnimation(keyPath: "opacity")
+      animation.values = values
+      animation.keyTimes = keyTimes
+      animation.calculationMode = calculationMode
+      animation.beginTime = 1000
+      animation.duration = 2
+      return animation
+    }
+    // an animation that can't be evaluated, which ended at 1000
+    let byValueAnimation = basicAnimation(from: 0, to: 1, beginTime: 999)
+    byValueAnimation.byValue = 1.0
+    // a fade in from 0 over 10 s, halfway at 1000, rising at 0.1 per second
+    let fade = basicAnimation(from: -1, to: 0, beginTime: 995)
+    fade.duration = 10
+    fade.isAdditive = true
+
+    let cases: [(name: String, opacity: Float, animations: [CAPropertyAnimation], time: TimeInterval, value: Float, velocity: ClosedRange<Double>)] = [
+      ("an animation that begins now, without a backwards fill", 1, [basicAnimation(from: 0.5, to: 1, beginTime: 1000)], 1000, 0.5, 0 ... 0),
+      ("an animation that ended a millisecond ago, on another value than the model's", 0.5, [basicAnimation(from: 0, to: 1, beginTime: 999)], 1000.001, 0.5, 0 ... 0),
+      ("a discrete keyframe animation that stepped a millisecond ago", 1, [keyframeAnimation([0.2, 0.8], keyTimes: nil, calculationMode: .discrete)], 1001.001, 0.8, 0 ... 0),
+      (
+        "a keyframe animation that jumped a millisecond ago, between keyframes at one key time",
+        1,
+        [keyframeAnimation([0, 0.2, 0.8, 1], keyTimes: [0, 0.5, 0.5, 1], calculationMode: .linear)],
+        1001.001,
+        0.8002,
+        0 ... 0.2
+      ),
+      ("an animation that can't be evaluated and ended a millisecond ago, with a fade in", 1, [byValueAnimation, fade], 1000.001, 0.5001, 0.0999 ... 0.1001),
+    ]
+    for testCase in cases {
+      // given: a layer with opacity animations, one of which makes the opacity jump within the sampling interval
+      let layer = CALayer()
+      layer.opacity = testCase.opacity
+      for (index, animation) in testCase.animations.enumerated() {
+        layer.add(animation, forKey: "opacity-\(index)")
+      }
+
+      var assertionMessage: String?
+      Assert.setTestAssertionFailureHandler { message, _, _, _ in
+        assertionMessage = message
+      }
+      defer {
+        Assert.resetTestAssertionFailureHandler()
+      }
+
+      // when: reading the state
+      let state = try AnimationClock.sharingTime(at: testCase.time) {
+        try layer.interruptedOpacityState().unwrap()
+      }
+
+      // then: the opacity is the one that shows, and the rate is of the motion that shows now, at most its own rate,
+      // instead of the jump over the sampling interval, which would be 24 per second or more
+      expect(assertionMessage, testCase.name) == nil
+      expect(state.value, testCase.name).to(beApproximatelyEqual(to: testCase.value, within: 1e-5))
+      expect(testCase.velocity.contains(state.velocity), "\(testCase.name): \(state.velocity)") == true
+    }
+  }
+
   func test_interruptedOpacityState_unevaluableAnimation_assertsAndIsThePresentationOpacity() throws {
     // given: a hosted layer at 0.5 with a repeating animation that holds 0.2, which can't be evaluated, and shows it
     let testWindow = TestWindow()

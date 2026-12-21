@@ -164,13 +164,11 @@ extension CALayer {
   /// The opacity the layer shows with its opacity animations and its rate of change per second.
   ///
   /// The opacity is the one `shownValue(forKeyPath:animations:at:)` computes at the current time of the animation
-  /// clock, see `AnimationClock`, and the rate is measured from the opacity a sampling interval earlier. An animation
-  /// `animateOpacity` added at the current time hasn't moved yet, so the layer still shows the motion it replaced, and
-  /// this returns that motion's opacity and rate.
-  ///
-  /// An animation that ended within the sampling interval shows in the earlier opacity only. The rate is still right
-  /// when the animation ends on the value below it, as the animations that `animateOpacity` adds do, and it's off for
-  /// that interval after an animation that ends on another value and is removed then.
+  /// clock, see `AnimationClock`. The rate is measured from the opacity a sampling interval earlier of the motion that
+  /// shows now, see `composedOpacity(animations:at:phaseTime:)`, so an animation that began or ended within the
+  /// interval, or a keyframe animation that stepped, puts no jump in it. An animation `animateOpacity` added at the
+  /// current time hasn't moved yet, so the layer still shows the motion it replaced, and this returns that motion's
+  /// opacity and rate.
   ///
   /// - Important: An animation that can't be evaluated, see `shownValue(forKeyPath:animations:at:)`, isn't supported.
   ///   It asserts, and the opacity is the one the presentation layer shows, or the model opacity without one, at rest.
@@ -214,8 +212,10 @@ extension CALayer {
     // an animation that changes the opacity through another key path isn't among the opacity animations, since the new
     // animation doesn't replace it
     let animations = opacityAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }
-    guard let value = composedOpacity(animations: animations, at: now),
-          let earlierValue = composedOpacity(animations: animations, at: samplingStart)
+    // the earlier opacity is of the motion that shows now, so an animation that began, ended or stepped in between
+    // isn't measured as a rate
+    guard let value = composedOpacity(animations: animations, at: now, phaseTime: now),
+          let earlierValue = composedOpacity(animations: animations, at: samplingStart, phaseTime: now)
     else {
       ComposeUI.assertFailure("unsupported in-flight opacity animation among: \(opacityAnimations.map(\.animation))")
       // Core Animation's own evaluation is for one time, so it gives no rate
