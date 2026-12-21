@@ -317,6 +317,10 @@ private extension CAKeyframeAnimation {
     // the animation's own timing function maps the time before the keyframes are looked up. where its output is below 0
     // or above 1, the animation shows its first or its last value, unlike a basic animation, which goes past its values
     let time = AnimationCurve(timingFunction: timingFunction, duration: duration).progress(forElapsedTime: elapsed)
+    // a timing function with control points that aren't finite gives no time
+    guard !time.isNaN else {
+      return .unevaluable
+    }
 
     let intervalCount = isDiscrete ? values.count : values.count - 1
     var index: Int
@@ -325,8 +329,8 @@ private extension CAKeyframeAnimation {
       guard keyTimes.count == intervalCount + 1, keyTimes[0].doubleValue == 0, keyTimes[intervalCount].doubleValue == 1 else {
         return .unevaluable
       }
-      // with several keyframes at 1, Core Animation shows the first of them as the animation ends and the last of them
-      // where the timing function is above 1, which a time of 1 doesn't tell apart
+      // with several keyframes at 1, what Core Animation shows from 1 on depends on the timing function and on whether
+      // the animation has ended: the first of them, the last of them, or no number at all
       guard time < 1 || keyTimes[intervalCount - 1].doubleValue < 1 else {
         return .unevaluable
       }
@@ -342,13 +346,13 @@ private extension CAKeyframeAnimation {
       let end = keyTimes[index + 1].doubleValue
       // only a time below 0 finds an interval with no length, the first one with several keyframes at 0, where the
       // division gives negative infinity, which shows the first value
-      progress = (time - start) / (end - start)
+      progress = min(max((time - start) / (end - start), 0), 1)
     } else {
-      let position = time * Double(intervalCount)
-      index = min(max(Int(position), 0), intervalCount - 1)
+      // the time is clamped before it's scaled, since a timing function can put it beyond what an index can hold
+      let position = min(max(time, 0), 1) * Double(intervalCount)
+      index = min(Int(position), intervalCount - 1)
       progress = position - Double(index)
     }
-    progress = min(max(progress, 0), 1)
 
     if isDiscrete {
       let value = values[index]

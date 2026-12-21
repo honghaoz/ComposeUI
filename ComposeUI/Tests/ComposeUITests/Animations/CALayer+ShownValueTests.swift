@@ -411,6 +411,8 @@ class CALayer_ShownValueTests: XCTestCase {
     let easeOut = CAMediaTimingFunction(name: .easeOut)
     // a curve that dips below 0 at first and goes past 1 before it ends
     let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -0.5, 0.7, 1.5)
+    // a curve that goes further below 0 and past 1 than an index can hold
+    let hugeOvershoot = CAMediaTimingFunction(controlPoints: 0.3, -1e20, 0.7, 1e20)
     let cases: [(name: String, timingFunction: CAMediaTimingFunction?, timingFunctions: [CAMediaTimingFunction]?, shown: [(time: TimeInterval, value: Double)])] = [
       ("each keyframe's", nil, [easeIn, easeOut], [(1000.5, 10 * easeIn.solveForInput(0.5)), (1001.5, 10 + 20 * easeOut.solveForInput(0.5))]),
       ("fewer than keyframes", nil, [easeIn], [(1000.5, 10 * easeIn.solveForInput(0.5)), (1001.5, 20)]),
@@ -423,6 +425,7 @@ class CALayer_ShownValueTests: XCTestCase {
         [(1001, 10 * easeIn.solveForInput(2 * easeIn.solveForInput(0.5))), (1001.5, 10 + 20 * easeOut.solveForInput(2 * easeIn.solveForInput(0.75) - 1))]
       ),
       ("the animation's past its ends", overshoot, nil, [(1000.2, 0), (1001, 10), (1001.8, 30)]),
+      ("the animation's far past its ends", hugeOvershoot, nil, [(1000.6, 0), (1001.4, 30)]),
       ("each keyframe's past its ends", nil, [overshoot, overshoot], [(1000.1, 10 * overshoot.solveForInput(0.1)), (1001.9, 10 + 20 * overshoot.solveForInput(0.9))]),
     ]
     for testCase in cases {
@@ -650,6 +653,10 @@ class CALayer_ShownValueTests: XCTestCase {
     repeatingKeyframeAnimation.repeatCount = 2
     let keyframeRotation = keyframes(keyPath: "transform", values: [0.0, Double.pi / 2, Double.pi])
     keyframeRotation.valueFunction = CAValueFunction(name: .rotateZ)
+    let notFiniteKeyframeAnimation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0])
+    notFiniteKeyframeAnimation.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, -.infinity, 0.7, .infinity)
+    let notFiniteKeyTimesAnimation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.5, 1])
+    notFiniteKeyTimesAnimation.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, -.infinity, 0.7, .infinity)
     let byAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
     byAnimation.byValue = blue
     let repeatingAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
@@ -685,6 +692,8 @@ class CALayer_ShownValueTests: XCTestCase {
       ("keyframes of other kinds", "shadowOffset", keyframes(keyPath: "shadowOffset", values: [1.0, CGSize(width: 8, height: 4)])),
       ("an unresolved keyframe", "backgroundColor", keyframes(keyPath: "backgroundColor", values: [red, NSNull()])),
       ("keyframes with a value function", "transform", keyframeRotation),
+      ("keyframes with a timing function that isn't finite", "borderWidth", notFiniteKeyframeAnimation),
+      ("keyframes at key times with a timing function that isn't finite", "borderWidth", notFiniteKeyTimesAnimation),
       ("paced opacity keyframes", "opacity", keyframes(keyPath: "opacity", values: [0.0, 0.5, 1.0], calculationMode: .paced)),
       ("opacity keyframes of colors", "opacity", keyframes(keyPath: "opacity", values: [red, blue])),
       ("a by value", "backgroundColor", byAnimation),
@@ -880,6 +889,7 @@ class CALayer_ShownValueTests: XCTestCase {
     // and the last of three intervals
     let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -0.5, 0.7, 1.5)
     let farOvershoot = CAMediaTimingFunction(controlPoints: 0.3, -2, 0.7, 3)
+    let hugeOvershoot = CAMediaTimingFunction(controlPoints: 0.3, -1e20, 0.7, 1e20)
     let green = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
     let transforms = [
       CATransform3DIdentity,
@@ -913,6 +923,8 @@ class CALayer_ShownValueTests: XCTestCase {
         [keyframes(keyTimes: [0, 0, 0.5, 1], calculationMode: .discrete, timingFunction: overshoot)]
       ),
       ("four values, with a timing function far past its ends", "borderWidth", 4.0, [keyframes("borderWidth", [0.0, 10.0, 30.0, 60.0], timingFunction: farOvershoot)]),
+      ("a timing function further past its ends than an index holds", "borderWidth", 4.0, [keyframes(timingFunction: hugeOvershoot)]),
+      ("discrete, with a timing function further past its ends than an index holds", "borderWidth", 4.0, [keyframes(calculationMode: .discrete, timingFunction: hugeOvershoot)]),
       ("discrete", "borderWidth", 4.0, [keyframes(calculationMode: .discrete)]),
       ("discrete at key times", "borderWidth", 4.0, [keyframes(keyTimes: [0, 0.2, 0.5, 1], calculationMode: .discrete)]),
       ("discrete with equal key times", "borderWidth", 4.0, [keyframes(keyTimes: [0, 0.5, 0.5, 1], calculationMode: .discrete)]),
