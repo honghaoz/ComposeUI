@@ -161,14 +161,22 @@ public extension CALayer {
 
 extension CALayer {
 
-  /// The opacity the in-flight opacity animations show and its rate of change per second.
+  /// The opacity the layer shows with its opacity animations and its rate of change per second.
   ///
-  /// The animations are evaluated from their begin times at the current time of the animation clock, see `AnimationClock`.
-  /// An animation `animateOpacity` added at the current time hasn't moved yet, so the layer still shows the motion it
-  /// replaced, and this returns that motion's opacity and rate.
+  /// The opacity is the one `shownValue(forKeyPath:animations:at:)` computes at the current time of the animation
+  /// clock, see `AnimationClock`, and the rate is measured from the opacity a sampling interval earlier. An animation
+  /// `animateOpacity` added at the current time hasn't moved yet, so the layer still shows the motion it replaced, and
+  /// this returns that motion's opacity and rate.
+  ///
+  /// An animation that ended within the sampling interval shows in the earlier opacity only. The rate is still right
+  /// when the animation ends on the value below it, as the animations that `animateOpacity` adds do, and it's off for
+  /// that interval after an animation that ends on another value and is removed then.
+  ///
+  /// - Important: An animation that can't be evaluated, see `shownValue(forKeyPath:animations:at:)`, isn't supported.
+  ///   It asserts, and the opacity is the one the presentation layer shows, or the model opacity without one, at rest.
   ///
   /// - Returns: The opacity, clamped to [0, 1] after each animation like the render server does, and its rate, zero
-  ///   when it pushes past a bound. `nil` when no opacity animation is in flight.
+  ///   when it pushes past a bound. `nil` when the layer has no opacity animation.
   func interruptedOpacityState() -> (value: Float, velocity: Double)? {
     interruptedOpacityState(of: keyedPropertyAnimations(forKeyPath: "opacity"))
   }
@@ -195,34 +203,24 @@ extension CALayer {
       return (replacedOpacity, replacedVelocity)
     }
 
-    func composedValue(at time: TimeInterval) -> Double {
-      var value = Double(opacity)
-      for (_, animation) in opacityAnimations {
-        guard let animationValue = (animation as? CABasicAnimation)?.scalarValue(at: time) else {
-          ComposeUI.assertFailure("unsupported in-flight opacity animation: \(animation)")
-          continue
-        }
-        if animation.isAdditive {
-          value += animationValue
-        } else {
-          value = animationValue
-        }
-        // the render server clamps opacity after each animation
-        value = max(0, min(value, 1))
-      }
-      return value
-    }
-
     // the rate is measured over the sampling interval back from now, but not from before an animation began in it: an
-    // animation holds its from value until it begins, and measuring across the begin would mix the hold into its rate.
-    // an unset begin time, zero, isn't a begin in the interval, as the animation hasn't begun
+    // animation holds its from value until it begins, or doesn't show, and measuring across the begin would mix that
+    // into its rate. an unset begin time, zero, isn't a begin in the interval, as the animation hasn't begun
     var samplingStart = now - RetargetConstants.velocitySamplingInterval
     for (_, animation) in opacityAnimations where animation.beginTime != 0 && animation.beginTime < now {
       samplingStart = max(samplingStart, animation.beginTime)
     }
 
-    let value = composedValue(at: now)
-    let earlierValue = composedValue(at: samplingStart)
+    // an animation that changes the opacity through another key path isn't among the opacity animations, since the new
+    // animation doesn't replace it
+    let animations = opacityAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }
+    guard let value = composedOpacity(animations: animations, at: now),
+          let earlierValue = composedOpacity(animations: animations, at: samplingStart)
+    else {
+      ComposeUI.assertFailure("unsupported in-flight opacity animation among: \(opacityAnimations.map(\.animation))")
+      // Core Animation's own evaluation is for one time, so it gives no rate
+      return (presentation()?.opacity ?? opacity, 0)
+    }
 
     var velocity = (value - earlierValue) / (now - samplingStart)
     if (value == 0 && velocity < 0) || (value == 1 && velocity > 0) {

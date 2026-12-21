@@ -335,17 +335,83 @@ class CALayer_OpacityTests: XCTestCase {
     }
   }
 
-  func test_interruptedOpacityState_keyframeAnimation_assertsAndLeavesItOut() throws {
-    // given: a layer at 1 with an additive keyframe animation, and halfway through a 10 s fade in from 0, at 0.5 and
-    // rising at 0.1 per second
+  func test_interruptedOpacityState_keyframeAnimation_isEvaluated() throws {
+    // given: a layer at 1 whose opacity animates through 0.2, 0.6 and 1 over two seconds, from 1000
     let layer = CALayer()
     layer.opacity = 1
     let keyframeAnimation = CAKeyframeAnimation(keyPath: "opacity")
-    keyframeAnimation.values = [-0.6, 0.0]
+    keyframeAnimation.values = [0.2, 0.6, 1.0]
+    keyframeAnimation.beginTime = 1000
     keyframeAnimation.duration = 2
-    keyframeAnimation.isAdditive = true
     layer.add(keyframeAnimation, forKey: "keyframes")
-    addInFlightAnimation(to: layer, from: -1, progress: 0.5, duration: 10)
+
+    var assertionMessage: String?
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessage = message
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+
+    // when: reading the state half a second in
+    let state = try AnimationClock.sharingTime(at: 1000.5) {
+      try layer.interruptedOpacityState().unwrap()
+    }
+
+    // then: it's halfway between the first two keyframes, rising at 0.4 per second, without an assertion
+    expect(assertionMessage) == nil
+    expect(state.value).to(beApproximatelyEqual(to: 0.4, within: 1e-6))
+    expect(state.velocity).to(beApproximatelyEqual(to: 0.4, within: 1e-6))
+  }
+
+  func test_interruptedOpacityState_animationThatDoesNotShow_isLeftOut() throws {
+    let cases: [(name: String, beginTime: TimeInterval, fillMode: CAMediaTimingFillMode, isRemovedOnCompletion: Bool, value: Float)] = [
+      ("scheduled later, without a backwards fill", 1001, .removed, true, 0.5),
+      ("scheduled later, with a backwards fill", 1001, .backwards, true, 0),
+      ("ended, removed on completion", 998, .both, true, 0.5),
+      ("ended, kept without a forwards fill", 998, .backwards, false, 0.5),
+      ("ended, kept with a forwards fill", 998, .forwards, false, 1),
+    ]
+    for testCase in cases {
+      // given: a layer at 0.5 with an animation from 0 to 1 over a second, which hasn't begun or has ended at 1000
+      let layer = CALayer()
+      layer.opacity = 0.5
+      let animation = CABasicAnimation(keyPath: "opacity")
+      animation.fromValue = 0.0
+      animation.toValue = 1.0
+      animation.beginTime = testCase.beginTime
+      animation.duration = 1
+      animation.fillMode = testCase.fillMode
+      animation.isRemovedOnCompletion = testCase.isRemovedOnCompletion
+      layer.add(animation, forKey: "opacity")
+
+      // when: reading the state at 1000
+      let state = try AnimationClock.sharingTime(at: 1000) {
+        try layer.interruptedOpacityState().unwrap()
+      }
+
+      // then: the animation shows its from value before it begins only with a backwards fill, and its to value once it
+      // has ended only when it's kept with a forwards fill, and otherwise the layer shows its model opacity, at rest
+      expect(state.value, testCase.name) == testCase.value
+      expect(state.velocity, testCase.name) == 0
+    }
+  }
+
+  func test_interruptedOpacityState_unevaluableAnimation_assertsAndIsThePresentationOpacity() throws {
+    // given: a hosted layer at 0.5 with a repeating animation that holds 0.2, which can't be evaluated, and shows it
+    let testWindow = TestWindow()
+    let layer = CALayer()
+    layer.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+    layer.opacity = 0.5
+    testWindow.layer.addSublayer(layer)
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.fromValue = 0.2
+    animation.toValue = 0.2
+    animation.duration = 100
+    animation.repeatCount = 2
+    layer.add(animation, forKey: "opacity")
+    CATransaction.flush()
+    expect(layer.presentation()?.opacity).toEventually(beEqual(to: 0.2))
 
     var assertionMessage: String?
     Assert.setTestAssertionFailureHandler { message, _, _, _ in
@@ -358,10 +424,38 @@ class CALayer_OpacityTests: XCTestCase {
     // when: reading the state
     let state = try layer.interruptedOpacityState().unwrap()
 
-    // then: it asserts on the keyframe animation, and the state comes from the fade in alone
+    // then: it asserts, and the state is the opacity the presentation layer shows, at rest
     expect(assertionMessage?.hasPrefix("unsupported in-flight opacity animation")) == true
-    expect(state.value).to(beApproximatelyEqual(to: 0.5, within: 1e-3))
-    expect(state.velocity).to(beApproximatelyEqual(to: 0.1, within: 1e-3))
+    expect(state.value) == 0.2
+    expect(state.velocity) == 0
+  }
+
+  func test_interruptedOpacityState_unevaluableAnimation_withoutPresentation_isTheModelOpacity() throws {
+    // given: a layer at 0.5 without a presentation layer, with a repeating animation, which can't be evaluated
+    let layer = CALayer()
+    layer.opacity = 0.5
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.fromValue = 0.2
+    animation.toValue = 0.2
+    animation.duration = 100
+    animation.repeatCount = 2
+    layer.add(animation, forKey: "opacity")
+
+    var assertionMessage: String?
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessage = message
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+
+    // when: reading the state
+    let state = try layer.interruptedOpacityState().unwrap()
+
+    // then: it asserts, and the state is the model opacity, at rest
+    expect(assertionMessage?.hasPrefix("unsupported in-flight opacity animation")) == true
+    expect(state.value) == 0.5
+    expect(state.velocity) == 0
   }
 
   #if canImport(AppKit)

@@ -2616,8 +2616,9 @@ class ModifierNodeTests: XCTestCase {
   }
   #endif
 
-  func test_opacity_animatedUpdate_overAKeyframeAnimation_assertsAndReplacesIt() throws {
-    // given: a layer at 0.8 with an additive keyframe opacity animation added outside the modifier
+  func test_opacity_animatedUpdate_overAKeyframeAnimation_continuesFromTheOpacityItShows() throws {
+    // given: a layer at 0.8 with an additive keyframe opacity animation added outside the modifier, which shows 0.2 as
+    // it begins
     let layer = CALayer()
     let renderable = Renderable.layer(layer)
     try refresh(renderable, with: opacityItem(0.8), animationTiming: nil)
@@ -2638,15 +2639,18 @@ class ModifierNodeTests: XCTestCase {
     // when: an animated update sets 0.9
     try refresh(renderable, with: opacityItem(0.9), animationTiming: .linear(duration: 1))
 
-    // then: it asserts on the keyframe animation, and replaces it with one animation to 0.9
-    expect(assertionMessage?.hasPrefix("unsupported in-flight opacity animation")) == true
+    // then: one animation to 0.9 replaces the keyframe animation, from the 0.2 that it shows, without an assertion
+    expect(assertionMessage) == nil
     expect(layer.animation(forKey: "keyframes")) == nil
-    expect(layer.basicAnimations(forKeyPath: "opacity").count) == 1
+    let animations = layer.basicAnimations(forKeyPath: "opacity")
+    expect(animations.count) == 1
+    expect(try (animations.first?.fromValue as? Float).unwrap()).to(beApproximatelyEqual(to: -0.7, within: 1e-6))
     expect(layer.opacity) == 0.9
   }
 
-  func test_opacity_nonAnimatedUpdate_overAKeyframeAnimation_assertsAndReplacesIt() throws {
-    // given: a layer at 0.8 with an additive keyframe opacity animation added outside the modifier
+  func test_opacity_nonAnimatedUpdate_overAKeyframeAnimation_glidesFromTheOpacityItShows() throws {
+    // given: a layer at 0.8 with an additive keyframe opacity animation added outside the modifier, which shows 0.2 as
+    // it begins
     let layer = CALayer()
     let renderable = Renderable.layer(layer)
     try refresh(renderable, with: opacityItem(0.8), animationTiming: nil)
@@ -2667,10 +2671,14 @@ class ModifierNodeTests: XCTestCase {
     // when: a non-animated update sets 0.9
     try refresh(renderable, with: opacityItem(0.9), animationTiming: nil)
 
-    // then: it asserts on the keyframe animation, and replaces it with one glide to 0.9
-    expect(assertionMessage?.hasPrefix("unsupported in-flight opacity animation")) == true
+    // then: one glide to 0.9 replaces the keyframe animation, from the 0.2 that it shows, over the two seconds that it
+    // has left, without an assertion
+    expect(assertionMessage) == nil
     expect(layer.animation(forKey: "keyframes")) == nil
-    expect(layer.basicAnimations(forKeyPath: "opacity").count) == 1
+    let animations = layer.basicAnimations(forKeyPath: "opacity")
+    expect(animations.count) == 1
+    expect(try (animations.first?.fromValue as? Float).unwrap()).to(beApproximatelyEqual(to: -0.7, within: 1e-6))
+    expect(animations.first?.duration) == 2
     expect(layer.opacity) == 0.9
   }
 

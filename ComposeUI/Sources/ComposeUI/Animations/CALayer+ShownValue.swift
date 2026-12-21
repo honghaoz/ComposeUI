@@ -129,7 +129,7 @@ extension CALayer {
   func shownValue(forKeyPath keyPath: String, animations: some Sequence<KeyPathAnimation>, at time: TimeInterval) -> Any? {
     switch keyPath {
     case "opacity":
-      if let opacity = composedNumber(model: Double(opacity), clampedTo: 0 ... 1, animations: animations, at: time) {
+      if let opacity = composedOpacity(animations: animations, at: time) {
         return Float(opacity)
       }
     case "shadowOpacity":
@@ -150,6 +150,17 @@ extension CALayer {
     }
     // an animation that can't be evaluated, so Core Animation's own evaluation, which is for another time
     return presentation()?.value(forKeyPath: keyPath)
+  }
+
+  /// The opacity the layer shows at a time, given its opacity animations, as a number that keeps the precision a rate
+  /// of change takes, see `shownValue(forKeyPath:animations:at:)`.
+  ///
+  /// - Parameters:
+  ///   - animations: The layer's animations that change the opacity, in the order Core Animation applies them.
+  ///   - time: The time in the layer's time space, see `currentTime`.
+  /// - Returns: The opacity, or `nil` when an animation can't be evaluated.
+  func composedOpacity(animations: some Sequence<KeyPathAnimation>, at time: TimeInterval) -> Double? {
+    composedNumber(model: Double(opacity), clampedTo: 0 ... 1, animations: animations, at: time)
   }
 
   /// The number the animations show over the model value, clamped after each animation.
@@ -218,32 +229,15 @@ extension CALayer {
 
 private extension CAAnimation {
 
-  /// Whether the animation begins after a time, whatever its speed, which only sets how it runs once it begins. An
-  /// unset (zero) `beginTime` becomes the time of the commit, so the animation has begun.
-  func begins(after time: TimeInterval) -> Bool {
-    beginTime != 0 && time < beginTime
-  }
-
   /// Whether the animation shows its start before it begins.
   var fillsBackwards: Bool {
     fillMode == .backwards || fillMode == .both
   }
 
-  /// Whether the animation shows at a time, given its elapsed time then: before it begins only with a backwards fill,
-  /// and once it has ended only when it's kept with a forwards fill, as Core Animation removes it on completion otherwise.
-  ///
-  /// - Parameters:
-  ///   - elapsed: The animation's elapsed time at the time, see `timeSinceBegin(at:)`.
-  ///   - time: The time in the layer's time space.
-  /// - Returns: Whether the animation shows.
-  func shows(atElapsedTime elapsed: TimeInterval, time: TimeInterval) -> Bool {
-    if elapsed < 0 {
-      return fillsBackwards
-    }
-    guard remainingTime(at: time) == nil else {
-      return true
-    }
-    return !isRemovedOnCompletion && (fillMode == .forwards || fillMode == .both)
+  /// Whether the animation shows its end once it has ended: only when it's kept with a forwards fill, as Core Animation
+  /// removes it on completion otherwise.
+  var showsOnceEnded: Bool {
+    !isRemovedOnCompletion && (fillMode == .forwards || fillMode == .both)
   }
 }
 
@@ -258,18 +252,24 @@ private extension KeyPathAnimation {
   /// - Parameter time: The time in the layer's time space, see `CALayer.currentTime`.
   /// - Returns: The effect.
   func effect(at time: TimeInterval) -> AnimationEffect {
-    // an animation that hasn't begun shows only with a backwards fill, whatever its timing or speed
-    if animation.begins(after: time), !animation.fillsBackwards {
+    let animation = animation
+    // the begin time and the speed are read once, since each read is a message to the animation
+    let beginTime = animation.beginTime
+    // an animation that hasn't begun shows only with a backwards fill, whatever its timing or its speed, which only
+    // sets how it runs once it begins. an unset (zero) begin time becomes the time of the commit, so it has begun
+    if beginTime != 0, time < beginTime, !animation.fillsBackwards {
       return .noEffect
     }
     // a negative speed runs the animation backwards from its end once it begins, which isn't evaluated
-    guard animation.hasEvaluableTiming, animation.speed >= 0 else {
+    let speed = TimeInterval(animation.speed)
+    guard animation.hasEvaluableTiming, speed >= 0 else {
       return .unevaluable
     }
-    let elapsed = animation.timeSinceBegin(at: time)
-    guard animation.shows(atElapsedTime: elapsed, time: time) else {
+    // an animation that has ended shows only when it's kept with a forwards fill
+    if CAAnimation.remainingTime(beginTime: beginTime, duration: animation.duration, speed: speed, at: time) == nil, !animation.showsOnceEnded {
       return .noEffect
     }
+    let elapsed = CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: time)
     if let basicAnimation = directAnimation as? CABasicAnimation {
       guard basicAnimation.byValue == nil else {
         return .unevaluable

@@ -33,32 +33,10 @@ import QuartzCore
 
 extension CABasicAnimation {
 
-  /// Evaluates the animation's scalar value at the given time.
-  ///
-  /// The evaluation mirrors how Core Animation resolves the animation on its own: the animation's curve, the spring
-  /// animation itself or the timing function, maps the elapsed time fraction to a progress, see `AnimationCurve`, and
-  /// the value interpolates `fromValue` to `toValue` by that progress.
-  /// The elapsed time is scaled by the animation's `speed` and clamped to the animation's duration.
-  ///
-  /// The value is computed analytically instead of reading `presentation()`: a presentation snapshot reflects the last
-  /// committed frame rather than the evaluation time, is unreliable for layers outside a committed layer tree, and
-  /// cannot provide a rate of change.
-  ///
-  /// - Parameter time: The time in the layer's time space, see `elapsedTime(at:)`. An animation that hasn't begun
-  ///   evaluates to its `fromValue`, which one scheduled in the future shows before it begins only with a backwards fill.
-  /// - Returns: The scalar value at `time`. `nil` when `fromValue` or `toValue` is not a scalar number, or
-  ///   `elapsedTime(at:)` doesn't support the animation's timing.
-  func scalarValue(at time: TimeInterval) -> Double? {
-    guard let elapsed = elapsedTime(at: time),
-          let from = (fromValue as? NSNumber)?.doubleValue,
-          let to = (toValue as? NSNumber)?.doubleValue
-    else {
-      return nil
-    }
-    return from + (to - from) * progress(forElapsedTime: elapsed)
-  }
-
   /// The animation's progress from `fromValue` (0) to `toValue` (1) after the given elapsed time.
+  ///
+  /// The animation's curve, the spring animation itself or the timing function, maps the elapsed time to the progress
+  /// the way Core Animation does, see `AnimationCurve`. The elapsed time is clamped to the animation's duration.
   ///
   /// - Parameter elapsed: The elapsed time in the animation's timeline, in seconds, see `elapsedTime(at:)`.
   /// - Returns: The progress, 1 for a zero-duration animation.
@@ -93,9 +71,20 @@ extension CAAnimation {
   /// - Parameter time: The time in the layer's time space, compared against `beginTime`.
   /// - Returns: The time since the animation began, negative before it begins.
   func timeSinceBegin(at time: TimeInterval) -> TimeInterval {
+    CAAnimation.timeSinceBegin(beginTime: beginTime, speed: TimeInterval(speed), at: time)
+  }
+
+  /// The time since an animation of the given timing began at a time, see `timeSinceBegin(at:)`.
+  ///
+  /// - Parameters:
+  ///   - beginTime: The animation's begin time, zero when it is still unset.
+  ///   - speed: The animation's speed.
+  ///   - time: The time in the layer's time space.
+  /// - Returns: The time since the animation began, negative before it begins.
+  static func timeSinceBegin(beginTime: TimeInterval, speed: TimeInterval, at time: TimeInterval) -> TimeInterval {
     // the fill mode isn't checked, so a rate of change sampled across the begin time still evaluates the animation on
     // both sides of it
-    beginTime == 0 ? 0 : (time - beginTime) * TimeInterval(speed)
+    beginTime == 0 ? 0 : (time - beginTime) * speed
   }
 }
 
