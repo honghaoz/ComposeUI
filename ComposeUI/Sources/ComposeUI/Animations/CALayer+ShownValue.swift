@@ -62,6 +62,9 @@ extension CALayer {
   /// mode, the value is read from `presentation()` instead, which is for the time of the transaction's first
   /// presentation read, and is `nil` before the layer is first committed.
   ///
+  /// - Important: A timing function with control points that aren't finite isn't supported. The value isn't defined
+  ///   then, and can be no number.
+  ///
   /// - Parameters:
   ///   - keyPath: The key path.
   ///   - time: The time in the layer's time space, such as `convertTime(CACurrentMediaTime(), from: nil)`.
