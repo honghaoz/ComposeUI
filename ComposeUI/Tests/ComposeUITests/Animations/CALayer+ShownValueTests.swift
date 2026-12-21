@@ -453,23 +453,23 @@ class CALayer_ShownValueTests: XCTestCase {
     let cases: [(name: String, values: [Double], keyTimes: [NSNumber], calculationMode: CAAnimationCalculationMode, shown: [(time: TimeInterval, value: Double)])] = [
       ("in between", [0, 10, 30, 60], [0, 0.5, 0.5, 1], .linear, [(1000.5, 5), (1001, 30), (1001.5, 45)]),
       ("at the start", [5, 10, 30], [0, 0, 1], .linear, [(999, 10), (1000, 10), (1001, 20)]),
-      ("at the end", [5, 10, 30], [0, 1, 1], .linear, [(1001, 7.5), (1002, 10), (1003, 10)]),
+      ("several at the start", [0, 10, 30, 60], [0, 0, 0, 1], .linear, [(999, 30), (1000, 30), (1001, 45)]),
+      ("at the end", [5, 10, 30], [0, 1, 1], .linear, [(1000, 5), (1001, 7.5), (1001.5, 8.75)]),
       ("in between, discrete", [0, 10, 30], [0, 0.5, 0.5, 1], .discrete, [(1000.5, 0), (1001, 30), (1001.5, 30)]),
+      ("at the start, discrete", [0, 10, 30], [0, 0, 0.5, 1], .discrete, [(999, 10), (1000, 10), (1001, 30)]),
     ]
     for testCase in cases {
-      // given: a layer whose border width animates through values, two of them at the same key time, over two seconds
-      // from 1000, kept once it ends
+      // given: a layer whose border width animates through values, some of them at the same key time, over two seconds
+      // from 1000
       let layer = CALayer()
-      let animation = keyframes(keyPath: "borderWidth", values: testCase.values, keyTimes: testCase.keyTimes, calculationMode: testCase.calculationMode)
-      animation.isRemovedOnCompletion = false
-      layer.add(animation, forKey: "borderWidth")
+      layer.add(keyframes(keyPath: "borderWidth", values: testCase.values, keyTimes: testCase.keyTimes, calculationMode: testCase.calculationMode), forKey: "borderWidth")
 
       for shown in testCase.shown {
         // when: reading the border width before, at and after the key time
         let borderWidth = layer.shownValue(forKeyPath: "borderWidth", at: shown.time)
 
-        // then: it jumps to the later value at the key time, which the start begins with, while the end, which has no
-        // time left to show the later one, stays at the earlier one, as Core Animation shows them
+        // then: it jumps to the last of the values at the key time, which the start begins with, while the end comes
+        // before any of its values but the first shows, as Core Animation shows them
         let description = "\(testCase.name) at \(shown.time)"
         expect(try unwrap((borderWidth as? NSNumber)?.doubleValue, description), description) == shown.value
       }
@@ -548,7 +548,7 @@ class CALayer_ShownValueTests: XCTestCase {
 
     // then: each additive animation adds the value it shows to the value below it
     expect(position as? CGPoint) == CGPoint(x: 70, y: 120)
-    expect(shadowRadius as? Double) == 10 + 3 + 2 + 0.75
+    expect(shadowRadius as? Double) == 15.75
   }
 
   func test_shownValue_keyframes_clampedNumbers() throws {
@@ -876,8 +876,10 @@ class CALayer_ShownValueTests: XCTestCase {
     let linear = CAMediaTimingFunction(name: .linear)
     let easeIn = CAMediaTimingFunction(name: .easeIn)
     let easeOut = CAMediaTimingFunction(name: .easeOut)
-    // a curve that dips below 0 at first and goes past 1 before it ends
+    // curves that dip below 0 at first and go past 1 before they end, the second by more than a third, past the first
+    // and the last of three intervals
     let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -0.5, 0.7, 1.5)
+    let farOvershoot = CAMediaTimingFunction(controlPoints: 0.3, -2, 0.7, 3)
     let green = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
     let transforms = [
       CATransform3DIdentity,
@@ -897,7 +899,20 @@ class CALayer_ShownValueTests: XCTestCase {
       ("at key times", "borderWidth", 4.0, [keyframes(keyTimes: [0, 0.2, 1])]),
       ("equal key times", "borderWidth", 4.0, [keyframes("borderWidth", [0.0, 10.0, 30.0, 60.0], keyTimes: [0, 0.5, 0.5, 1])]),
       ("equal key times at the start", "borderWidth", 4.0, [keyframes("borderWidth", [5.0, 10.0, 30.0], keyTimes: [0, 0, 1])]),
-      ("equal key times at the end", "borderWidth", 4.0, [keyframes("borderWidth", [5.0, 10.0, 30.0], keyTimes: [0, 1, 1])]),
+      ("several key times at the start", "borderWidth", 4.0, [keyframes("borderWidth", [0.0, 10.0, 30.0, 60.0], keyTimes: [0, 0, 0, 1])]),
+      (
+        "equal key times at the start, with a timing function past its ends",
+        "borderWidth",
+        4.0,
+        [keyframes("borderWidth", [5.0, 10.0, 30.0], keyTimes: [0, 0, 1], timingFunction: overshoot)]
+      ),
+      (
+        "discrete with equal key times at the start, with a timing function past its ends",
+        "borderWidth",
+        4.0,
+        [keyframes(keyTimes: [0, 0, 0.5, 1], calculationMode: .discrete, timingFunction: overshoot)]
+      ),
+      ("four values, with a timing function far past its ends", "borderWidth", 4.0, [keyframes("borderWidth", [0.0, 10.0, 30.0, 60.0], timingFunction: farOvershoot)]),
       ("discrete", "borderWidth", 4.0, [keyframes(calculationMode: .discrete)]),
       ("discrete at key times", "borderWidth", 4.0, [keyframes(keyTimes: [0, 0.2, 0.5, 1], calculationMode: .discrete)]),
       ("discrete with equal key times", "borderWidth", 4.0, [keyframes(keyTimes: [0, 0.5, 0.5, 1], calculationMode: .discrete)]),
@@ -960,7 +975,7 @@ class CALayer_ShownValueTests: XCTestCase {
     }
 
     // before the animations begin, as they begin, between and at keyframes, and after they end
-    for time in [99, 100, 100.5, 103, 105, 106, 109.5, 111] {
+    for time in [99, 100, 100.5, 102, 103, 105, 106, 108, 109.5, 111] {
       // when: moving the timeline
       root.timeOffset = time
       CATransaction.flush()
@@ -974,6 +989,65 @@ class CALayer_ShownValueTests: XCTestCase {
         try expectValue(computed, toMatch: shown, ofKeyPath: testCase.keyPath, within: 1e-3, description)
       }
     }
+  }
+
+  func test_shownValue_keyframes_severalKeyframesAtTheEnd_fallBackFromTheEnd() throws {
+    // a curve that dips below 0 at first and goes past 1 before it ends, from before 9 tenths of the way
+    let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -0.5, 0.7, 1.5)
+    let cases: [(name: String, values: [Double], keyTimes: [NSNumber], calculationMode: CAAnimationCalculationMode, timingFunction: CAMediaTimingFunction?, endTime: TimeInterval, shownFromTheEnd: CGFloat)] = [
+      ("two keyframes", [5, 10, 30], [0, 1, 1], .linear, nil, 110, 10),
+      ("three keyframes", [0, 10, 30, 60], [0, 1, 1, 1], .linear, nil, 110, 10),
+      ("two keyframes after another", [0, 10, 30, 60], [0, 0.5, 1, 1], .linear, nil, 110, 30),
+      ("two discrete key times", [0, 10, 30], [0, 0.5, 1, 1], .discrete, nil, 110, 10),
+      ("three discrete key times", [0, 10, 30], [0, 1, 1, 1], .discrete, nil, 110, 0),
+      ("three keyframes, with a timing function past its end", [0, 10, 30, 60], [0, 1, 1, 1], .linear, overshoot, 109, 60),
+      ("two discrete key times, with a timing function past its end", [0, 10, 30], [0, 0.5, 1, 1], .discrete, overshoot, 109, 30),
+    ]
+    // given: layers on a timeline paused at 100, each with a keyframe animation of its border width from 100 over 10 s,
+    // kept once it ends, with several keyframes at 1
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5))
+    // each animation is on a hosted layer, which Core Animation shows, and on a detached twin, which has no presentation
+    // layer for the computation to fall back to
+    func makeLayer(for testCase: (name: String, values: [Double], keyTimes: [NSNumber], calculationMode: CAAnimationCalculationMode, timingFunction: CAMediaTimingFunction?, endTime: TimeInterval, shownFromTheEnd: CGFloat)) -> CALayer {
+      let layer = CALayer()
+      let animation = keyframes(keyPath: "borderWidth", values: testCase.values, keyTimes: testCase.keyTimes, calculationMode: testCase.calculationMode, beginTime: 100)
+      animation.timingFunction = testCase.timingFunction
+      animation.duration = 10
+      animation.isRemovedOnCompletion = false
+      layer.add(animation, forKey: "borderWidth")
+      return layer
+    }
+    let hostedLayers = cases.map { testCase -> CALayer in
+      let layer = makeLayer(for: testCase)
+      timeline.timeline.addSublayer(layer)
+      return layer
+    }
+
+    for time in [99, 100.5, 105, 107, 109, 110, 111] {
+      // when: moving the timeline
+      timeline.show(at: time)
+
+      for (testCase, hostedLayer) in zip(cases, hostedLayers) {
+        let description = "\(testCase.name) at \(time)"
+        let shown = try unwrap(hostedLayer.presentation(), description).borderWidth
+        let computed = makeLayer(for: testCase).shownValue(forKeyPath: "borderWidth", at: time)
+        if time < testCase.endTime {
+          // then: before the animation is at its end, the computed value is the one the presentation layer shows
+          expect(try numberScalar(unwrap(computed, description)), description).to(beApproximatelyEqual(to: shown, within: 1e-3))
+        } else {
+          // then: from its end on, where Core Animation shows the first of the keyframes at 1 as the animation ends, but
+          // the last of them where the timing function is above 1, the value isn't computed, and is the presentation
+          // value, which the twin doesn't have
+          expect(computed, description) == nil
+          expect(shown, description).to(beApproximatelyEqual(to: testCase.shownFromTheEnd, within: 1e-3))
+          expect(try numberScalar(unwrap(hostedLayer.shownValue(forKeyPath: "borderWidth", at: time), description)), description) == shown
+        }
+      }
+    }
+
+    // then: the curve is above 1 from the time that the animations with it count as at their end
+    expect(overshoot.solveForInput(0.9)) > 1
+    expect(overshoot.solveForInput(0.7)) < 1
   }
 
   #if canImport(AppKit)

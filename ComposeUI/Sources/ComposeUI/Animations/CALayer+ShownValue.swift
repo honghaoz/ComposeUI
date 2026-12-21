@@ -117,8 +117,9 @@ extension CALayer {
   ///   or fills backwards, and has a time offset, repeats or autoreverses, see `hasEvaluableTiming`, or a negative speed,
   ///   or one that shows and changes the key path through another key path, see `KeyPathAnimation.indirect`, is
   ///   neither a basic animation from a value to a value nor a keyframe animation of values in the linear or discrete
-  ///   mode, whose key times, if any, are as many as the mode takes, from 0 to 1, has values that don't interpolate, see
-  ///   `AnimationInterpolation`, or has a value function, which only applies to a transform.
+  ///   mode, whose key times, if any, are as many as the mode takes, from 0 to 1, with one keyframe at 1 once it's at
+  ///   its end, has values that don't interpolate, see `AnimationInterpolation`, or has a value function, which only
+  ///   applies to a transform.
   func shownValue(forKeyPath keyPath: String, animations: some Sequence<KeyPathAnimation>, at time: TimeInterval) -> Any? {
     switch keyPath {
     case "opacity":
@@ -293,8 +294,8 @@ private extension CAKeyframeAnimation {
   /// It's never inlined, so that the effect of a basic animation, as most animations are, doesn't carry its body.
   ///
   /// - Parameter elapsed: The animation's elapsed time, see `timeSinceBegin(at:)`.
-  /// - Returns: The effect. It's unevaluable for a path, which replaces the values, for the paced and cubic modes, and
-  ///   for key times that aren't as many as the mode takes, from 0 to 1.
+  /// - Returns: The effect. It's unevaluable for a path, which replaces the values, for the paced and cubic modes, for
+  ///   key times that aren't as many as the mode takes, from 0 to 1, and from the end on with several keyframes there.
   @inline(never)
   func effect(forElapsedTime elapsed: TimeInterval) -> AnimationEffect {
     let isDiscrete: Bool
@@ -313,15 +314,20 @@ private extension CAKeyframeAnimation {
       return .noEffect
     }
 
-    // the animation's own timing function maps the time before the keyframes are looked up. Core Animation keeps its
-    // output within the duration, unlike a basic animation's, which goes past its values where its timing function does
-    let time = min(max(AnimationCurve(timingFunction: timingFunction, duration: duration).progress(forElapsedTime: elapsed), 0), 1)
+    // the animation's own timing function maps the time before the keyframes are looked up. where its output is below 0
+    // or above 1, the animation shows its first or its last value, unlike a basic animation, which goes past its values
+    let time = AnimationCurve(timingFunction: timingFunction, duration: duration).progress(forElapsedTime: elapsed)
 
     let intervalCount = isDiscrete ? values.count : values.count - 1
     var index: Int
     var progress: Double
     if let keyTimes {
       guard keyTimes.count == intervalCount + 1, keyTimes[0].doubleValue == 0, keyTimes[intervalCount].doubleValue == 1 else {
+        return .unevaluable
+      }
+      // with several keyframes at 1, Core Animation shows the first of them as the animation ends and the last of them
+      // where the timing function is above 1, which a time of 1 doesn't tell apart
+      guard time < 1 || keyTimes[intervalCount - 1].doubleValue < 1 else {
         return .unevaluable
       }
       // the interval is the first one that ends after the time, or the last one, so keyframes with the same key time
@@ -334,13 +340,15 @@ private extension CAKeyframeAnimation {
       }
       let start = keyTimes[index].doubleValue
       let end = keyTimes[index + 1].doubleValue
-      // only the last interval is found with no length, with two keyframes at 1, and it shows the first of them
-      progress = end > start ? (time - start) / (end - start) : 0
+      // only a time below 0 finds an interval with no length, the first one with several keyframes at 0, where the
+      // division gives negative infinity, which shows the first value
+      progress = (time - start) / (end - start)
     } else {
       let position = time * Double(intervalCount)
-      index = min(Int(position), intervalCount - 1)
+      index = min(max(Int(position), 0), intervalCount - 1)
       progress = position - Double(index)
     }
+    progress = min(max(progress, 0), 1)
 
     if isDiscrete {
       let value = values[index]
