@@ -108,6 +108,9 @@ extension CALayer {
   /// Animation interpolates them, see `AnimationInterpolation`, a keyframe animation's between the two keyframes that
   /// it's between at the time.
   ///
+  /// - Important: A timing function with control points that aren't finite isn't supported. The value isn't defined
+  ///   then, and can be no number.
+  ///
   /// - Parameters:
   ///   - keyPath: The key path.
   ///   - animations: The layer's animations that change the key path, in the order Core Animation applies them, see
@@ -291,6 +294,9 @@ private extension CAKeyframeAnimation {
   /// key time, and the discrete mode shows each value from its key time to the next one, which takes one more key time
   /// than values. Without key times, the values are spread evenly. Fewer than two values show nothing.
   ///
+  /// A timing function with control points that aren't finite isn't supported, for the animation or for a keyframe: as
+  /// for a basic animation, what it shows isn't defined and can be no number, and the lookup only makes sure not to trap.
+  ///
   /// It's never inlined, so that the effect of a basic animation, as most animations are, doesn't carry its body.
   ///
   /// - Parameter elapsed: The animation's elapsed time, see `timeSinceBegin(at:)`.
@@ -317,10 +323,6 @@ private extension CAKeyframeAnimation {
     // the animation's own timing function maps the time before the keyframes are looked up. where its output is below 0
     // or above 1, the animation shows its first or its last value, unlike a basic animation, which goes past its values
     let time = AnimationCurve(timingFunction: timingFunction, duration: duration).progress(forElapsedTime: elapsed)
-    // a timing function with control points that aren't finite gives no time
-    guard !time.isNaN else {
-      return .unevaluable
-    }
 
     let intervalCount = isDiscrete ? values.count : values.count - 1
     var index: Int
@@ -348,8 +350,9 @@ private extension CAKeyframeAnimation {
       // division gives negative infinity, which shows the first value
       progress = min(max((time - start) / (end - start), 0), 1)
     } else {
-      // the time is clamped before it's scaled, since a timing function can put it beyond what an index can hold
-      let position = min(max(time, 0), 1) * Double(intervalCount)
+      // the time is brought within 0 to 1 before it's scaled, since a timing function can put it beyond what an index
+      // can hold, or give no number, which isn't above 0, and converting either to an index would trap
+      let position = (time > 0 ? min(time, 1) : 0) * Double(intervalCount)
       index = min(Int(position), intervalCount - 1)
       progress = position - Double(index)
     }

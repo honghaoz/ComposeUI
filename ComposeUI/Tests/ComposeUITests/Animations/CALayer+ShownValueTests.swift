@@ -452,6 +452,30 @@ class CALayer_ShownValueTests: XCTestCase {
     expect(overshoot.solveForInput(0.9)) > 1.01
   }
 
+  func test_shownValue_keyframes_timingFunctionThatIsNotFinite_doesNotTrap() {
+    // a curve with control points that aren't finite, which gives no number between its ends
+    let notFinite = CAMediaTimingFunction(controlPoints: 0.3, -.infinity, 0.7, .infinity)
+    let cases: [(name: String, keyTimes: [NSNumber]?, calculationMode: CAAnimationCalculationMode, timingFunction: CAMediaTimingFunction?, timingFunctions: [CAMediaTimingFunction]?)] = [
+      ("the animation's", nil, .linear, notFinite, nil),
+      ("the animation's, discrete", nil, .discrete, notFinite, nil),
+      ("the animation's, at key times", [0, 0.5, 1], .linear, notFinite, nil),
+      ("the animation's, discrete at key times", [0, 0.3, 0.6, 1], .discrete, notFinite, nil),
+      ("each keyframe's", nil, .linear, nil, [notFinite, notFinite]),
+    ]
+    for testCase in cases {
+      // given: a layer whose border width animates through 0, 10 and 30 over two seconds, from 1000, with a timing
+      // function that isn't finite, which isn't supported
+      let layer = CALayer()
+      let animation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: testCase.keyTimes, calculationMode: testCase.calculationMode)
+      animation.timingFunction = testCase.timingFunction
+      animation.timingFunctions = testCase.timingFunctions
+      layer.add(animation, forKey: "borderWidth")
+
+      // then: reading the border width doesn't trap, whatever the value is
+      _ = layer.shownValue(forKeyPath: "borderWidth", at: 1000.5)
+    }
+  }
+
   func test_shownValue_keyframes_equalKeyTimes_jumpToTheNextValue() throws {
     let cases: [(name: String, values: [Double], keyTimes: [NSNumber], calculationMode: CAAnimationCalculationMode, shown: [(time: TimeInterval, value: Double)])] = [
       ("in between", [0, 10, 30, 60], [0, 0.5, 0.5, 1], .linear, [(1000.5, 5), (1001, 30), (1001.5, 45)]),
@@ -653,10 +677,6 @@ class CALayer_ShownValueTests: XCTestCase {
     repeatingKeyframeAnimation.repeatCount = 2
     let keyframeRotation = keyframes(keyPath: "transform", values: [0.0, Double.pi / 2, Double.pi])
     keyframeRotation.valueFunction = CAValueFunction(name: .rotateZ)
-    let notFiniteKeyframeAnimation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0])
-    notFiniteKeyframeAnimation.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, -.infinity, 0.7, .infinity)
-    let notFiniteKeyTimesAnimation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.5, 1])
-    notFiniteKeyTimesAnimation.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, -.infinity, 0.7, .infinity)
     let byAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
     byAnimation.byValue = blue
     let repeatingAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
@@ -692,8 +712,6 @@ class CALayer_ShownValueTests: XCTestCase {
       ("keyframes of other kinds", "shadowOffset", keyframes(keyPath: "shadowOffset", values: [1.0, CGSize(width: 8, height: 4)])),
       ("an unresolved keyframe", "backgroundColor", keyframes(keyPath: "backgroundColor", values: [red, NSNull()])),
       ("keyframes with a value function", "transform", keyframeRotation),
-      ("keyframes with a timing function that isn't finite", "borderWidth", notFiniteKeyframeAnimation),
-      ("keyframes at key times with a timing function that isn't finite", "borderWidth", notFiniteKeyTimesAnimation),
       ("paced opacity keyframes", "opacity", keyframes(keyPath: "opacity", values: [0.0, 0.5, 1.0], calculationMode: .paced)),
       ("opacity keyframes of colors", "opacity", keyframes(keyPath: "opacity", values: [red, blue])),
       ("a by value", "backgroundColor", byAnimation),
