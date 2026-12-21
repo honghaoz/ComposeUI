@@ -168,13 +168,14 @@ extension CALayer {
   /// layer still shows the motion it replaced, and this returns that motion's opacity and rate.
   ///
   /// The rate is the one of the basic animations that are in flight now, springs among them, measured from where they
-  /// were a sampling interval earlier, see `composedOpacity(animations:at:phaseTime:)`. An animation that holds its
-  /// start or its end is at rest, and a keyframe animation adds its opacity and no rate, since its rate changes at
-  /// each keyframe, which a rate over an interval gets wrong around every one of them.
+  /// were a sampling interval earlier, see `composedOpacity(animations:at:phaseTime:)`, or when an animation began
+  /// since, from then. An animation that holds its start or its end is at rest, and so is one that began less than a
+  /// microsecond ago, which has moved too little to tell a rate from. A keyframe animation adds its opacity and no
+  /// rate, since its rate changes at each keyframe, which a rate over an interval gets wrong around every one of them.
   ///
-  /// - Important: An animation that can't be evaluated, see `shownValue(forKeyPath:animations:at:)`, or whose opacity
-  ///   isn't a number, isn't supported. It asserts, and the opacity is the one the presentation layer shows, or the
-  ///   model opacity without one, at rest.
+  /// - Important: An animation that can't be evaluated, see `shownValue(forKeyPath:animations:at:)`, or that gives an
+  ///   opacity or a rate that isn't a number, isn't supported. It asserts, and the opacity is the one the presentation
+  ///   layer shows, or the model opacity when the layer has none or it shows no number, at rest.
   ///
   /// - Returns: The opacity, clamped to [0, 1] after each animation like the render server does, and its rate, zero
   ///   when it pushes past a bound. `nil` when the layer has no opacity animation.
@@ -206,10 +207,28 @@ extension CALayer {
 
     // the rate is measured over the sampling interval back from now, but not from before an animation began in it: an
     // animation holds its from value until it begins, or doesn't show, and measuring across the begin would mix that
-    // into its rate. an unset begin time, zero, isn't a begin in the interval, as the animation hasn't begun
+    // into its rate. an animation that began less than the shortest interval ago, down to a rounding error of its
+    // begin time, counts as at its start, as one that begins now does, instead of leaving an interval too short to
+    // tell the other animations' rate from. an unset begin time, zero, isn't a begin in the interval, as the animation
+    // hasn't begun
     var samplingStart = now - RetargetConstants.velocitySamplingInterval
-    for (_, animation) in opacityAnimations where animation.beginTime != 0 && animation.beginTime < now {
-      samplingStart = max(samplingStart, animation.beginTime)
+    let latestBeginTime = now - RetargetConstants.minimumVelocitySamplingInterval
+    for (_, animation) in opacityAnimations {
+      let beginTime = animation.beginTime
+      if beginTime != 0, beginTime <= latestBeginTime {
+        samplingStart = max(samplingStart, beginTime)
+      }
+    }
+
+    func unsupportedState() -> (value: Float, velocity: Double) {
+      ComposeUI.assertFailure("unsupported in-flight opacity animation among: \(opacityAnimations.map(\.animation))")
+      // Core Animation's own evaluation is for one time, so it gives no rate, and for a timing function with control
+      // points that aren't finite it's no number either
+      if let presentedOpacity = presentation()?.opacity, presentedOpacity.isFinite {
+        return (presentedOpacity, 0)
+      } else {
+        return (opacity, 0)
+      }
     }
 
     // an animation that changes the opacity through another key path isn't among the opacity animations, since the new
@@ -217,19 +236,19 @@ extension CALayer {
     let animations = opacityAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }
     // the earlier opacity differs from the current one only by where the basic animations in flight now were, so an
     // animation that began, ended or stepped in between isn't measured as a rate
-    // an opacity that isn't a number, as a timing function with control points that aren't finite gives, counts as one
-    // that can't be evaluated, so that the rate, which a spring starts with, is always a number. the change is finite
-    // only when both opacities are
     guard let value = composedOpacity(animations: animations, at: now, phaseTime: now),
-          let earlierValue = composedOpacity(animations: animations, at: samplingStart, phaseTime: now),
-          (value - earlierValue).isFinite
+          let earlierValue = composedOpacity(animations: animations, at: samplingStart, phaseTime: now)
     else {
-      ComposeUI.assertFailure("unsupported in-flight opacity animation among: \(opacityAnimations.map(\.animation))")
-      // Core Animation's own evaluation is for one time, so it gives no rate
-      return (presentation()?.opacity ?? opacity, 0)
+      return unsupportedState()
     }
 
     var velocity = (value - earlierValue) / (now - samplingStart)
+    // a rate that isn't a number counts as one that can't be evaluated, so that a spring always starts with a number:
+    // an opacity that isn't one, as a timing function with control points that aren't finite gives, or a time too
+    // large to tell the start of the sampling interval from
+    guard velocity.isFinite else {
+      return unsupportedState()
+    }
     if (value == 0 && velocity < 0) || (value == 1 && velocity > 0) {
       velocity = 0
     }
@@ -279,6 +298,11 @@ private enum RetargetConstants {
 
   /// The interval for sampling the in-flight rate of change.
   static let velocitySamplingInterval: TimeInterval = 1 / 240
+
+  /// The shortest time since an animation began that its rate is measured over. A microsecond is hundreds of times
+  /// the resolution of a media time or more, so the time is told from a rounding error, and less than a thousandth of
+  /// a frame, so an animation that began more recently has barely moved.
+  static let minimumVelocitySamplingInterval: TimeInterval = 1e-6
 
   /// The key of the opacity an opacity animation replaced, kept on the animation.
   static let replacedOpacityKey = "io.chouti.composeui.replacedOpacity"
