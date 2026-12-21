@@ -129,16 +129,16 @@ extension CALayer {
   func shownValue(forKeyPath keyPath: String, animations: some Sequence<KeyPathAnimation>, at time: TimeInterval) -> Any? {
     switch keyPath {
     case "opacity":
-      if let opacity = composedOpacity(animations: animations, at: time, phaseTime: time) {
-        return Float(opacity)
+      if let opacity = composedOpacity(animations: animations, at: time, rateSamplingInterval: nil) {
+        return Float(opacity.value)
       }
     case "shadowOpacity":
-      if let opacity = composedNumber(model: Double(shadowOpacity), clampedTo: 0 ... 1, animations: animations, at: time, phaseTime: time) {
-        return Float(opacity)
+      if let opacity = composedNumber(model: Double(shadowOpacity), clampedTo: 0 ... 1, animations: animations, at: time, rateSamplingInterval: nil) {
+        return Float(opacity.value)
       }
     case "cornerRadius":
-      if let radius = composedNumber(model: Double(cornerRadius), clampedTo: 0 ... .infinity, animations: animations, at: time, phaseTime: time) {
-        return CGFloat(radius)
+      if let radius = composedNumber(model: Double(cornerRadius), clampedTo: 0 ... .infinity, animations: animations, at: time, rateSamplingInterval: nil) {
+        return CGFloat(radius.value)
       }
     default:
       switch composedValue(model: modelValue(forKeyPath: keyPath), animations: animations, at: time) {
@@ -152,60 +152,79 @@ extension CALayer {
     return presentation()?.value(forKeyPath: keyPath)
   }
 
-  /// The opacity the layer shows at a time, given its opacity animations, as a number that keeps the precision a rate
-  /// of change takes, see `shownValue(forKeyPath:animations:at:)`.
+  /// The opacity the layer shows at a time, given its opacity animations, and its rate of change per second when a
+  /// sampling interval is given, see `shownValue(forKeyPath:animations:at:)`.
   ///
-  /// With a phase time other than the time, only the basic animations that are in flight at the phase time are read
-  /// at the time, and the rest shows as at the phase time, see `KeyPathAnimation.effect(at:phaseTime:)`. So the opacity
-  /// differs from the one at the phase time only by those animations' own motion, without the jump of an animation
-  /// that begins, ends or steps in between, which a rate of change measured between the two takes.
+  /// The rate is composed as the opacity is, from each animation's own rate: an additive animation's rate adds to the
+  /// rate below it, another animation's rate replaces it, and an opacity held at 0 or 1 is at rest. Only a basic
+  /// animation that is in flight has a rate, see `KeyPathAnimation.effect(at:rateSamplingInterval:)`, so what another
+  /// animation does within the sampling interval, such as beginning, ending or stepping, isn't part of it.
   ///
   /// - Parameters:
   ///   - animations: The layer's animations that change the opacity, in the order Core Animation applies them.
   ///   - time: The time in the layer's time space, see `currentTime`.
-  ///   - phaseTime: The time that decides what each animation shows.
-  /// - Returns: The opacity, or `nil` when an animation can't be evaluated.
-  func composedOpacity(animations: some Sequence<KeyPathAnimation>, at time: TimeInterval, phaseTime: TimeInterval) -> Double? {
-    composedNumber(model: Double(opacity), clampedTo: 0 ... 1, animations: animations, at: time, phaseTime: phaseTime)
+  ///   - rateSamplingInterval: The interval back from the time that an animation's rate is measured over, or `nil` to
+  ///     leave the rate at zero.
+  /// - Returns: The opacity and its rate, or `nil` when an animation can't be evaluated.
+  func composedOpacity(animations: some Sequence<KeyPathAnimation>, at time: TimeInterval, rateSamplingInterval: TimeInterval?) -> (value: Double, rate: Double)? {
+    composedNumber(model: Double(opacity), clampedTo: 0 ... 1, animations: animations, at: time, rateSamplingInterval: rateSamplingInterval)
   }
 
-  /// The number the animations show over the model value, clamped after each animation.
+  /// The number the animations show over the model value, clamped after each animation, and its rate of change per
+  /// second, see `composedOpacity(animations:at:rateSamplingInterval:)`.
   ///
-  /// - Returns: The number, or `nil` when an animation can't be evaluated.
+  /// - Returns: The number and its rate, or `nil` when an animation can't be evaluated.
   private func composedNumber(model: Double,
                               clampedTo range: ClosedRange<Double>,
                               animations: some Sequence<KeyPathAnimation>,
                               at time: TimeInterval,
-                              phaseTime: TimeInterval) -> Double?
+                              rateSamplingInterval: TimeInterval?) -> (value: Double, rate: Double)?
   {
     var value = model
+    var rate = 0.0
     for keyPathAnimation in animations {
-      switch keyPathAnimation.effect(at: time, phaseTime: phaseTime) {
+      switch keyPathAnimation.effect(at: time, rateSamplingInterval: rateSamplingInterval) {
       case .noEffect:
         continue
       case .unevaluable:
         return nil
-      case .shows(let animation, let from, let to, let progress):
+      case .shows(let animation, let from, let to, let progress, let progressRate):
         guard let from = (from as? NSNumber)?.doubleValue, let to = (to as? NSNumber)?.doubleValue else {
           return nil
         }
         let animatedValue = from + (to - from) * progress
-        value = min(max(animation.isAdditive ? value + animatedValue : animatedValue, range.lowerBound), range.upperBound)
+        let animatedRate = (to - from) * progressRate
+        if animation.isAdditive {
+          value += animatedValue
+          rate += animatedRate
+        } else {
+          value = animatedValue
+          rate = animatedRate
+        }
+        // the render server clamps the value after each animation. a value that is past a bound, or at it with a rate
+        // that takes it past, is held at the bound, at rest
+        if value < range.lowerBound || (value == range.lowerBound && rate < 0) {
+          value = range.lowerBound
+          rate = 0
+        } else if value > range.upperBound || (value == range.upperBound && rate > 0) {
+          value = range.upperBound
+          rate = 0
+        }
       }
     }
-    return value
+    return (value, rate)
   }
 
   /// The value the animations show over the model value.
   private func composedValue(model: Any?, animations: some Sequence<KeyPathAnimation>, at time: TimeInterval) -> ComposedValue {
     var value = model
     for keyPathAnimation in animations {
-      switch keyPathAnimation.effect(at: time, phaseTime: time) {
+      switch keyPathAnimation.effect(at: time, rateSamplingInterval: nil) {
       case .noEffect:
         continue
       case .unevaluable:
         return .unevaluable
-      case .shows(let animation, let from, let to, let progress):
+      case .shows(let animation, let from, let to, let progress, _):
         // a value function, which only applies to a transform, shows its output instead of the interpolated value. the
         // values are read as objects, as Core Animation keeps them, and told apart by their type IDs, since casting an
         // `Any` costs far more
@@ -260,22 +279,23 @@ private extension KeyPathAnimation {
   /// fill, whatever its timing or kind. Whether it has ended depends on its timing, so that's decided once its timing is
   /// known to be evaluated.
   ///
-  /// The phase time decides what the animation shows: whether it has begun or ended, and all of a keyframe animation.
-  /// It's the time itself for the value that shows at the time. With another phase time, only a basic animation that
-  /// is in flight at the phase time is read at the time, held at its start before it begins, so the effect differs
-  /// between the two times only by the animation's own motion. An animation that holds its start or its end, and a
-  /// keyframe animation, whose motion changes at each keyframe, are read at the phase time.
+  /// With a sampling interval, the effect of a basic animation that is in flight has the rate of its progress: the
+  /// change of the progress over the interval back from the time, or since the animation began when that's later,
+  /// which is the animation's own motion and nothing else. An animation that holds its start or its end is at rest,
+  /// and so is one that began less than the shortest interval ago, see `ShownValueConstants`. A keyframe animation has
+  /// no rate, since its rate changes at each keyframe, which a change over an interval gets wrong around every one.
   ///
   /// - Parameters:
   ///   - time: The time in the layer's time space, see `CALayer.currentTime`.
-  ///   - phaseTime: The time that decides what the animation shows.
+  ///   - rateSamplingInterval: The interval that the rate of the progress is measured over, or `nil` to leave the rate
+  ///     at zero.
   /// - Returns: The effect.
-  func effect(at time: TimeInterval, phaseTime: TimeInterval) -> AnimationEffect {
+  func effect(at time: TimeInterval, rateSamplingInterval: TimeInterval?) -> AnimationEffect {
     let animation = animation
     // the begin time and the speed are read once, since each read is a message to the animation. an unset (zero) begin
     // time becomes the time of the commit, so the animation has begun
     let beginTime = animation.beginTime
-    let hasBegun = beginTime == 0 || phaseTime >= beginTime
+    let hasBegun = beginTime == 0 || time >= beginTime
     // an animation that hasn't begun shows only with a backwards fill, whatever its timing or its speed, which only
     // sets how it runs once it begins
     if !hasBegun, !animation.fillsBackwards {
@@ -287,23 +307,30 @@ private extension KeyPathAnimation {
       return .unevaluable
     }
     // an animation that has ended shows only when it's kept with a forwards fill
-    let hasEnded = CAAnimation.remainingTime(beginTime: beginTime, duration: animation.duration, speed: speed, at: phaseTime) == nil
+    let hasEnded = CAAnimation.remainingTime(beginTime: beginTime, duration: animation.duration, speed: speed, at: time) == nil
     if hasEnded, !animation.showsOnceEnded {
       return .noEffect
     }
+    let elapsed = CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: time)
     if let basicAnimation = directAnimation as? CABasicAnimation {
       guard basicAnimation.byValue == nil else {
         return .unevaluable
       }
-      let positionTime = hasBegun && !hasEnded ? time : phaseTime
-      return .shows(
-        basicAnimation,
-        from: basicAnimation.fromValue,
-        to: basicAnimation.toValue,
-        progress: basicAnimation.progress(forElapsedTime: CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: positionTime))
-      )
+      let curve = AnimationCurve(basicAnimation)
+      let progress = curve.progress(forElapsedTime: elapsed)
+      var progressRate = 0.0
+      if let rateSamplingInterval, !hasEnded {
+        // the interval doesn't reach back before the animation began, when it held its start or didn't show, which
+        // isn't its motion. an animation that hasn't begun has no interval, and one that waits for the commit, with an
+        // unset begin time, has run for no time at either end of it, so both are at rest
+        let interval = min(rateSamplingInterval, time - beginTime)
+        if interval >= ShownValueConstants.minimumRateSamplingInterval {
+          progressRate = (progress - curve.progress(forElapsedTime: elapsed - interval * speed)) / interval
+        }
+      }
+      return .shows(basicAnimation, from: basicAnimation.fromValue, to: basicAnimation.toValue, progress: progress, progressRate: progressRate)
     } else if let keyframeAnimation = directAnimation as? CAKeyframeAnimation {
-      return keyframeAnimation.effect(forElapsedTime: CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: phaseTime))
+      return keyframeAnimation.effect(forElapsedTime: elapsed)
     } else {
       return .unevaluable
     }
@@ -384,14 +411,14 @@ private extension CAKeyframeAnimation {
 
     if isDiscrete {
       let value = values[index]
-      return .shows(self, from: value, to: value, progress: 0)
+      return .shows(self, from: value, to: value, progress: 0, progressRate: 0)
     } else {
       // a keyframe's timing function paces the interval to the next keyframe, and goes past the two values where it
       // goes past 0 or 1. an interval without one is linear
       if let timingFunctions, index < timingFunctions.count {
         progress = AnimationCurve(timingFunction: timingFunctions[index]).progress(atFraction: progress)
       }
-      return .shows(self, from: values[index], to: values[index + 1], progress: progress)
+      return .shows(self, from: values[index], to: values[index + 1], progress: progress, progressRate: 0)
     }
   }
 }
@@ -407,7 +434,9 @@ private enum AnimationEffect {
 
   /// The animation shows a value at a progress from one of its values (0) to another (1): a basic animation's from and
   /// to values, or the two keyframes that a keyframe animation is between. A value is `nil` when the animation has none.
-  case shows(CAPropertyAnimation, from: Any?, to: Any?, progress: Double)
+  /// The rate of the progress is per second, and zero for an animation that has none or when it isn't asked for, see
+  /// `KeyPathAnimation.effect(at:rateSamplingInterval:)`.
+  case shows(CAPropertyAnimation, from: Any?, to: Any?, progress: Double, progressRate: Double)
 }
 
 /// A key path's composed value, or that an animation of it can't be evaluated.
@@ -418,4 +447,13 @@ private enum ComposedValue {
 
   /// An animation of the key path can't be evaluated.
   case unevaluable
+}
+
+private enum ShownValueConstants {
+
+  /// The shortest time since an animation began that the rate of its progress is measured over. A microsecond is
+  /// hundreds of times the resolution of a media time or more, so the time is told from a rounding error, and less
+  /// than a thousandth of a frame, so an animation that began more recently has barely moved, and counts as at its
+  /// start.
+  static let minimumRateSamplingInterval: TimeInterval = 1e-6
 }

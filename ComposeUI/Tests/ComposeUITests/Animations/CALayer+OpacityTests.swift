@@ -547,7 +547,12 @@ class CALayer_OpacityTests: XCTestCase {
     let animationOverKeyframes = basicAnimation(from: -0.1, to: 0, beginTime: 999.5)
     animationOverKeyframes.isAdditive = true
 
+    // an animation halfway at a time so large that the sampling interval before it rounds to the time itself
+    let farAnimation = basicAnimation(from: 0.2, to: 0.6, beginTime: 1e17 - 512)
+    farAnimation.duration = 1024
+
     let cases: [(name: String, opacity: Float, animations: [CAPropertyAnimation], time: TimeInterval, value: Float, velocity: Double)] = [
+      ("an animation at a time too large to tell a sampling interval before it from", 1, [farAnimation], 1e17, 0.4, 0.4 / 1024),
       ("an animation that begins now, without a backwards fill", 1, [basicAnimation(from: 0.5, to: 1, beginTime: 1000)], 1000, 0.5, 0),
       ("an animation that waits for the commit to begin", 1, [basicAnimation(from: 0.5, to: 1, beginTime: 0)], 1000, 0.5, 0),
       ("a paused animation", 1, [pausedAnimation], 1000, 0.2, 0),
@@ -580,9 +585,9 @@ class CALayer_OpacityTests: XCTestCase {
         try layer.interruptedOpacityState().unwrap()
       }
 
-      // then: the opacity is the one that shows, and the rate is the one of the animations in flight now: an animation
-      // that holds its start or its end, or doesn't show, is at rest, instead of its jump or its last motion over the
-      // sampling interval
+      // then: the opacity is the one that shows, and the rate is the one of the animations in flight now, each over
+      // its own time: an animation that holds its start or its end, or doesn't show, is at rest, instead of its jump or
+      // its last motion over the sampling interval
       expect(assertionMessage, testCase.name) == nil
       expect(state.value, testCase.name).to(beApproximatelyEqual(to: testCase.value, within: 1e-5))
       expect(state.velocity, testCase.name).to(beApproximatelyEqual(to: testCase.velocity, within: 1e-6))
@@ -590,21 +595,21 @@ class CALayer_OpacityTests: XCTestCase {
   }
 
   func test_interruptedOpacityState_animationThatBeganLessThanAMicrosecondAgo_countsAsAtItsStart() throws {
-    func animation(keyframes: Bool, from: Double, to: Double, beginTime: TimeInterval, isAdditive: Bool) -> CAPropertyAnimation {
+    func animation(keyframes: Bool = false, from: Double, to: Double, beginTime: TimeInterval, duration: TimeInterval = 1) -> CAPropertyAnimation {
       if keyframes {
         let animation = CAKeyframeAnimation(keyPath: "opacity")
         animation.values = [from, to]
         animation.beginTime = beginTime
-        animation.duration = 1
-        animation.isAdditive = isAdditive
+        animation.duration = duration
+        animation.isAdditive = true
         return animation
       } else {
         let animation = CABasicAnimation(keyPath: "opacity")
         animation.fromValue = from
         animation.toValue = to
         animation.beginTime = beginTime
-        animation.duration = 1
-        animation.isAdditive = isAdditive
+        animation.duration = duration
+        animation.isAdditive = true
         return animation
       }
     }
@@ -614,22 +619,24 @@ class CALayer_OpacityTests: XCTestCase {
     expect(roundedUpTime) > 0.3
     expect(roundedUpTime - 0.3) < 1e-15
 
-    let cases: [(name: String, animation: CAPropertyAnimation, time: TimeInterval, value: Float, velocity: Double, tolerance: Double)] = [
-      ("a keyframe animation that began a rounding error ago", animation(keyframes: true, from: 0, to: 0, beginTime: 0.3, isAdditive: true), roundedUpTime, 0.55, 0.25, 1e-9),
-      ("an animation that began a rounding error ago", animation(keyframes: false, from: 0.1, to: 0.2, beginTime: 0.3, isAdditive: true), roundedUpTime, 0.65, 0.25, 1e-9),
-      ("an animation that began half a microsecond ago", animation(keyframes: false, from: 0.1, to: 0.2, beginTime: 1000, isAdditive: true), 1000 + 0.5e-6, 0.725, 0.25, 1e-4),
-      ("an animation that began two microseconds ago", animation(keyframes: false, from: 0.1, to: 0.2, beginTime: 1000, isAdditive: true), 1000 + 2e-6, 0.725, 0.35, 1e-4),
+    let cases: [(name: String, fadeBeginTime: TimeInterval, animation: CAPropertyAnimation, time: TimeInterval, value: Float, velocity: Double)] = [
+      ("a keyframe animation that began a rounding error ago", 0.1, animation(keyframes: true, from: 0, to: 0, beginTime: 0.3), roundedUpTime, 0.55, 0.25),
+      ("an animation that began a rounding error ago", 0.1, animation(from: 0.1, to: 0.2, beginTime: 0.3), roundedUpTime, 0.65, 0.25),
+      ("an animation that began half a microsecond ago", 999.5, animation(from: 0.1, to: 0.2, beginTime: 1000), 1000 + 0.5e-6, 0.725, 0.25),
+      // the shortest animation to try: a layer doesn't take an animation of a microsecond or less
+      ("an animation of two microseconds that began half a microsecond ago", 999.5, animation(from: 0.1, to: 0.2, beginTime: 1000, duration: 2e-6), 1000 + 0.5e-6, 0.75, 0.25),
+      ("an animation that began half a microsecond ago, after the fade began two microseconds ago", 1000 - 2e-6, animation(from: 0, to: -0.5, beginTime: 1000 - 0.5e-6, duration: 0.25), 1000, 0.5, 0.25),
+      ("an animation that began two microseconds ago", 999.5, animation(from: 0.1, to: 0.2, beginTime: 1000), 1000 + 2e-6, 0.725, 0.35),
     ]
     for testCase in cases {
-      // given: a layer at 1 with a fade in from 0.5 over two seconds, rising at 0.25 per second, which began 0.2 s or
-      // half a second before the time, and an additive animation over it, rising at 0.1 per second, or keyframes that
-      // add nothing
+      // given: a layer at 1 with a fade in from 0.5 over two seconds, rising at 0.25 per second, and an additive
+      // animation over it, or keyframes that add nothing
       let layer = CALayer()
       layer.opacity = 1
       let fade = CABasicAnimation(keyPath: "opacity")
       fade.fromValue = 0.5
       fade.toValue = 1.0
-      fade.beginTime = testCase.time < 1 ? 0.1 : 999.5
+      fade.beginTime = testCase.fadeBeginTime
       fade.duration = 2
       layer.add(fade, forKey: "fade")
       layer.add(testCase.animation, forKey: "opacity")
@@ -639,11 +646,54 @@ class CALayer_OpacityTests: XCTestCase {
         try layer.interruptedOpacityState().unwrap()
       }
 
-      // then: an animation that began less than a microsecond ago counts as at its start, so the fade keeps its rate,
-      // measured over the whole sampling interval, and one that began earlier adds its own rate, measured since it
-      // began
+      // then: an animation that began less than a microsecond ago adds its opacity and no rate, as one at its start,
+      // whatever it has moved by since, and the fade keeps its own rate, measured over its own time. an animation that
+      // began earlier adds its own rate, measured since it began
       expect(state.value, testCase.name).to(beApproximatelyEqual(to: testCase.value, within: 1e-5))
-      expect(state.velocity, testCase.name).to(beApproximatelyEqual(to: testCase.velocity, within: testCase.tolerance))
+      expect(state.velocity, testCase.name).to(beApproximatelyEqual(to: testCase.velocity, within: 1e-6))
+    }
+  }
+
+  func test_interruptedOpacityState_rate_atABound() throws {
+    let cases: [(name: String, from: Double, to: Double, isAdditive: Bool, value: Float, velocity: Double)] = [
+      ("past the upper bound", 0.9, 1.3, false, 1, 0),
+      ("at the upper bound, on its way past it", 0.8, 1.2, false, 1, 0),
+      ("at the upper bound, on its way back", 1.2, 0.8, false, 1, -0.2),
+      ("past the lower bound", 0.1, -0.3, false, 0, 0),
+      ("at the lower bound, on its way past it", 0.2, -0.2, false, 0, 0),
+      ("at the lower bound, on its way back", -0.2, 0.2, false, 0, 0.2),
+      ("over an opacity held at the upper bound", -0.4, 0, true, 0.8, 0.2),
+    ]
+    for testCase in cases {
+      // given: a layer at 1 with an additive animation from 0.5 over two seconds from 1000, which takes the opacity past
+      // 1 at a rate of -0.25 per second, and an animation over two seconds from 1000 over it, halfway at 1001
+      let layer = CALayer()
+      layer.opacity = 1
+      let pastTheBound = CABasicAnimation(keyPath: "opacity")
+      pastTheBound.fromValue = 0.5
+      pastTheBound.toValue = 0.0
+      pastTheBound.beginTime = 1000
+      pastTheBound.duration = 2
+      pastTheBound.isAdditive = true
+      layer.add(pastTheBound, forKey: "pastTheBound")
+      let animation = CABasicAnimation(keyPath: "opacity")
+      animation.fromValue = testCase.from
+      animation.toValue = testCase.to
+      animation.beginTime = 1000
+      animation.duration = 2
+      animation.isAdditive = testCase.isAdditive
+      layer.add(animation, forKey: "opacity")
+
+      // when: reading the state at 1001
+      let state = try AnimationClock.sharingTime(at: 1001) {
+        try layer.interruptedOpacityState().unwrap()
+      }
+
+      // then: an opacity that is past a bound, or at it on its way past it, is held at the bound, at rest, as after
+      // the additive animation below. an opacity at a bound on its way back keeps its rate, and an animation over an
+      // opacity held at a bound adds its own rate to none
+      expect(state.value, testCase.name).to(beApproximatelyEqual(to: testCase.value, within: 1e-6))
+      expect(state.velocity, testCase.name).to(beApproximatelyEqual(to: testCase.velocity, within: 1e-9))
     }
   }
 
@@ -731,23 +781,22 @@ class CALayer_OpacityTests: XCTestCase {
     notFiniteKeyframes.duration = 100
     notFiniteKeyframes.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.3, -.infinity, 0.7, .infinity), CAMediaTimingFunction(controlPoints: 0.3, -.infinity, 0.7, .infinity)]
     notFiniteKeyframes.beginTime = 975
+    // an animation halfway between two values so large that the opacity is 0 and its rate is past the largest number
+    let overflowingAnimation = CABasicAnimation(keyPath: "opacity")
+    overflowingAnimation.fromValue = -1e305
+    overflowingAnimation.toValue = 1e305
+    overflowingAnimation.duration = 0x1p-16
+    overflowingAnimation.beginTime = 1000 - 0x1p-17
 
-    // an animation in flight at a time so large that the sampling interval before it rounds to the time itself
-    let farAnimation = CABasicAnimation(keyPath: "opacity")
-    farAnimation.fromValue = 0.2
-    farAnimation.toValue = 0.8
-    farAnimation.duration = 1024
-    farAnimation.beginTime = 1e17 - 512
-
-    let cases: [(name: String, animation: CAPropertyAnimation, time: TimeInterval)] = [
-      ("a repeating animation", repeatingAnimation, 1000),
-      ("an animation with a timing function that isn't finite", notFiniteAnimation, 1000),
-      ("a keyframe animation with a timing function that isn't finite", notFiniteKeyframes, 1000),
-      ("an animation at a time too large to tell a sampling interval before it from", farAnimation, 1e17),
+    let cases: [(name: String, animation: CAPropertyAnimation)] = [
+      ("a repeating animation", repeatingAnimation),
+      ("an animation with a timing function that isn't finite", notFiniteAnimation),
+      ("a keyframe animation with a timing function that isn't finite", notFiniteKeyframes),
+      ("an animation with a rate that isn't finite", overflowingAnimation),
     ]
     for testCase in cases {
       // given: a layer at 0.5 without a presentation layer, with an animation whose opacity can't be evaluated, or
-      // whose opacity or rate isn't a number halfway or a quarter of the way through it
+      // whose opacity or rate isn't a number at 1000
       let layer = CALayer()
       layer.opacity = 0.5
       layer.add(testCase.animation, forKey: "opacity")
@@ -760,8 +809,8 @@ class CALayer_OpacityTests: XCTestCase {
         Assert.resetTestAssertionFailureHandler()
       }
 
-      // when: reading the state
-      let state = try AnimationClock.sharingTime(at: testCase.time) {
+      // when: reading the state at 1000
+      let state = try AnimationClock.sharingTime(at: 1000) {
         try layer.interruptedOpacityState().unwrap()
       }
 
