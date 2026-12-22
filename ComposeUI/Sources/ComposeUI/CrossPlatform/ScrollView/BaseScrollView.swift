@@ -242,14 +242,14 @@ open class BaseScrollView: ScrollView {
         #if !os(tvOS)
         ComposeUI.assertFailure("unspecified traitCollection.userInterfaceStyle")
         #endif
-        return (self.superview as? BaseScrollView)?.theme ?? .light
+        return self.enclosingScrollViewTheme ?? .light
       case .light:
         return .light
       case .dark:
         return .dark
       @unknown default:
         ComposeUI.assertFailure("unknown UIUserInterfaceStyle: \(self.traitCollection.userInterfaceStyle)")
-        return (self.superview as? BaseScrollView)?.theme ?? .light
+        return self.enclosingScrollViewTheme ?? .light
       }
     }
 
@@ -265,6 +265,18 @@ open class BaseScrollView: ScrollView {
       ComposeUI.assertFailure("unknown overrideUserInterfaceStyle: \(overrideUserInterfaceStyle)")
       return onMainSync { getThemeFromTraitCollection() }
     }
+  }
+
+  /// The theme of the nearest scroll view that contains the view, whose content can be in a container view.
+  private var enclosingScrollViewTheme: Theme? {
+    var ancestor = superview
+    while let view = ancestor {
+      if let scrollView = view as? BaseScrollView {
+        return scrollView.theme
+      }
+      ancestor = view.superview
+    }
+    return nil
   }
 
   /// The override theme of the view.

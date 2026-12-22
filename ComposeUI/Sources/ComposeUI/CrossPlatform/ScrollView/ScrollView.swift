@@ -1030,16 +1030,12 @@ public typealias ScrollView = UIScrollView
 
 extension ScrollView {
 
-  /// The view that holds the scroll view's content: the document view on AppKit, and the scroll view itself on UIKit.
+  #if canImport(AppKit)
+  /// The view that holds the scroll view's content, the document view.
   var contentContainerView: View {
-    #if canImport(AppKit)
-    return documentView! // swiftlint:disable:this force_unwrapping
-    #endif
-
-    #if canImport(UIKit)
-    return self
-    #endif
+    documentView! // swiftlint:disable:this force_unwrapping
   }
+  #endif
 
   /// Sets the content offset as given, without rounding it to whole pixels, to keep an offset that the platform's own
   /// scrolling left between pixels.

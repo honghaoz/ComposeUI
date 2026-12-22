@@ -299,6 +299,12 @@ open class ComposeView: BaseScrollView {
     #if canImport(UIKit)
     // ensure the content inset is consistent regardless of the safe area
     contentInsetAdjustmentBehavior = .never
+
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) {
+      updateEdgeEffects()
+    }
+    #endif
     #endif
 
     #if os(visionOS)
@@ -518,6 +524,68 @@ open class ComposeView: BaseScrollView {
 
   /// The view's clipping behavior. The default value is `.auto`. Requires a refresh to take effect.
   public var clippingBehavior: ClippingBehavior = .auto
+
+  #if canImport(UIKit)
+
+  // MARK: - Edge Effects
+
+  #if compiler(>=6.2)
+
+  /// Whether the view shows the system's scroll edge effects, such as the blur of the content under a navigation bar.
+  /// The default value is `false`. Turn it on before the view first renders.
+  ///
+  /// To hide the effect of one edge, hide it after turning this on, such as with `bottomEdgeEffect.isHidden = true`.
+  @available(iOS 26.0, tvOS 26.0, visionOS 26.0, *)
+  public var showsEdgeEffects: Bool {
+    get {
+      _showsEdgeEffects
+    }
+    set {
+      guard newValue != _showsEdgeEffects else {
+        return
+      }
+
+      if newValue, edgeEffectContainerView == nil {
+        guard lastRenderBounds == nil, !isRendering else {
+          ComposeUI.assertFailure("showsEdgeEffects must be turned on before the view first renders")
+          return
+        }
+        let containerView = ContentContainerView()
+        // the render pass sets the renderables' frames
+        containerView.autoresizesSubviews = false
+        addSubview(containerView)
+        edgeEffectContainerView = containerView
+      }
+
+      _showsEdgeEffects = newValue
+      updateEdgeEffects()
+    }
+  }
+
+  /// The storage of `showsEdgeEffects`, since a stored property can't be limited to newer systems.
+  private var _showsEdgeEffects: Bool = false
+
+  @available(iOS 26.0, tvOS 26.0, visionOS 26.0, *)
+  private func updateEdgeEffects() {
+    for effect in [topEdgeEffect, leftEdgeEffect, bottomEdgeEffect, rightEdgeEffect] {
+      effect.isHidden = !_showsEdgeEffects
+    }
+  }
+
+  #endif
+
+  /// The container view of the content, or nil if the view never showed the scroll edge effects.
+  ///
+  /// The renderables' `zPosition` puts them above UIKit's effect views, so the effects blur the content only when a
+  /// container keeps that order inside it.
+  private var edgeEffectContainerView: ContentContainerView?
+
+  /// The view that holds the content: the view itself, or a container view to show the scroll edge effects.
+  var contentContainerView: UIView {
+    edgeEffectContainerView ?? self
+  }
+
+  #endif
 
   // MARK: - Theme
 
@@ -1248,6 +1316,11 @@ open class ComposeView: BaseScrollView {
 
     // set content size
     self.contentSize = roundedContentSize
+
+    #if canImport(UIKit)
+    // accessibility and the tvOS focus skip the content of a container without a size
+    edgeEffectContainerView?.frame.size = roundedContentSize
+    #endif
 
     #if canImport(AppKit)
     if layoutResult.needsContentOffsetClamp {

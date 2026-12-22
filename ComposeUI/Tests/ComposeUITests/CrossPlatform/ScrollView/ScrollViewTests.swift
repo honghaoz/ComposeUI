@@ -486,18 +486,15 @@ class ScrollViewTests: XCTestCase {
 
   // MARK: - Content Container View
 
+  #if canImport(AppKit)
   func test_contentContainerView() {
     // given: a scroll view
     let scrollView = ScrollView()
 
-    // then: the content container is the document view on AppKit, and the scroll view itself on UIKit
-    #if canImport(AppKit)
+    // then: the content container is the document view
     expect(scrollView.documentView) === scrollView.contentContainerView
-    #endif
-    #if canImport(UIKit)
-    expect(scrollView.contentContainerView) === scrollView
-    #endif
   }
+  #endif
 
   // MARK: - Scroll Enabled
 
