@@ -220,6 +220,40 @@ class ComposeView_EdgeEffectsTests: XCTestCase {
     expect(state.rows[0]?.superview) === view
   }
 
+  func test_showsEdgeEffects_turnedOnDuringTheFirstRender() throws {
+    guard #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) else {
+      try skip("the scroll edge effects are available from iOS 26, tvOS 26 and visionOS 26")
+    }
+
+    var assertionCount = 0
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      expect(message) == "showsEdgeEffects must be turned on before the view first renders"
+      assertionCount += 1
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+
+    // given: a view that turns the effects on before and after it places its content
+    let state = State()
+    let view = makeView(state)
+    view.onWillRender { view, _ in
+      view.showsEdgeEffects = true
+    }
+    view.onDidRender { view, _ in
+      view.showsEdgeEffects = true
+    }
+
+    // when: the view first renders
+    view.refresh(animated: false)
+
+    // then: both assert, and the content is directly in the view, without the effects
+    expect(assertionCount) == 2
+    expect(view.showsEdgeEffects) == false
+    expect(hiddenEffects(of: view)) == [true, true, true, true]
+    expect(state.rows[0]?.superview) === view
+  }
+
   func test_showsEdgeEffects_turnedOffAndOn() throws {
     guard #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) else {
       try skip("the scroll edge effects are available from iOS 26, tvOS 26 and visionOS 26")

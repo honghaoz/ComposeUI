@@ -546,7 +546,7 @@ open class ComposeView: BaseScrollView {
       }
 
       if newValue, edgeEffectContainerView == nil {
-        guard lastRenderBounds == nil else {
+        guard lastRenderBounds == nil, !isRendering else {
           ComposeUI.assertFailure("showsEdgeEffects must be turned on before the view first renders")
           return
         }
