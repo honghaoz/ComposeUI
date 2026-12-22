@@ -300,9 +300,11 @@ open class ComposeView: BaseScrollView {
     // ensure the content inset is consistent regardless of the safe area
     contentInsetAdjustmentBehavior = .never
 
+    #if compiler(>=6.2)
     if #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) {
       updateEdgeEffects()
     }
+    #endif
     #endif
 
     #if os(visionOS)
@@ -527,8 +529,10 @@ open class ComposeView: BaseScrollView {
 
   // MARK: - Edge Effects
 
+  #if compiler(>=6.2)
+
   /// Whether the view shows the system's scroll edge effects, such as the blur of the content under a navigation bar.
-  /// The default value is `false`. Requires a refresh to take effect.
+  /// The default value is `false`. Turn it on before the view first renders.
   ///
   /// To hide the effect of one edge, hide it after turning this on, such as with `bottomEdgeEffect.isHidden = true`.
   @available(iOS 26.0, tvOS 26.0, visionOS 26.0, *)
@@ -537,11 +541,24 @@ open class ComposeView: BaseScrollView {
       _showsEdgeEffects
     }
     set {
-      // the effects change here instead of in the render pass, so that a pass keeps an edge that the app hides after
-      if newValue != _showsEdgeEffects {
-        _showsEdgeEffects = newValue
-        updateEdgeEffects()
+      guard newValue != _showsEdgeEffects else {
+        return
       }
+
+      if newValue, edgeEffectContainerView == nil {
+        guard lastRenderBounds == nil else {
+          ComposeUI.assertFailure("showsEdgeEffects must be turned on before the view first renders")
+          return
+        }
+        let containerView = ContentContainerView()
+        // the render pass sets the renderables' frames
+        containerView.autoresizesSubviews = false
+        addSubview(containerView)
+        edgeEffectContainerView = containerView
+      }
+
+      _showsEdgeEffects = newValue
+      updateEdgeEffects()
     }
   }
 
@@ -550,14 +567,14 @@ open class ComposeView: BaseScrollView {
 
   @available(iOS 26.0, tvOS 26.0, visionOS 26.0, *)
   private func updateEdgeEffects() {
-    #if compiler(>=6.2)
     for effect in [topEdgeEffect, leftEdgeEffect, bottomEdgeEffect, rightEdgeEffect] {
       effect.isHidden = !_showsEdgeEffects
     }
-    #endif
   }
 
-  /// The container view of the content, or nil until the view renders with the scroll edge effects.
+  #endif
+
+  /// The container view of the content, or nil if the view never showed the scroll edge effects.
   ///
   /// The renderables' `zPosition` puts them above UIKit's effect views, so the effects blur the content only when a
   /// container keeps that order inside it.
@@ -568,30 +585,6 @@ open class ComposeView: BaseScrollView {
     edgeEffectContainerView ?? self
   }
 
-  /// Moves the content into a container view if the scroll edge effects need one, and sizes the container view.
-  ///
-  /// The container view stays when the effects are turned off, since the content renders the same in it.
-  ///
-  /// - Parameter contentSize: The content size.
-  private func updateContentContainerView(contentSize: CGSize) {
-    if _showsEdgeEffects, edgeEffectContainerView == nil {
-      let containerView = ContentContainerView()
-      // at the back, so that the app's own subviews are above the content
-      insertSubview(containerView, at: 0)
-      // the removing renderables first, so that they don't take the touches of the items
-      for removingRenderable in removingRenderableMap.values {
-        removingRenderable.renderable.addToParent(containerView)
-      }
-      for id in renderableItemIds {
-        renderableMap[id]?.addToParent(containerView)
-      }
-      edgeEffectContainerView = containerView
-    }
-
-    if let containerView = edgeEffectContainerView, containerView.bounds.size != contentSize {
-      containerView.frame = CGRect(origin: .zero, size: contentSize)
-    }
-  }
   #endif
 
   // MARK: - Theme
@@ -1325,7 +1318,8 @@ open class ComposeView: BaseScrollView {
     self.contentSize = roundedContentSize
 
     #if canImport(UIKit)
-    updateContentContainerView(contentSize: roundedContentSize)
+    // accessibility and the tvOS focus skip the content of a container without a size
+    edgeEffectContainerView?.frame.size = roundedContentSize
     #endif
 
     #if canImport(AppKit)

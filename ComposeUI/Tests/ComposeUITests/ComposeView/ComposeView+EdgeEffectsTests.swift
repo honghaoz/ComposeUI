@@ -90,9 +90,9 @@ class ComposeView_EdgeEffectsTests: XCTestCase {
     let containerView = try unwrap(state.rows[0]?.superview)
     expect(containerView.superview) === view
     expect(containerView.layer.zPosition) == 0
-    expect(containerView.frame) == CGRect(x: 0, y: 0, width: 100, height: 200)
     expect(try unwrap(state.rows[0]).layer.zPosition) > 0
     expect(state.layer?.superlayer) === containerView.layer
+    expect(containerView.frame) == CGRect(x: 0, y: 0, width: 100, height: 200)
 
     // when: the content size changes
     state.rowCount = 20
@@ -135,6 +135,59 @@ class ComposeView_EdgeEffectsTests: XCTestCase {
     expect(hiddenEffects(of: view)) == [false, false, true, false]
   }
 
+  func test_showsEdgeEffects_on_contentSizeChangeKeepsTheFramesOfAutoresizingViews() throws {
+    guard #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) else {
+      try skip("the scroll edge effects are available from iOS 26, tvOS 26 and visionOS 26")
+    }
+
+    // given: a view that shows the effects, with two rows that autoresize with their superview
+    let state = State(rowCount: 2)
+    state.transition = .opacity(timing: .linear(duration: 5))
+    state.footerHeight = 100
+    let view = makeView(state)
+    view.showsEdgeEffects = true
+    view.refresh(animated: false)
+    let row = try unwrap(state.rows[0])
+    let removingRow = try unwrap(state.rows[1])
+    row.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    removingRow.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+
+    // when: the content grows while the second row is removed with a transition
+    state.rowCount = 1
+    state.footerHeight = 500
+    view.refresh(animated: true)
+
+    // then: the rows keep their frames
+    expect(view.contentSize.height) == 520
+    expect(row.frame) == CGRect(x: 0, y: 0, width: 100, height: 20)
+    expect(row.layer.animationKeys()) == nil
+    expect(removingRow.superview) === row.superview
+    expect(removingRow.frame) == CGRect(x: 0, y: 20, width: 100, height: 20)
+  }
+
+  func test_showsEdgeEffects_on_keepsTheOrderOfTheAppsSubviews() throws {
+    guard #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) else {
+      try skip("the scroll edge effects are available from iOS 26, tvOS 26 and visionOS 26")
+    }
+
+    // given: a view with a subview of the app
+    let state = State()
+    let view = makeView(state)
+    let background = UIView()
+    view.addSubview(background)
+
+    // when: turning the effects on, then adding another subview
+    view.showsEdgeEffects = true
+    let overlay = UIView()
+    view.addSubview(overlay)
+    view.refresh(animated: false)
+
+    // then: the content is between them
+    let containerView = try unwrap(state.rows[0]?.superview)
+    let appSubviews = [background, containerView, overlay]
+    expect(view.subviews.filter(appSubviews.contains)) == appSubviews
+  }
+
   // MARK: - Switching
 
   func test_showsEdgeEffects_turnedOnAfterRendering() throws {
@@ -142,102 +195,54 @@ class ComposeView_EdgeEffectsTests: XCTestCase {
       try skip("the scroll edge effects are available from iOS 26, tvOS 26 and visionOS 26")
     }
 
-    // given: a rendered view with a subview of the app
-    let state = State(rowCount: 3)
-    let view = makeView(state)
-    let appView = UIView(frame: CGRect(x: 80, y: 20, width: 20, height: 20))
-    view.addSubview(appView)
-    view.refresh(animated: false)
-    let rows = state.rows
-    let layer = try unwrap(state.layer)
-    let zPositions = rows.mapValues(\.layer.zPosition)
-
-    // when: turning the effects on
-    view.showsEdgeEffects = true
-    view.refresh(animated: false)
-
-    // then: the same renderables are in the container view, in the items order
-    let containerView = try unwrap(rows[0]?.superview)
-    expect(containerView) !== view
-    expect(state.madeRowCount) == 3
-    expect(containerView.subviews) == [rows[0], rows[1], rows[2]].compactMap(\.self)
-    expect(layer.superlayer) === containerView.layer
-    expect(rows.mapValues(\.layer.zPosition)) == zPositions
-
-    // then: the view keeps the app's subview, above the content
-    expect(appView.superview) === view
-    let containerIndex = try unwrap(view.subviews.firstIndex(of: containerView))
-    let appViewIndex = try unwrap(view.subviews.firstIndex(of: appView))
-    expect(containerIndex) < appViewIndex
-
-    // then: a touch hits the row at its point
-    expect(view.hitTest(CGPoint(x: 10, y: 30), with: nil)) === rows[0]
-    expect(view.hitTest(CGPoint(x: 10, y: 70), with: nil)) === rows[2]
-    expect(view.hitTest(CGPoint(x: 90, y: 30), with: nil)) === appView
-  }
-
-  func test_showsEdgeEffects_turnedOnDuringARemoval() throws {
-    guard #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) else {
-      try skip("the scroll edge effects are available from iOS 26, tvOS 26 and visionOS 26")
+    var assertionCount = 0
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      expect(message) == "showsEdgeEffects must be turned on before the view first renders"
+      assertionCount += 1
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
     }
 
-    // given: a rendered view in a window, with a row that's being removed with a transition
-    let window = TestWindow()
-    let state = State(rowCount: 2)
-    state.transition = .opacity(timing: .linear(duration: 0.1))
+    // given: a rendered view
+    let state = State()
     let view = makeView(state)
-    window.contentView().addSubview(view)
     view.refresh(animated: false)
-    let removingRow = try unwrap(state.rows[1])
-    state.rowCount = 1
-    view.refresh(animated: true)
-    expect(removingRow.superview) === view
 
     // when: turning the effects on
     view.showsEdgeEffects = true
+
+    // then: it asserts, and the view stays as it was
+    expect(assertionCount) == 1
+    expect(view.showsEdgeEffects) == false
+    expect(hiddenEffects(of: view)) == [true, true, true, true]
     view.refresh(animated: false)
-
-    // then: the removing row moves with the content, behind the item for touches
-    let containerView = try unwrap(state.rows[0]?.superview)
-    expect(containerView) !== view
-    expect(containerView.subviews) == [removingRow, state.rows[0]].compactMap(\.self)
-
-    // then: the row leaves when its transition ends
-    expect(removingRow.superview).toEventually(beNil())
-    expect(containerView.subviews) == [state.rows[0]].compactMap(\.self)
+    expect(state.rows[0]?.superview) === view
   }
 
-  func test_showsEdgeEffects_turnedOff() throws {
+  func test_showsEdgeEffects_turnedOffAndOn() throws {
     guard #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) else {
       try skip("the scroll edge effects are available from iOS 26, tvOS 26 and visionOS 26")
     }
 
     // given: a rendered view that shows the effects
-    let state = State(rowCount: 3)
+    let state = State()
     let view = makeView(state)
     view.showsEdgeEffects = true
     view.refresh(animated: false)
     let containerView = try unwrap(state.rows[0]?.superview)
 
-    // when: turning the effects off
-    view.showsEdgeEffects = false
-    state.rowCount = 4
-    view.refresh(animated: false)
+    for showsEdgeEffects in [false, true] {
+      // when: turning the effects off, then on
+      view.showsEdgeEffects = showsEdgeEffects
+      state.rowCount += 1
+      view.refresh(animated: false)
 
-    // then: the effects are hidden, and the content updates in the container view
-    expect(hiddenEffects(of: view)) == [true, true, true, true]
-    expect(containerView.subviews.count) == 4
-    expect(containerView.frame.height) == 100
-    expect(view.hitTest(CGPoint(x: 10, y: 70), with: nil)) === state.rows[3]
-
-    // when: turning the effects on again
-    view.showsEdgeEffects = true
-    view.refresh(animated: false)
-
-    // then: the effects show, and the content is in the same container view
-    expect(hiddenEffects(of: view)) == [false, false, false, false]
-    expect(state.rows[0]?.superview) === containerView
-    expect(containerView.subviews.count) == 4
+      // then: only the effects change, and the content stays in the same container view
+      expect(view.showsEdgeEffects) == showsEdgeEffects
+      expect(hiddenEffects(of: view)) == Array(repeating: !showsEdgeEffects, count: 4)
+      expect(state.rows.values.allSatisfy { $0.superview === containerView }) == true
+    }
   }
 
   // MARK: - Hit Testing
@@ -247,20 +252,20 @@ class ComposeView_EdgeEffectsTests: XCTestCase {
       try skip("the scroll edge effects are available from iOS 26, tvOS 26 and visionOS 26")
     }
 
-    // given: a view that doesn't clip, with a button that overflows it on the right, over an empty area
-    let button = UIButton()
-    let view = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-    view.clippingBehavior = .never
-    view.setContent {
-      ViewNode<UIButton>(make: { _ in button })
-        .frame(width: 60, height: 20)
-        .offset(x: 70)
-        .frame(width: 100, height: 200, alignment: .topLeft)
-    }
-
     for showsEdgeEffects in [false, true] {
-      // when: the view renders without and with the effects
+      // given: a view that doesn't clip, with a button that overflows it on the right, over an empty area
+      let button = UIButton()
+      let view = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+      view.clippingBehavior = .never
       view.showsEdgeEffects = showsEdgeEffects
+      view.setContent {
+        ViewNode<UIButton>(make: { _ in button })
+          .frame(width: 60, height: 20)
+          .offset(x: 70)
+          .frame(width: 100, height: 200, alignment: .topLeft)
+      }
+
+      // when: the view renders
       view.refresh(animated: false)
 
       // then: the content shows outside the view, and a touch hits it only inside the view
@@ -341,10 +346,11 @@ class ComposeView_EdgeEffectsTests: XCTestCase {
     var rowCount: Int
     var transition: RenderableTransition = .none
 
+    /// The height of the empty space below the rows.
+    var footerHeight: CGFloat = 0
+
     /// The views of the rows, by their indices.
     var rows: [Int: UIView] = [:]
-
-    var madeRowCount = 0
 
     /// The layer behind the rows.
     var layer: CALayer?
@@ -371,13 +377,13 @@ class ComposeView_EdgeEffectsTests: XCTestCase {
           ViewNode<UIView>(make: { _ in
             let row = UIView()
             state.rows[index] = row
-            state.madeRowCount += 1
             return row
           })
           .transition(state.transition)
           .frame(width: 100, height: 20)
           .id("row \(index)")
         }
+        Spacer(height: state.footerHeight)
       }
       .background {
         LayerNode<CALayer>(make: { _ in

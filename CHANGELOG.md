@@ -4,7 +4,7 @@
 
 ### Changes
 
-- On iOS 26 and later, a `ComposeView` hides the system's scroll edge effects, such as the blur under a navigation bar. To show them, set `showsEdgeEffects = true`. ([#366](https://github.com/honghaoz/ComposeUI/pull/366))
+- On iOS, tvOS and visionOS 26 and later, a `ComposeView` hides the system's scroll edge effects, such as the blur under a navigation bar. To show them, set `showsEdgeEffects = true`. ([#366](https://github.com/honghaoz/ComposeUI/pull/366))
 - Buttons can show a selected state, and can keep their pressed state for a moment after a tap. ([#350](https://github.com/honghaoz/ComposeUI/pull/350))
 - Added `OKLCH`, a color described by how light and how vivid it looks and its hue. ([#345](https://github.com/honghaoz/ComposeUI/pull/345))
 - In an animated refresh, `Label` and `Text` crossfade a change of their text or text color, such as on an appearance change, instead of switching at once. ([#338](https://github.com/honghaoz/ComposeUI/pull/338), [#339](https://github.com/honghaoz/ComposeUI/pull/339))
