@@ -299,6 +299,15 @@ open class ComposeView: BaseScrollView {
     #if canImport(UIKit)
     // ensure the content inset is consistent regardless of the safe area
     contentInsetAdjustmentBehavior = .never
+
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, tvOS 26.0, visionOS 26.0, *) {
+      // the content renders in front of the effects, so they only blur what's behind the view
+      for effect in [topEdgeEffect, leftEdgeEffect, bottomEdgeEffect, rightEdgeEffect] {
+        effect.isHidden = true
+      }
+    }
+    #endif
     #endif
 
     #if os(visionOS)
