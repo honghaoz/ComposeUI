@@ -127,13 +127,34 @@ extension NSWindow {
     let application = NSApplication.shared
     application.postEvent(key.keyDownEvent(in: self, isARepeat: isARepeat, modifierFlags: modifierFlags), atStart: false)
     let event = application.nextEvent(matching: .keyDown, until: Date(timeIntervalSinceNow: 1), inMode: .default, dequeue: true)! // swiftlint:disable:this force_unwrapping
-    sendEvent(event)
+    performAsKeyWindow {
+      sendEvent(event)
+    }
 
     // the application keeps the latest event that it dequeued as its current event, so another event replaces the key
     // event, for the code that runs after it
     let otherEvent = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)! // swiftlint:disable:this force_unwrapping
     application.postEvent(otherEvent, atStart: false)
     _ = application.nextEvent(matching: .applicationDefined, until: Date(timeIntervalSinceNow: 1), inMode: .default, dequeue: true)
+  }
+
+  /// Runs a block with the window as the application's key window.
+  ///
+  /// - Parameter work: The block.
+  private func performAsKeyWindow(_ work: () -> Void) {
+    // on macOS 27, AppKit's window turns an arrow or page key into its action only while the application has a key
+    // window, which the test runner's application never has, since it's inactive, also after `makeKey()`. So this
+    // replaces what the application returns as its key window
+    let keyWindow: @convention(block) (NSApplication) -> NSWindow? = { _ in self }
+    let implementation = imp_implementationWithBlock(keyWindow)
+    let getter = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow))! // swiftlint:disable:this force_unwrapping
+    let originalImplementation = method_setImplementation(getter, implementation)
+    defer {
+      method_setImplementation(getter, originalImplementation)
+      imp_removeBlock(implementation)
+    }
+
+    work()
   }
 
   /// Sends a key up event of a key to the first responder.
