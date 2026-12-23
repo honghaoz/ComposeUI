@@ -508,6 +508,33 @@ class ButtonNodeTests: XCTestCase {
     expect(button.pressedStateDurationAfterTap) == nil
   }
 
+  func test_pressedStateDelay() throws {
+    // given: a compose view with a button whose press may wait before it shows
+    var delay: TimeInterval? = 0.1
+    var renderedButton: ButtonView?
+    let contentView = ComposeView {
+      ButtonNode(content: { _ in ColorNode(.red) }, onTap: {})
+        .pressedStateDelay(delay)
+        .onUpdate { item, _ in renderedButton = item.view as? ButtonView }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+
+    // when: it renders
+    contentView.refresh(animated: false)
+
+    // then: the button has the delay
+    let button = try renderedButton.unwrap()
+    expect(button.pressedStateDelay) == 0.1
+
+    // when: it renders without a delay
+    delay = nil
+    contentView.refresh(animated: false)
+
+    // then: the same button has none
+    expect(renderedButton) === button
+    expect(button.pressedStateDelay) == nil
+  }
+
   func test_selected_measuresTheSelectedContent() {
     // given: a button whose content is wider when it's selected
     let context = ComposeNodeLayoutContext(scaleFactor: 1)
@@ -547,6 +574,38 @@ class ButtonNodeTests: XCTestCase {
     contentView.refresh(animated: false)
 
     // then: the new button shows its own content in its normal state
+    let second = try renderedButton.unwrap()
+    expect(second) === first
+    expect(renderedColor(of: second)) == Self.color(of: "second", in: .normal).cgColor
+  }
+
+  func test_reusedButton_endsThePressThatWaitsToShow() throws {
+    // given: a reusable button on a manual clock, with a press that waits to show
+    var id = "first"
+    var renderedButton: ButtonView?
+    let contentView = ComposeView {
+      let currentID = id
+      ButtonNode(content: { state in ColorNode(Self.color(of: currentID, in: state)) }, onTap: {})
+        .pressedStateDelay(2)
+        .id(currentID)
+        .reuseId("button")
+        .onUpdate { item, _ in renderedButton = item.view as? ButtonView }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    contentView.refresh(animated: false)
+    let first = try renderedButton.unwrap()
+    let clock = ManualClock()
+    first.buttonTest.scheduler = clock
+    press(first, [.began])
+    expect(clock.hasScheduledWork) == true
+    expect(renderedColor(of: first)) == Self.color(of: "first", in: .normal).cgColor
+
+    // when: the parent replaces it with another button from the same pool, and the time of the wait passes
+    id = "second"
+    contentView.refresh(animated: false)
+    clock.advance(by: 2)
+
+    // then: the new button shows its normal state
     let second = try renderedButton.unwrap()
     expect(second) === first
     expect(renderedColor(of: second)) == Self.color(of: "second", in: .normal).cgColor
@@ -661,20 +720,28 @@ class ButtonNodeTests: XCTestCase {
   ///
   /// - Parameter button: The button view.
   private func tap(_ button: ButtonView) {
+    press(button, [.began, .ended])
+  }
+
+  /// Moves a press on a button view through states.
+  ///
+  /// - Parameters:
+  ///   - button: The button view.
+  ///   - states: The press's states, in order.
+  private func press(_ button: ButtonView, _ states: [GestureRecognizer.State]) {
     #if canImport(UIKit)
     var pressState = GestureRecognizer.State.possible
     button.buttonTest.pressGestureRecognizer.override(
       locationInView: { _ in CGPoint(x: 10, y: 10) },
       state: { pressState }
     )
-    for state in [GestureRecognizer.State.began, .ended] {
+    for state in states {
       pressState = state
       button.buttonTest.press()
     }
     #endif
     #if canImport(AppKit)
-    button.buttonTest.handlePress(with: .began)
-    button.buttonTest.handlePress(with: .ended)
+    states.forEach { button.buttonTest.handlePress(with: $0) }
     #endif
   }
 }

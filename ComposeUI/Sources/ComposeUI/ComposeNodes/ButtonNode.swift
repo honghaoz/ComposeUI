@@ -43,6 +43,7 @@ public struct ButtonNode: ComposeNode {
   private var onDoubleTap: (() -> Void)?
   private var isSelected: Bool = false
   private var pressedStateDurationAfterTap: TimeInterval?
+  private var pressedStateDelay: TimeInterval?
 
   #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
   private var hapticFeedbackStyle: UIImpactFeedbackGenerator.FeedbackStyle?
@@ -119,6 +120,7 @@ public struct ButtonNode: ComposeNode {
         view.onDoubleTap = onDoubleTap
         view.isSelected = isSelected
         view.pressedStateDurationAfterTap = pressedStateDurationAfterTap
+        view.pressedStateDelay = pressedStateDelay
         #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
         view.hapticFeedbackStyle = hapticFeedbackStyle
         #endif
@@ -164,6 +166,14 @@ public struct ButtonNode: ComposeNode {
   /// - Parameter duration: The duration. `nil` ends the pressed state with the tap.
   public consuming func pressedStateDurationAfterTap(_ duration: TimeInterval?) -> Self {
     pressedStateDurationAfterTap = duration
+    return consume self
+  }
+
+  /// Set how long a press waits before it shows, so that a scroll that starts on the button doesn't flash it.
+  ///
+  /// - Parameter delay: The delay. `nil` shows a press at once.
+  public consuming func pressedStateDelay(_ delay: TimeInterval?) -> Self {
+    pressedStateDelay = delay
     return consume self
   }
 

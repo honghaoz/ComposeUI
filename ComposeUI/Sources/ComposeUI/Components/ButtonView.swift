@@ -48,13 +48,14 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
   /// The state from the user's input, such as a press or a hover.
   ///
-  /// The content shows `shownState`, which also takes in the selection and the pressed state kept after a tap.
+  /// The content shows `shownState`, which also takes in the selection, the wait before a press shows and the pressed
+  /// state kept after a tap.
   private var buttonState: ButtonState = .normal
 
   /// The state that the content shows.
   ///
-  /// It's updated once after each change to the input, the selection or the pressed state kept after a tap,
-  /// so the content never shows a state between the changes.
+  /// It's updated once after each change to the input, the selection, the wait before a press shows or the pressed state
+  /// kept after a tap, so the content never shows a state between the changes.
   private var shownState: ButtonState = .normal
 
   /// Whether the button is selected, such as a button that turns a mode on.
@@ -77,6 +78,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// A button that keeps its pressed state doesn't detect double taps: each tap calls the tap handler at once.
   public var pressedStateDurationAfterTap: TimeInterval?
 
+  /// How long a press waits before it shows, so that a scroll that starts on the button doesn't flash it. Default is `nil`.
+  public var pressedStateDelay: TimeInterval?
+
   #if DEBUG
   /// Runs the button's delayed work. Tests replace it to step the time instead of waiting for it.
   private var scheduler: DelayScheduler = MainQueueScheduler()
@@ -84,6 +88,13 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// Runs the button's delayed work.
   private let scheduler = MainQueueScheduler()
   #endif
+
+  /// The work that shows a press, while the press waits to show.
+  private var pressedStateWait: ScheduledWork? {
+    didSet {
+      oldValue?.cancel()
+    }
+  }
 
   /// The work that ends the pressed state kept after a tap, while the button keeps it.
   private var keptPressedState: ScheduledWork? {
@@ -308,6 +319,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
         doubleTapPhase = .idle
       }
 
+      // a button that already shows a pressed state keeps showing it, since a wait would make it blink
+      pressedStateWait = shownState == .pressed ? nil : makePressedStateWait()
       // a new press shows itself, so the pressed state kept after an earlier tap ends
       keptPressedState = nil
       buttonState = .pressed
@@ -347,6 +360,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
         switch doubleTapPhase {
         case .secondPress:
           // this is the second up, trigger double tap action
+          keepPressedStateAfterTap()
           reset()
           triggerHapticFeedback()
           onDoubleTap?()
@@ -354,6 +368,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
              .tapWaiting(let wait):
           // a wait runs, so the first up is before its end: the tap waits for the rest of it
           doubleTapPhase = .tapWaiting(wait: wait)
+          keepPressedStateAfterTap()
+          pressedStateWait = nil
           buttonState = buttonResetState
           updateShownState()
         case .idle:
@@ -404,6 +420,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
   private func reset(refreshesNow: Bool = true) {
     buttonState = buttonResetState
+    pressedStateWait = nil
     doubleTapPhase = .idle
 
     updateShownState(refreshesNow: refreshesNow)
@@ -434,10 +451,13 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
   private func updateShownState(refreshesNow: Bool = true) {
     let state: ButtonState
-    if buttonState == .pressed || keptPressedState != nil {
+    if keptPressedState != nil || (buttonState == .pressed && pressedStateWait == nil) {
       state = .pressed
     } else if isSelected {
       state = .selected
+    } else if buttonState == .pressed {
+      // the press waits to show
+      state = buttonResetState
     } else {
       state = buttonState
     }
@@ -458,9 +478,33 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     (pressedStateDurationAfterTap ?? 0) > 0
   }
 
+  /// Starts the wait before a press shows, if the button has one.
+  private func makePressedStateWait() -> ScheduledWork? {
+    guard let delay = pressedStateDelay, delay > 0 else {
+      return nil
+    }
+
+    return scheduler.schedule(after: delay) { [weak self] in
+      self?.endPressedStateWait()
+    }
+  }
+
+  /// Shows the press that waits to show, if it's still on the button.
+  private func endPressedStateWait() {
+    pressedStateWait = nil
+    updateShownState()
+  }
+
   /// Keeps the pressed state for `pressedStateDurationAfterTap` from now, or ends it if the button doesn't keep it.
+  ///
+  /// A press that is released while it waits to show is kept for a moment also without the duration, so that it's seen.
   private func keepPressedStateAfterTap() {
-    guard let duration = pressedStateDurationAfterTap, duration > 0 else {
+    let duration: TimeInterval
+    if let pressedStateDurationAfterTap, pressedStateDurationAfterTap > 0 {
+      duration = pressedStateDurationAfterTap
+    } else if pressedStateWait != nil {
+      duration = Constants.briefPressedStateDuration
+    } else {
       keptPressedState = nil
       return
     }
@@ -565,8 +609,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     let pressGestureRecognizer = PressGestureRecognizerMock()
     pressGestureRecognizer.state = .began
     _handlePress(with: pressGestureRecognizer)
+    // a key can't start a scroll, so its press shows at once
+    endPressedStateWait()
 
-    _ = scheduler.schedule(after: 0.1) { // delay to have the button UI show pressed state briefly
+    _ = scheduler.schedule(after: Constants.briefPressedStateDuration) { // delay to have the button UI show pressed state briefly
       pressGestureRecognizer.state = .ended
       self._handlePress(with: pressGestureRecognizer)
 
@@ -611,6 +657,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #elseif canImport(AppKit)
     static let touchExpandedDistance: CGFloat = 0
     #endif
+
+    /// How long the pressed state shows for a press that is too short to be seen by itself.
+    static let briefPressedStateDuration: TimeInterval = 0.1
   }
 
   // MARK: - Testing

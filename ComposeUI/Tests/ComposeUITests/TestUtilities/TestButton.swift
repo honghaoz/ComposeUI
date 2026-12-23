@@ -119,11 +119,13 @@ final class TestButton {
   ///
   /// - Parameters:
   ///   - setup: How the button is set up.
+  ///   - pressedStateDelay: How long a press waits before it shows.
   ///   - onTap: A block that the tap handler calls, also once the test button is gone.
-  init(_ setup: Setup, onTap: (() -> Void)? = nil) {
+  init(_ setup: Setup, pressedStateDelay: TimeInterval? = nil, onTap: (() -> Void)? = nil) {
     view.buttonTest.scheduler = clock
     view.doubleTapInterval = Constants.doubleTapWait
     view.pressedStateDurationAfterTap = setup.keepsPressedState ? Constants.pressedStateDuration : nil
+    view.pressedStateDelay = pressedStateDelay
     view.configure(
       content: { [weak self] state, _ in
         self?.madeStates.append(state)
