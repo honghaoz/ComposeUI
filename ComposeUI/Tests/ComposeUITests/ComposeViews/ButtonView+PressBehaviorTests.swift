@@ -160,6 +160,29 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(outcome) == "normal"
     expect(button.madeStates) == []
   }
+
+  func test_pressThatWaitsToShow_delayEndsWhileItsScrollViewScrolls() {
+    // given: a button on a scroll view that begins to drag while a press waits to show
+    let button = TestButton(.plain, pressedStateDelay: 2)
+    let scrollView = MockScrollView()
+    scrollView.addSubview(button.view)
+    let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
+    button.press(.began)
+    scrollView.mockIsDragging = true
+
+    // when: the delay ends before the press moves
+    button.clock.advance(by: 2)
+
+    // then: the button cancels the press
+    expect(cancels.count) == 1
+
+    // when: the press is cancelled
+    let outcome = button.outcome { button.press(.cancelled) }
+
+    // then: the button never showed the press, and nothing is called
+    expect(outcome) == "normal"
+    expect(button.madeStates) == []
+  }
   #endif
 
   // MARK: - Handlers And Content

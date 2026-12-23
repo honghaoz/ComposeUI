@@ -79,6 +79,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   public var pressedStateDurationAfterTap: TimeInterval?
 
   /// How long a press waits before it shows, so that a scroll that starts on the button doesn't flash it. Default is `nil`.
+  ///
+  /// A tap that is quicker than the delay shows the press briefly when it's released.
   public var pressedStateDelay: TimeInterval?
 
   #if DEBUG
@@ -491,6 +493,14 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
   /// Shows the press that waits to show, if it's still on the button.
   private func endPressedStateWait() {
+    #if canImport(UIKit)
+    guard !isOnScrollingScrollView else {
+      // the scroll can begin before the press moves again, so the press is cancelled here instead of shown until then
+      pressGestureRecognizer.cancel()
+      return
+    }
+    #endif
+
     pressedStateWait = nil
     updateShownState()
   }
