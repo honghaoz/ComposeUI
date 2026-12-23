@@ -36,6 +36,9 @@ import Foundation
 /// so that its tests can step the time with a scheduler of their own instead of waiting for it.
 protocol DelayScheduler {
 
+  /// The time that the delays count from, in seconds.
+  var now: TimeInterval { get }
+
   /// Schedules a block to run after a delay.
   ///
   /// - Parameters:
@@ -56,6 +59,10 @@ extension DispatchWorkItem: ScheduledWork {}
 
 /// A scheduler that runs the blocks on the main queue.
 struct MainQueueScheduler: DelayScheduler {
+
+  var now: TimeInterval {
+    TimeInterval(DispatchTime.now().uptimeNanoseconds) / TimeInterval(NSEC_PER_SEC)
+  }
 
   func schedule(after delay: TimeInterval, _ block: @escaping () -> Void) -> ScheduledWork {
     let work = DispatchWorkItem(block: block)

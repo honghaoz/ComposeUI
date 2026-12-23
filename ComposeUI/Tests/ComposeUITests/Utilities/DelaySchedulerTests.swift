@@ -61,6 +61,20 @@ final class DelaySchedulerTests: XCTestCase {
     expect(runTime.map { Int64($0) - Int64(scheduleTime) } ?? 0) >= 20000000
   }
 
+  func test_mainQueueScheduler_now() {
+    // given: a main queue scheduler
+    let scheduler = MainQueueScheduler()
+    var runTime: TimeInterval?
+
+    // when: schedule a block
+    let scheduleTime = scheduler.now
+    _ = scheduler.schedule(after: 0.02) { runTime = scheduler.now }
+
+    // then: the time has moved by at least the delay when the block runs
+    expect(runTime).toEventuallyNot(beNil())
+    expect((runTime ?? 0) - scheduleTime) >= 0.02
+  }
+
   func test_mainQueueScheduler_cancel() {
     // given: a scheduled block that is cancelled, and a block scheduled for a later time
     let scheduler = MainQueueScheduler()

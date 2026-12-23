@@ -171,7 +171,7 @@ public struct ButtonNode: ComposeNode {
 
   /// Set how long a press waits before it shows, so that a scroll that starts on the button doesn't flash it.
   ///
-  /// A tap that is quicker than the delay shows the press briefly when it's released.
+  /// A quick tap still shows the press for a moment, also when it's released before the delay ends.
   ///
   /// - Parameter delay: The delay. `nil` shows a press at once.
   public consuming func pressedStateDelay(_ delay: TimeInterval?) -> Self {

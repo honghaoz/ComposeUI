@@ -868,6 +868,10 @@ private struct CancelIgnoringScheduler: DelayScheduler {
   /// The clock that the work runs on.
   let clock: ManualClock
 
+  var now: TimeInterval {
+    clock.now
+  }
+
   func schedule(after delay: TimeInterval, _ block: @escaping () -> Void) -> ScheduledWork {
     _ = clock.schedule(after: delay, block)
     return UncancellableWork()

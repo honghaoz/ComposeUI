@@ -175,14 +175,70 @@ final class ButtonView_PressedStateDelayTests: XCTestCase {
     expect(button.shownStatesAtHandlers) == [.pressed]
   }
 
-  func test_tapAfterTheDelay_isAsWithoutADelay() {
+  func test_tapJustAfterTheDelay_showsThePressForAMoment() {
+    let outcomes: [TestButton.Setup: String] = [
+      .plain: "pressed, tap | +0.05s normal",
+      .keepsPressedState: "pressed, tap | +5s normal",
+      .doubleTapAndKeepsPressedState: "pressed, tap | +5s normal",
+      .doubleTap: "pressed | +0.05s normal | +0.95s tap",
+    ]
     for setup in TestButton.Setup.allCases {
-      // given: a button with a press that shows after its delay, and one without a delay
+      // given: a button with a press that has just shown
+      let button = TestButton(setup, pressedStateDelay: 2)
+      button.press(.began)
+      button.clock.advance(by: 2.05)
+      expect(button.shownState, "\(setup)") == .pressed
+
+      // when: the press is released
+      let outcome = button.outcome { button.press(.ended) }
+
+      // then: the button goes on showing it for the rest of the moment, and calls the tap handler as without a delay
+      expect(outcome, "\(setup)") == outcomes[setup]
+      expect(button.madeStates, "\(setup)") == [.pressed, .normal]
+    }
+  }
+
+  func test_pressThatEndsWithoutATapJustAfterTheDelay_stopsShowingAtOnce() {
+    let endings: [(name: String, send: (TestButton) -> Void)] = [
+      ("cancelled", { $0.press(.cancelled) }),
+      ("moved off the button", { $0.press(.changed, at: TestButton.pointOffButton) }),
+      ("released off the button", { $0.press(.ended, at: TestButton.pointOffButton) }),
+    ]
+    for ending in endings {
+      // given: a button with a press that has just shown
+      let button = TestButton(.plain, pressedStateDelay: 2)
+      button.press(.began)
+      button.clock.advance(by: 2)
+      expect(button.shownState, ending.name) == .pressed
+
+      // when: the press ends without a tap
+      let outcome = button.outcome { ending.send(button) }
+
+      // then: the button stops showing it at once
+      expect(outcome, ending.name) == "normal"
+    }
+  }
+
+  func test_quickTapWithoutADelay_stopsShowingThePressAtTheRelease() {
+    // given: a button without a delay, with a press down
+    let button = TestButton(.plain)
+    button.press(.began)
+
+    // when: the press is released at once
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the button doesn't keep showing it
+    expect(outcome) == "normal, tap"
+  }
+
+  func test_longTap_isAsWithoutADelay() {
+    for setup in TestButton.Setup.allCases {
+      // given: a button with a press that has shown for a second after its delay, and one without a delay
       let button = TestButton(setup, pressedStateDelay: 2)
       let buttonWithoutDelay = TestButton(setup)
       for button in [button, buttonWithoutDelay] {
         button.press(.began)
-        button.clock.advance(by: 2)
+        button.clock.advance(by: 3)
       }
 
       // when: the presses are released
@@ -216,7 +272,7 @@ final class ButtonView_PressedStateDelayTests: XCTestCase {
     expect(button.tapCount) == 0
   }
 
-  func test_tapThatWaitsForASecondPress_endsThePressedState() {
+  func test_tapThatWaitsForASecondPress_keepsThePressedState() {
     // given: a button with a double tap handler and a delay longer than its wait for a second press
     let button = TestButton(.doubleTap, pressedStateDelay: 4)
     button.press(.began)
@@ -225,8 +281,8 @@ final class ButtonView_PressedStateDelayTests: XCTestCase {
     // when: the press is released just before the wait ends
     let outcome = button.outcome { button.press(.ended) }
 
-    // then: the button shows the press until it calls the tap handler
-    expect(outcome) == "pressed | +0.05s normal, tap"
+    // then: the button shows the press as long as for any quick tap, also past the call of the tap handler
+    expect(outcome) == "pressed | +0.05s tap | +0.1s normal"
   }
 
   // MARK: - Other Inputs

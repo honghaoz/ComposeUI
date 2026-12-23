@@ -58,6 +58,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// kept after a tap, so the content never shows a state between the changes.
   private var shownState: ButtonState = .normal
 
+  /// The time when `shownState` last became `.pressed`.
+  private var pressedStateShowTime: TimeInterval = 0
+
   /// Whether the button is selected, such as a button that turns a mode on.
   ///
   /// The default value is `false`.
@@ -80,7 +83,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
   /// How long a press waits before it shows, so that a scroll that starts on the button doesn't flash it. Default is `nil`.
   ///
-  /// A tap that is quicker than the delay shows the press briefly when it's released.
+  /// A quick tap still shows the press for a moment, also when it's released before the delay ends.
   public var pressedStateDelay: TimeInterval?
 
   #if DEBUG
@@ -468,6 +471,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
 
     shownState = state
+    if state == .pressed {
+      pressedStateShowTime = scheduler.now
+    }
     if refreshesNow {
       refresh()
     } else {
@@ -507,14 +513,18 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
   /// Keeps the pressed state for `pressedStateDurationAfterTap` from now, or ends it if the button doesn't keep it.
   ///
-  /// A press that is released while it waits to show is kept for a moment also without the duration, so that it's seen.
+  /// With `pressedStateDelay`, the pressed state is kept also without the duration, until it showed long enough to be seen.
   private func keepPressedStateAfterTap() {
     let duration: TimeInterval
     if let pressedStateDurationAfterTap, pressedStateDurationAfterTap > 0 {
       duration = pressedStateDurationAfterTap
-    } else if pressedStateWait != nil {
-      duration = Constants.briefPressedStateDuration
+    } else if (pressedStateDelay ?? 0) > 0, buttonState == .pressed || shownState == .pressed {
+      let shownDuration = shownState == .pressed ? scheduler.now - pressedStateShowTime : 0
+      duration = Constants.briefPressedStateDuration - shownDuration
     } else {
+      duration = 0
+    }
+    guard duration > 0 else {
       keptPressedState = nil
       return
     }
