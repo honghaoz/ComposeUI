@@ -110,6 +110,47 @@ class ComposeView_DynamicColorTests: XCTestCase {
     expect(content.layer?.backgroundColor) == expectedColor(.dark)
   }
 
+  func test_refresh_themeChangeInContent() {
+    // given: a light view whose content turns it dark
+    let color = color
+    var layer: CALayer?
+    let view = ComposeView()
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+    view.overrideTheme = .light
+    view.setContent { view in
+      _ = view.overrideTheme = .dark
+      ColorNode(color).onUpdate { renderable, _ in layer = renderable.layer }
+    }
+
+    // when: it refreshes
+    view.refresh(animated: false)
+
+    // then: the content has the color of the new theme
+    expect(layer?.backgroundColor) == expectedColor(.dark)
+  }
+
+  func test_boundsChange() {
+    // given: a rendered dark view
+    let color = color
+    var updateColor: CGColor?
+    let view = ComposeView {
+      ColorNode(.white).onUpdate { _, _ in updateColor = color.cgColor }
+    }
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    view.overrideTheme = .dark
+    view.refresh(animated: false)
+
+    // when: its size changes where light is the current theme
+    updateColor = nil
+    view.frame.size.height = 50
+    Theme.light.performAsCurrent {
+      view.layoutSubviews()
+    }
+
+    // then: the content updates with the color of the view's theme
+    expect(updateColor) == expectedColor(.dark)
+  }
+
   func test_setNeedsRefresh() {
     for theme in [Theme.light, .dark] {
       // given: a rendered view with its own theme, one of which isn't the app's
@@ -251,6 +292,38 @@ class ComposeView_DynamicColorTests: XCTestCase {
       // then: the nested content has the color of the nested view's theme, which is the system's on iOS without a window
       expect(layer?.backgroundColor) == expectedColor(try nestedView.unwrap().theme)
     }
+  }
+
+  func test_nestedView_measuresParent() {
+    // given: a light view with a nested dark view that measures it during an update
+    let color = color
+    var madeColor: CGColor?
+    var nestedColor: CGColor?
+    weak var parent: ComposeView?
+    let nestedView = ComposeView {
+      ColorNode(.white).onUpdate { _, _ in
+        madeColor = nil
+        _ = parent?.sizeThatFits(CGSize(width: 100, height: 100))
+        nestedColor = color.cgColor
+      }
+    }
+    nestedView.overrideTheme = .dark
+    let view = ComposeView {
+      _ = madeColor = color.cgColor
+      ViewNode(nestedView).frame(width: 100, height: 20)
+    }
+    parent = view
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 20)
+    view.overrideTheme = .light
+    let window = TestWindow(view, theme: .light)
+    defer { window.close() }
+
+    // when: the view refreshes
+    view.refresh(animated: false)
+
+    // then: it's measured with its own theme, and the nested view's update goes on with the nested view's theme
+    expect(madeColor) == expectedColor(.light)
+    expect(nestedColor) == expectedColor(.dark)
   }
 
   func test_themeChange_withoutOverride() {
