@@ -225,6 +225,34 @@ class ComposeView_DynamicColorTests: XCTestCase {
     expect(layers.mapValues(\.backgroundColor)) == ["following": expectedColor(.light), "dark": expectedColor(.dark)]
   }
 
+  func test_nestedView_withoutWindow() throws {
+    for theme in [Theme.light, .dark] {
+      // given: a view with its own theme that isn't in a window, with a nested view
+      let color = color
+      var nestedView: ComposeView?
+      var layer: CALayer?
+      let view = ComposeView {
+        ComposeViewNode {
+          ColorNode(color).onUpdate { renderable, context in
+            nestedView = context.contentView
+            layer = renderable.layer
+          }
+        }
+        .frame(width: 100, height: 20)
+      }
+      view.frame = CGRect(x: 0, y: 0, width: 100, height: 20)
+      view.overrideTheme = theme
+
+      // when: it refreshes where the other theme is the current one
+      theme.opposite.performAsCurrent {
+        view.refresh(animated: false)
+      }
+
+      // then: the nested content has the color of the nested view's theme, which is the system's on iOS without a window
+      expect(layer?.backgroundColor) == expectedColor(try nestedView.unwrap().theme)
+    }
+  }
+
   func test_themeChange_withoutOverride() {
     // given: a rendered view that follows its light window
     let content = ContentView(color: color, theme: nil)
