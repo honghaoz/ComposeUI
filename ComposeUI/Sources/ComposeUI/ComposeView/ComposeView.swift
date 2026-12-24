@@ -361,12 +361,14 @@ open class ComposeView: BaseScrollView {
 
   /// Makes the content node.
   private func _makeContent() -> ComposeNode {
-    do {
-      return try makeContent(self).asVStack()
-    } catch {
-      print("[ComposeUI] Failed to make content: \(error)")
-      ComposeUI.assertFailure("Failed to make content: \(error)")
-      return Empty()
+    performWithOwnAppearance {
+      do {
+        return try makeContent(self).asVStack()
+      } catch {
+        print("[ComposeUI] Failed to make content: \(error)")
+        ComposeUI.assertFailure("Failed to make content: \(error)")
+        return Empty()
+      }
     }
   }
 
@@ -503,7 +505,10 @@ open class ComposeView: BaseScrollView {
     // legacy scroll bars over the content only show when the content overflows, so the fitting size leaves them out
     let insets = contentInsetExcludingScrollBars
     let sizeBetweenInsets = Self.sizeBetweenInsets(insets, in: size)
-    _ = contentNode.layout(containerSize: CGSize(width: max(sizeBetweenInsets.width, 0), height: max(sizeBetweenInsets.height, 0)), context: context)
+    let containerSize = CGSize(width: max(sizeBetweenInsets.width, 0), height: max(sizeBetweenInsets.height, 0))
+    performWithOwnAppearance {
+      _ = contentNode.layout(containerSize: containerSize, context: context)
+    }
 
     let fittingSize = CGSize(width: contentNode.size.width + insets.left + insets.right, height: contentNode.size.height + insets.top + insets.bottom)
     return fittingSize.roundedUp(scaleFactor: contentScaleFactor)
@@ -643,6 +648,51 @@ open class ComposeView: BaseScrollView {
       super.overrideTheme = newValue
     }
   }
+
+  /// Runs a block with the view's appearance as the current one, which dynamic colors, such as system colors, take.
+  ///
+  /// The system does so only while it lays out or draws the view, so outside of that, such as in a button's press, the
+  /// current appearance is the app's, which the view can override.
+  ///
+  /// - Parameter work: The block to run.
+  /// - Returns: The result of the block.
+  private func performWithOwnAppearance<Result>(_ work: () -> Result) -> Result {
+    #if canImport(AppKit)
+    let previousAppearance = NSAppearance.current
+    NSAppearance.current = effectiveAppearance
+    defer {
+      NSAppearance.current = previousAppearance
+    }
+    #endif
+
+    #if canImport(UIKit)
+    let previousTraitCollection = UITraitCollection.current
+    UITraitCollection.current = ownTraitCollection
+    defer {
+      UITraitCollection.current = previousTraitCollection
+    }
+    #endif
+
+    return work()
+  }
+
+  #if canImport(UIKit)
+  /// The view's trait collection, with the style of the view's override theme.
+  private var ownTraitCollection: UITraitCollection {
+    // UIKit updates the traits some time after the override changes, while `theme` follows the override at once
+    let traitCollection = traitCollection
+    let overrideStyle = overrideUserInterfaceStyle
+    guard overrideStyle != .unspecified, overrideStyle != traitCollection.userInterfaceStyle else {
+      return traitCollection
+    }
+
+    #if os(visionOS)
+    return traitCollection.modifyingTraits { $0.userInterfaceStyle = overrideStyle }
+    #else
+    return UITraitCollection(traitsFrom: [traitCollection, UITraitCollection(userInterfaceStyle: overrideStyle)])
+    #endif
+  }
+  #endif
 
   // MARK: - Window
 
@@ -1233,8 +1283,10 @@ open class ComposeView: BaseScrollView {
     isRendering = true
     ComposeView.renderingView = self
 
-    CATransaction.disableAnimations { // disable all implicit animations to have a clean environment for rendering
-      render(contentUpdateContext, animationDecisionCap: animationDecisionCap)
+    performWithOwnAppearance {
+      CATransaction.disableAnimations { // disable all implicit animations to have a clean environment for rendering
+        render(contentUpdateContext, animationDecisionCap: animationDecisionCap)
+      }
     }
 
     self.contentUpdateContext = nil
