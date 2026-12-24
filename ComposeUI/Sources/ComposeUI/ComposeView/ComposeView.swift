@@ -361,12 +361,14 @@ open class ComposeView: BaseScrollView {
 
   /// Makes the content node.
   private func _makeContent() -> ComposeNode {
-    do {
-      return try makeContent(self).asVStack()
-    } catch {
-      print("[ComposeUI] Failed to make content: \(error)")
-      ComposeUI.assertFailure("Failed to make content: \(error)")
-      return Empty()
+    performWithOwnAppearance {
+      do {
+        return try makeContent(self).asVStack()
+      } catch {
+        print("[ComposeUI] Failed to make content: \(error)")
+        ComposeUI.assertFailure("Failed to make content: \(error)")
+        return Empty()
+      }
     }
   }
 
@@ -503,7 +505,10 @@ open class ComposeView: BaseScrollView {
     // legacy scroll bars over the content only show when the content overflows, so the fitting size leaves them out
     let insets = contentInsetExcludingScrollBars
     let sizeBetweenInsets = Self.sizeBetweenInsets(insets, in: size)
-    _ = contentNode.layout(containerSize: CGSize(width: max(sizeBetweenInsets.width, 0), height: max(sizeBetweenInsets.height, 0)), context: context)
+    let containerSize = CGSize(width: max(sizeBetweenInsets.width, 0), height: max(sizeBetweenInsets.height, 0))
+    performWithOwnAppearance {
+      _ = contentNode.layout(containerSize: containerSize, context: context)
+    }
 
     let fittingSize = CGSize(width: contentNode.size.width + insets.left + insets.right, height: contentNode.size.height + insets.top + insets.bottom)
     return fittingSize.roundedUp(scaleFactor: contentScaleFactor)
@@ -611,9 +616,9 @@ open class ComposeView: BaseScrollView {
   /// render pass: a change made during one renders in the next pass, and a change undone in the same pass can leave
   /// the pass's content in the changed theme.
   override public var theme: Theme {
-    // the renderables' updates read the theme from the pass instead of the appearance, which allocates to read on
-    // macOS. it's read on the first read instead of when the pass begins, so that a pass without a themed renderable
-    // reads nothing, and it's kept on the main thread, where the pass runs
+    // the renderables' updates read the theme from the pass instead of making it from the appearance on each read. it's
+    // made on the first read instead of when the pass begins, so that a pass without a themed renderable makes none, and
+    // it's kept on the main thread, where the pass runs
     guard Thread.isMain, isRendering else {
       return super.theme
     }
@@ -643,6 +648,55 @@ open class ComposeView: BaseScrollView {
       super.overrideTheme = newValue
     }
   }
+
+  /// Runs a block with the view's appearance as the current one, which dynamic colors, such as system colors, take.
+  ///
+  /// The system does so only while it lays out or draws the view, so outside of that, such as in a button's press, the
+  /// current appearance is the app's, which the view can override.
+  ///
+  /// - Parameter work: The block to run.
+  /// - Returns: The result of the block.
+  private func performWithOwnAppearance<Result>(_ work: () -> Result) -> Result {
+    #if canImport(AppKit)
+    let appearances: CurrentAppearance.Type = NSAppearance.self
+    let previousAppearance = appearances.current
+    appearances.current = effectiveAppearance
+    defer {
+      appearances.current = previousAppearance
+    }
+    #endif
+
+    #if canImport(UIKit)
+    let previousTraitCollection = UITraitCollection.current
+    UITraitCollection.current = ownTraitCollection
+    defer {
+      UITraitCollection.current = previousTraitCollection
+    }
+    #endif
+
+    return work()
+  }
+
+  #if canImport(UIKit)
+  /// The view's trait collection, with the style of the view's theme.
+  private var ownTraitCollection: UITraitCollection {
+    // UIKit updates the traits some time after the override theme changes, and tvOS leaves the style of a view outside a
+    // window unspecified, while `theme` follows the override theme at once, and the enclosing view's theme
+    let traitCollection = traitCollection
+    let traitStyle = traitCollection.userInterfaceStyle
+    let overrideStyle = overrideUserInterfaceStyle
+    guard traitStyle == .unspecified || (overrideStyle != .unspecified && overrideStyle != traitStyle) else {
+      return traitCollection
+    }
+
+    let style: UIUserInterfaceStyle = appearanceTheme.isLight ? .light : .dark
+    #if os(visionOS)
+    return traitCollection.modifyingTraits { $0.userInterfaceStyle = style }
+    #else
+    return UITraitCollection(traitsFrom: [traitCollection, UITraitCollection(userInterfaceStyle: style)])
+    #endif
+  }
+  #endif
 
   // MARK: - Window
 
@@ -1027,6 +1081,14 @@ open class ComposeView: BaseScrollView {
       return
     }
 
+    // the content is made and rendered with the view's appearance in turn. set around both, UIKit makes the trait
+    // collection to set back only once
+    performWithOwnAppearance {
+      _refresh(animated: animated)
+    }
+  }
+
+  private func _refresh(animated: Bool) {
     // explicit render request, should either consume the prepared content or make a new content
     let preparedContent = self.preparedContent
     self.preparedContent = nil
@@ -1233,8 +1295,10 @@ open class ComposeView: BaseScrollView {
     isRendering = true
     ComposeView.renderingView = self
 
-    CATransaction.disableAnimations { // disable all implicit animations to have a clean environment for rendering
-      render(contentUpdateContext, animationDecisionCap: animationDecisionCap)
+    performWithOwnAppearance {
+      CATransaction.disableAnimations { // disable all implicit animations to have a clean environment for rendering
+        render(contentUpdateContext, animationDecisionCap: animationDecisionCap)
+      }
     }
 
     self.contentUpdateContext = nil
@@ -2412,3 +2476,16 @@ open class ComposeView: BaseScrollView {
 
   #endif
 }
+
+#if canImport(AppKit)
+/// The current appearance, which `NSAppearance` deprecates for `performAsCurrentDrawingAppearance(_:)`.
+///
+/// The replacement allocates on each call, which would be on each step of a scroll.
+private protocol CurrentAppearance {
+
+  // swiftlint:disable:next implicitly_unwrapped_optional
+  static var current: NSAppearance! { get set }
+}
+
+extension NSAppearance: CurrentAppearance {}
+#endif
