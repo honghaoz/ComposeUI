@@ -498,18 +498,19 @@ open class ComposeView: BaseScrollView {
   #endif
 
   private func _sizeThatFits(_ size: CGSize) -> CGSize {
+    var contentNode = _makeContent()
+    let context = makeLayoutContext(contentEvaluation: ContentEvaluation())
+
     // the content lays out between the insets, as in a render pass, so the view fits it with the insets added back.
     // legacy scroll bars over the content only show when the content overflows, so the fitting size leaves them out
     let insets = contentInsetExcludingScrollBars
     let sizeBetweenInsets = Self.sizeBetweenInsets(insets, in: size)
     let containerSize = CGSize(width: max(sizeBetweenInsets.width, 0), height: max(sizeBetweenInsets.height, 0))
-    let contentSize = performWithOwnAppearance {
-      var contentNode = _makeContent()
-      _ = contentNode.layout(containerSize: containerSize, context: makeLayoutContext(contentEvaluation: ContentEvaluation()))
-      return contentNode.size
+    performWithOwnAppearance {
+      _ = contentNode.layout(containerSize: containerSize, context: context)
     }
 
-    let fittingSize = CGSize(width: contentSize.width + insets.left + insets.right, height: contentSize.height + insets.top + insets.bottom)
+    let fittingSize = CGSize(width: contentNode.size.width + insets.left + insets.right, height: contentNode.size.height + insets.top + insets.bottom)
     return fittingSize.roundedUp(scaleFactor: contentScaleFactor)
   }
 
@@ -645,16 +646,8 @@ open class ComposeView: BaseScrollView {
         return
       }
       super.overrideTheme = newValue
-
-      // the content can change the theme as it's made, and then it renders with the new one
-      if Thread.isMain, ComposeView.currentAppearanceView === self {
-        ComposeView.currentAppearanceView = nil
-      }
     }
   }
-
-  /// The view whose appearance is the current one, see `performWithOwnAppearance(_:)`. Main thread only.
-  private static var currentAppearanceView: ComposeView?
 
   /// Runs a block with the view's appearance as the current one, which dynamic colors, such as system colors, take.
   ///
@@ -664,17 +657,6 @@ open class ComposeView: BaseScrollView {
   /// - Parameter work: The block to run.
   /// - Returns: The result of the block.
   private func performWithOwnAppearance<Result>(_ work: () -> Result) -> Result {
-    // a refresh makes and renders its content with the appearance set once, since outside of a layout, UIKit makes a new
-    // trait collection each time the current one is read
-    guard ComposeView.currentAppearanceView !== self else {
-      return work()
-    }
-    let previousAppearanceView = ComposeView.currentAppearanceView
-    ComposeView.currentAppearanceView = self
-    defer {
-      ComposeView.currentAppearanceView = previousAppearanceView
-    }
-
     #if canImport(AppKit)
     let appearances: CurrentAppearance.Type = NSAppearance.self
     let previousAppearance = appearances.current
@@ -1099,6 +1081,8 @@ open class ComposeView: BaseScrollView {
       return
     }
 
+    // the content is made and rendered with the view's appearance in turn. set around both, UIKit makes the trait
+    // collection to set back only once
     performWithOwnAppearance {
       _refresh(animated: animated)
     }

@@ -110,23 +110,70 @@ class ComposeView_DynamicColorTests: XCTestCase {
     expect(content.layer?.backgroundColor) == expectedColor(.dark)
   }
 
-  func test_refresh_themeChangeInContent() {
+  func test_themeChangeInContent() {
     // given: a light view whose content turns it dark
     let color = color
+    var laidOutColor: CGColor?
     var layer: CALayer?
     let view = ComposeView()
     view.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
-    view.overrideTheme = .light
     view.setContent { view in
       _ = view.overrideTheme = .dark
       ColorNode(color).onUpdate { renderable, _ in layer = renderable.layer }
+      LayoutNode { laidOutColor = color.cgColor }
     }
+
+    // when: it's measured
+    view.overrideTheme = .light
+    _ = view.sizeThatFits(CGSize(width: 100, height: 50))
+
+    // then: the content lays out with the color of the new theme
+    expect(laidOutColor) == expectedColor(.dark)
+
+    // when: it refreshes
+    view.overrideTheme = .light
+    view.refresh(animated: false)
+
+    // then: the content renders with the color of the new theme
+    expect(layer?.backgroundColor) == expectedColor(.dark)
+  }
+
+  func test_sizeThatFits_duringUpdate() {
+    // given: a light view that is measured in its update, where dark is the current theme
+    let color = color
+    var madeColor: CGColor?
+    var measuredColor: CGColor?
+    weak var weakView: ComposeView?
+    let view = ComposeView {
+      _ = madeColor = color.cgColor
+      ColorNode(.white).onUpdate { _, _ in
+        Theme.dark.performAsCurrent {
+          _ = weakView?.sizeThatFits(CGSize(width: 100, height: 100))
+        }
+        measuredColor = madeColor
+      }
+    }
+    weakView = view
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    view.overrideTheme = .light
 
     // when: it refreshes
     view.refresh(animated: false)
 
-    // then: the content has the color of the new theme
-    expect(layer?.backgroundColor) == expectedColor(.dark)
+    // then: it's measured with its own theme
+    expect(measuredColor) == expectedColor(.light)
+  }
+
+  func test_sizeThatFits_contentInsetSetInContent() {
+    // given: a view whose content sets its insets
+    let view = ComposeView()
+    view.setContent { view in
+      _ = view.contentInset = EdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+      ColorNode(.red).frame(width: 50, height: 20)
+    }
+
+    // then: its size has the insets
+    expect(view.sizeThatFits(CGSize(width: 100, height: 100))) == CGSize(width: 50, height: 40)
   }
 
   func test_boundsChange() {
@@ -270,12 +317,12 @@ class ComposeView_DynamicColorTests: XCTestCase {
     for theme in [Theme.light, .dark] {
       // given: a view with its own theme that isn't in a window, with a nested view
       let color = color
-      var nestedView: ComposeView?
+      var nestedTheme: Theme?
       var layer: CALayer?
       let view = ComposeView {
         ComposeViewNode {
           ColorNode(color).onUpdate { renderable, context in
-            nestedView = context.contentView
+            nestedTheme = context.contentView?.theme
             layer = renderable.layer
           }
         }
@@ -290,7 +337,7 @@ class ComposeView_DynamicColorTests: XCTestCase {
       }
 
       // then: the nested content has the color of the nested view's theme, which is the system's on iOS without a window
-      expect(layer?.backgroundColor) == expectedColor(try nestedView.unwrap().theme)
+      expect(layer?.backgroundColor) == expectedColor(try nestedTheme.unwrap())
     }
   }
 
