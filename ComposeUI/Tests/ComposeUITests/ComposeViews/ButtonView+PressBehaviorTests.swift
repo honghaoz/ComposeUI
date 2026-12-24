@@ -136,6 +136,53 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // then: the button shows its normal state, and nothing is called
     expect(outcome) == "normal"
   }
+
+  func test_pressThatWaitsToShow_movesWhileItsScrollViewScrolls() {
+    // given: a button on a scroll view, with a press that waits to show
+    let button = TestButton(.plain, pressedStateDelay: 2)
+    let scrollView = MockScrollView()
+    scrollView.addSubview(button.view)
+    let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
+    button.press(.began)
+    button.clock.advance(by: 1)
+
+    // when: the scroll view begins to drag, and the press moves
+    scrollView.mockIsDragging = true
+    button.press(.changed)
+
+    // then: the button cancels the press
+    expect(cancels.count) == 1
+
+    // when: the press is cancelled
+    let outcome = button.outcome { button.press(.cancelled) }
+
+    // then: the button never showed the press, and nothing is called
+    expect(outcome) == "normal"
+    expect(button.madeStates) == []
+  }
+
+  func test_pressThatWaitsToShow_delayEndsWhileItsScrollViewScrolls() {
+    // given: a button on a scroll view that begins to drag while a press waits to show
+    let button = TestButton(.plain, pressedStateDelay: 2)
+    let scrollView = MockScrollView()
+    scrollView.addSubview(button.view)
+    let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
+    button.press(.began)
+    scrollView.mockIsDragging = true
+
+    // when: the delay ends before the press moves
+    button.clock.advance(by: 2)
+
+    // then: the button cancels the press
+    expect(cancels.count) == 1
+
+    // when: the press is cancelled
+    let outcome = button.outcome { button.press(.cancelled) }
+
+    // then: the button never showed the press, and nothing is called
+    expect(outcome) == "normal"
+    expect(button.madeStates) == []
+  }
   #endif
 
   // MARK: - Handlers And Content
@@ -820,6 +867,10 @@ private struct CancelIgnoringScheduler: DelayScheduler {
 
   /// The clock that the work runs on.
   let clock: ManualClock
+
+  var now: TimeInterval {
+    clock.now
+  }
 
   func schedule(after delay: TimeInterval, _ block: @escaping () -> Void) -> ScheduledWork {
     _ = clock.schedule(after: delay, block)
