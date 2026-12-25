@@ -73,7 +73,10 @@ final class PausedLayerRenderer {
     layer.backgroundColor = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
     rootLayer.addSublayer(layer)
 
-    renderer = CARenderer(mtlTexture: texture, options: [kCARendererMetalCommandQueue: commandQueue])
+    renderer = try CARenderer(mtlTexture: texture, options: [
+      kCARendererMetalCommandQueue: commandQueue,
+      kCARendererColorSpace: unwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+    ])
     renderer.layer = rootLayer
     renderer.bounds = rootLayer.bounds
 
@@ -101,6 +104,16 @@ final class PausedLayerRenderer {
   ///   - y: The pixel's row.
   /// - Returns: The opacity.
   func renderedOpacity(x: Int = 1, y: Int = 1) -> Double {
+    renderedColor(x: x, y: y)[0]
+  }
+
+  /// The color of a pixel of the 4 by 4 render at the current time, over the black root layer.
+  ///
+  /// - Parameters:
+  ///   - x: The pixel's column. The default is inside the layer's rounded corners.
+  ///   - y: The pixel's row.
+  /// - Returns: The red, green and blue components in sRGB, multiplied by the layer's opacity as the root is black.
+  func renderedColor(x: Int = 1, y: Int = 1) -> [Double] {
     commit()
 
     renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
@@ -115,7 +128,7 @@ final class PausedLayerRenderer {
 
     var pixel = [UInt8](repeating: 0, count: 4)
     texture.getBytes(&pixel, bytesPerRow: 16, from: MTLRegionMake2D(x, y, 1, 1), mipmapLevel: 0)
-    return Double(pixel[2]) / 255 // BGRA: the red channel
+    return [pixel[2], pixel[1], pixel[0]].map { Double($0) / 255 } // BGRA
   }
 }
 

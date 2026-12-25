@@ -515,6 +515,36 @@ class CALayer_RetargetTests: XCTestCase {
     }
   }
 
+  #if canImport(AppKit)
+  func test_retarget_translucentColor_continuesFromTheRenderedColor() throws {
+    // given: a rendered layer whose background color goes from a faint blue to a red, over 1 s from 10
+    let renderer = try PausedLayerRenderer(time: 10)
+    let layer = renderer.layer
+    let faintBlue = CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.2)
+    CATransaction.disableAnimations {
+      layer.backgroundColor = Color.red.cgColor
+    }
+    let animation = CABasicAnimation(keyPath: "backgroundColor")
+    animation.fromValue = faintBlue
+    animation.toValue = Color.red.cgColor
+    animation.beginTime = 10
+    animation.duration = 1
+    layer.add(animation, forKey: "backgroundColor")
+    renderer.move(to: 10.4)
+    let interruptedColor = renderer.renderedColor()
+
+    // when: retargeting it back in the middle of the animation
+    layer.retarget(keyPath: "backgroundColor", to: faintBlue)
+
+    // then: the rendered color doesn't jump
+    for (component, interruptedComponent) in zip(renderer.renderedColor(), interruptedColor) {
+      expect(component).to(beApproximatelyEqual(to: interruptedComponent, within: 0.005))
+    }
+    expect(interruptedColor[0]).to(beApproximatelyEqual(to: 0.4, within: 0.02))
+    expect(interruptedColor[2]).to(beApproximatelyEqual(to: 0.12, within: 0.02))
+  }
+  #endif
+
   func test_retarget_hosted_stackedAnimations_continueFromComposedValue() throws {
     // given: a hosted layer with two background color animations in flight, a long one towards blue and a short one
     // towards green added on top of it, so the layer shows the later one

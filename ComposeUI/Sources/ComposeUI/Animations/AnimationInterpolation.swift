@@ -30,12 +30,13 @@
 
 import QuartzCore
 
-/// Interpolates animation values the way Core Animation does: numbers, sizes and points component by component, colors
-/// component by component in extended sRGB with straight alpha, see `ExtendedSRGB`, paths with the same segments point
-/// by point, see `PathPoints`, and transforms by their decompositions, see `TransformInterpolator`.
+/// Interpolates animation values the way Core Animation draws them: numbers, sizes and points component by component,
+/// colors in extended sRGB with premultiplied alpha, see `ExtendedSRGB`, paths with the same segments point by point, see
+/// `PathPoints`, and transforms by their decompositions, see `TransformInterpolator`.
 ///
 /// It gives the value for a progress, which `AnimationCurve` gives for a time.
-enum AnimationInterpolation {
+@_spi(Private)
+public enum AnimationInterpolation {
 
   /// The value a progress of the way from one animation value to another.
   ///
@@ -73,19 +74,27 @@ enum AnimationInterpolation {
     }
   }
 
-  /// The color a progress of the way from one color to another, interpolated component by component in extended sRGB,
-  /// with straight alpha, as Core Animation interpolates colors of any color space.
+  /// The color a progress of the way from one color to another, interpolated in extended sRGB with premultiplied alpha, so
+  /// a color with less opacity counts less. That's how Core Animation draws an animated color, such as a layer's
+  /// `backgroundColor`, for colors of any color space. The colors of a gradient layer are different: it interpolates them
+  /// with straight alpha.
   ///
   /// - Parameters:
   ///   - from: The from color.
   ///   - to: The to color.
-  ///   - progress: The progress.
+  ///   - progress: The progress: 0 at the from color, 1 at the to color, and past them for a spring's overshoot.
   /// - Returns: The color, in extended sRGB, or `nil` when a color doesn't convert to extended sRGB, such as a pattern.
-  static func color(from: CGColor, to: CGColor, progress: Double) -> CGColor? {
+  public static func color(from: CGColor, to: CGColor, progress: Double) -> CGColor? {
     guard let from = ExtendedSRGB.components(of: from), let to = ExtendedSRGB.components(of: to) else {
       return nil
     }
-    return ExtendedSRGB.color(components: from + (to - from) * progress)
+    // `presentation()` reports the mix with straight alpha, which isn't what's on screen
+    let alpha = from.w + (to.w - from.w) * progress
+    // the to color's share of the premultiplied mix, which divides by the mixed alpha. a clear mix has no share to divide
+    let toShare = alpha > 0 ? to.w * progress / alpha : progress
+    var components = from + (to - from) * toShare
+    components.w = alpha
+    return ExtendedSRGB.color(components: components)
   }
 
   /// The path a progress of the way from one path to another, interpolated point by point.
