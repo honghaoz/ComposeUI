@@ -223,6 +223,41 @@ class AnimationCurveTests: XCTestCase {
     }
   }
 
+  func test_progress_spring_overdamped_allowed_matchesCoreAnimation() throws {
+    guard #available(macOS 14.0, iOS 17.0, tvOS 17.0, *) else {
+      try skip("allowsOverdamping needs macOS 14, iOS 17 or tvOS 17")
+    }
+
+    // given: springs that are allowed to be overdamped, still and moving in both directions, and the progress that Core
+    // Animation draws at 0.05, 0.2 and 1, measured from the pixels of a `CARenderer`
+    let springs: [(initialVelocity: CGFloat, drawnProgresses: [Double])] = [
+      (0, [0.901, 1.045, 1.005]),
+      (5, [1.005, 1.129, 1.015]),
+      (-5, [0.797, 0.960, 0.995]),
+    ]
+    for (initialVelocity, drawnProgresses) in springs {
+      let animation = try makeSpring(stiffness: 100, damping: 40, initialVelocity: initialVelocity, duration: 1)
+      animation.allowsOverdamping = true
+
+      // when: reading the curve
+      let curve = AnimationCurve(animation)
+
+      // then: it's what Core Animation draws
+      for (fraction, drawnProgress) in zip([0.05, 0.2, 1], drawnProgresses) {
+        expect(curve.progress(atFraction: fraction)).to(beApproximatelyEqual(to: drawnProgress, within: 1e-3))
+      }
+      expect(curve.progress(atFraction: 0)).to(beApproximatelyEqual(to: 0, within: 1e-12))
+    }
+
+    // when: allowing it for a spring that isn't overdamped
+    let animation = try makeSpring(stiffness: 100, damping: 12)
+    let progress = AnimationCurve(animation).progress(atFraction: 0.3)
+    animation.allowsOverdamping = true
+
+    // then: nothing changes
+    expect(AnimationCurve(animation).progress(atFraction: 0.3)) == progress
+  }
+
   func test_progress_spring_initialVelocity() throws {
     // given: the curves of a still spring and of a spring moving towards the target
     let still = try AnimationCurve(makeSpring(stiffness: 100, damping: 20))
@@ -230,6 +265,45 @@ class AnimationCurveTests: XCTestCase {
 
     // then: the moving spring is further along early on
     expect(moving.progress(forElapsedTime: 0.1)) > still.progress(forElapsedTime: 0.1)
+  }
+
+  func test_progress_spring_timingFunction() throws {
+    // given: springs that settle and that end before they settle, and timing functions, one of which goes past its ends
+    let timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(controlPoints: 0.4, -0.5, 0.6, 1.5)]
+    for duration in [1.5, 0.3] {
+      for timingFunction in timingFunctions {
+        let spring = try makeSpring(stiffness: 100, damping: 12, duration: duration)
+        let timedSpring = try makeSpring(stiffness: 100, damping: 12, duration: duration)
+        timedSpring.timingFunction = timingFunction
+
+        // when: sampling the spring with the timing function
+        for fraction in stride(from: 0.0, through: 1, by: 0.05) {
+          let progress = AnimationCurve(timedSpring).progress(atFraction: fraction)
+
+          // then: it's the spring at the time that the timing function gives, also past its ends
+          expect(progress) == AnimationCurve(spring).progress(atFraction: timingFunction.solveForInput(fraction))
+          expect(timedSpring.solveForInput(fraction)) == progress
+        }
+      }
+    }
+  }
+
+  func test_progress_spring_timingFunction_matchesCoreAnimation() throws {
+    // given: a spring with a timing function that goes past its ends
+    let animation = CASpringAnimation(keyPath: "position.x")
+    animation.stiffness = 100
+    animation.damping = 12
+    animation.duration = 0.3
+    animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, -0.5, 0.6, 1.5)
+
+    // when: reading its curve
+    let curve = AnimationCurve(animation)
+
+    // then: the progress is what Core Animation draws, measured from the pixels of a `CARenderer`
+    let drawnProgresses = [(0.05, 0.0122), (0.1, 0.0292), (0.3, 0.0159), (0.5, 0.5685), (0.8, 1.0586), (0.9, 1.0651), (1, 1.0382)]
+    for (fraction, drawnProgress) in drawnProgresses {
+      expect(curve.progress(atFraction: fraction)).to(beApproximatelyEqual(to: drawnProgress, within: 1e-3))
+    }
   }
 
   // MARK: - Helpers

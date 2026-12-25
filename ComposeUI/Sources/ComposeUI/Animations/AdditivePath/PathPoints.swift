@@ -32,19 +32,20 @@ import CoreGraphics
 
 /// A path as the kinds and the points of its segments, so paths with the same segments can be added and subtracted
 /// point by point, the way Core Animation interpolates them.
-struct PathPoints: Equatable {
+@_spi(Private)
+public struct PathPoints: Equatable {
 
   /// The kinds of the segments, in order.
   let kinds: [CGPathElementType]
 
   /// The points of the segments, in order: one for a move or a line, two for a quad curve, three for a cubic curve and
   /// none for a close.
-  let points: [CGPoint]
+  public let points: [CGPoint]
 
   /// Splits a path into the kinds and the points of its segments.
   ///
   /// - Parameter path: The path.
-  init(_ path: CGPath) {
+  public init(_ path: CGPath) {
     var kinds: [CGPathElementType] = []
     var points: [CGPoint] = []
     path.applyWithBlock { element in
@@ -114,8 +115,24 @@ struct PathPoints: Equatable {
   ///
   /// - Parameter other: The other path.
   /// - Returns: `true` if the segments have the same kinds in the same order.
-  func hasSameSegments(as other: PathPoints) -> Bool {
+  public func hasSameSegments(as other: PathPoints) -> Bool {
     kinds == other.kinds
+  }
+
+  /// The path a progress of the way to another path, interpolated point by point.
+  ///
+  /// - Parameters:
+  ///   - other: The path at a progress of 1.
+  ///   - progress: The progress, below 0 or over 1 for a spring's overshoot.
+  /// - Returns: The path, or `nil` when the other path has other segments, see `hasSameSegments(as:)`, or when a point of
+  ///   either path isn't finite.
+  public func path(to other: PathPoints, progress: Double) -> CGPath? {
+    guard hasSameSegments(as: other), isFinite, other.isFinite else {
+      return nil
+    }
+    let progress = CGFloat(progress)
+    let points = zip(points, other.points).map { CGPoint(x: $0.x + ($1.x - $0.x) * progress, y: $0.y + ($1.y - $0.y) * progress) }
+    return Self.path(kinds: kinds, points: points)
   }
 
   /// Adds the points of a path with the same segments, multiplied by a factor, point by point.

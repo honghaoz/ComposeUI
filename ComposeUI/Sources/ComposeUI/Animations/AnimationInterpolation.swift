@@ -96,12 +96,7 @@ enum AnimationInterpolation {
   ///   - progress: The progress.
   /// - Returns: The path, or `nil` when the paths have other segments or points that aren't finite.
   static func path(from: CGPath, to: CGPath, progress: Double) -> CGPath? {
-    let from = PathPoints(from)
-    let to = PathPoints(to)
-    guard from.hasSameSegments(as: to), from.isFinite, to.isFinite else {
-      return nil
-    }
-    return from.adding(to.subtracting(from), multipliedBy: CGFloat(progress)).path
+    PathPoints(from).path(to: PathPoints(to), progress: progress)
   }
 
   /// The transform a progress of the way from one transform to another, see `TransformInterpolator`.

@@ -141,6 +141,14 @@ class CABasicAnimation_EvaluateTests: XCTestCase {
           try skip("Core Animation's private _solveForInput: is unavailable, see test_solveForInput_privateImplementationIsAvailable")
         }
         expect(animation.solveForInput(fraction)).to(beApproximatelyEqual(to: expected, within: 1e-3))
+
+        if #available(macOS 14.0, iOS 17.0, tvOS 17.0, *) {
+          let overdampedAnimation = try (animation.copy() as? CASpringAnimation).unwrap()
+          overdampedAnimation.allowsOverdamping = true
+          overdampedAnimation.duration = animation.duration
+          let expected = try overdampedAnimation.privateSolveForInput(fraction).unwrap()
+          expect(overdampedAnimation.solveForInput(fraction)).to(beApproximatelyEqual(to: expected, within: 1e-3))
+        }
       }
     }
   }

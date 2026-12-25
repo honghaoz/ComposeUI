@@ -34,8 +34,10 @@ import QuartzCore
 /// reading the animation again.
 ///
 /// The curve maps a fraction of the duration to a progress the way Core Animation does: a spring animation by its spring
-/// physics, a basic animation by its timing function, see `CABasicAnimation.progress(forElapsedTime:)`.
-struct AnimationCurve {
+/// physics, at the time that its timing function gives, and any other animation by its timing function, see
+/// `CABasicAnimation.progress(forElapsedTime:)`.
+@_spi(Private)
+public struct AnimationCurve {
 
   private enum Shape {
 
@@ -50,6 +52,9 @@ struct AnimationCurve {
 
     /// The fastest decay without an oscillation.
     case criticallyDampedSpring(beta: Double, coefficient: Double)
+
+    /// The sum of a slow and a fast decay, whose shares add up to 1.
+    case overdampedSpring(slowRate: Double, fastRate: Double, slowShare: Double)
   }
 
   /// The animation's duration.
@@ -57,15 +62,27 @@ struct AnimationCurve {
 
   private let shape: Shape
 
-  /// Reads the curve of an animation: the spring of a spring animation, or the timing function of a basic animation.
+  /// The timing function of a spring animation, or `nil` when it has none, or a linear one.
+  private let springTiming: Shape?
+
+  /// Reads the curve of an animation: the spring and the timing function of a spring animation, or the timing function
+  /// of any other animation.
   ///
   /// - Parameter animation: The animation.
-  init(_ animation: CABasicAnimation) {
+  public init(_ animation: CAAnimation) {
     duration = animation.duration
+    let timing = Self.timingFunctionShape(of: animation.timingFunction)
     if let springAnimation = animation as? CASpringAnimation {
       shape = Self.springShape(of: springAnimation)
+      switch timing {
+      case .linear:
+        springTiming = nil
+      default:
+        springTiming = timing
+      }
     } else {
-      shape = Self.timingFunctionShape(of: animation.timingFunction)
+      shape = timing
+      springTiming = nil
     }
   }
 
@@ -77,6 +94,7 @@ struct AnimationCurve {
   init(timingFunction: CAMediaTimingFunction?, duration: TimeInterval = 1) {
     self.duration = duration
     shape = Self.timingFunctionShape(of: timingFunction)
+    springTiming = nil
   }
 
   /// The progress after the given elapsed time, see `CABasicAnimation.progress(forElapsedTime:)`.
@@ -93,19 +111,37 @@ struct AnimationCurve {
   /// The progress at the given fraction of the duration.
   ///
   /// - Parameter fraction: The fraction of the duration, in [0, 1].
-  /// - Returns: The progress: 0 at the start, 1 at the end. A spring may overshoot 1 before it settles.
-  func progress(atFraction fraction: Double) -> Double {
+  /// - Returns: The progress: 0 at the start and 1 at the end. A spring can go past 1 and, when it's cut short by the
+  ///   duration, ends where it is then.
+  public func progress(atFraction fraction: Double) -> Double {
     switch shape {
     case .linear:
       return fraction
     case .cubicBezier(let ax, let bx, let cx, let ay, let by, let cy):
       return Self.solveCubicBezier(atX: fraction, ax: ax, bx: bx, cx: cx, ay: ay, by: by, cy: cy)
     case .underdampedSpring(let beta, let dampedFrequency, let sinCoefficient):
-      let time = fraction * duration
+      let time = springTime(atFraction: fraction)
       return 1 - exp(-beta * time) * (cos(dampedFrequency * time) + sinCoefficient * sin(dampedFrequency * time))
     case .criticallyDampedSpring(let beta, let coefficient):
-      let time = fraction * duration
+      let time = springTime(atFraction: fraction)
       return 1 - exp(-beta * time) * (1 + coefficient * time)
+    case .overdampedSpring(let slowRate, let fastRate, let slowShare):
+      let time = springTime(atFraction: fraction)
+      return 1 - slowShare * exp(-slowRate * time) - (1 - slowShare) * exp(-fastRate * time)
+    }
+  }
+
+  /// The time that a spring is evaluated at.
+  ///
+  /// - Parameter fraction: The fraction of the duration, in [0, 1].
+  /// - Returns: The time, in seconds. With a timing function that goes past its ends, it does too, as Core Animation draws
+  ///   it.
+  private func springTime(atFraction fraction: Double) -> Double {
+    switch springTiming {
+    case .cubicBezier(let ax, let bx, let cx, let ay, let by, let cy):
+      return Self.solveCubicBezier(atX: fraction, ax: ax, bx: bx, cx: cx, ay: ay, by: by, cy: cy) * duration
+    default:
+      return fraction * duration
     }
   }
 
@@ -118,9 +154,7 @@ struct AnimationCurve {
   private static func springShape(of animation: CASpringAnimation) -> Shape {
     let mass = Double(animation.mass)
     let omegaSquared = Double(animation.stiffness) / mass
-    // Core Animation clamps the damping at critical: an overdamped configuration (damping > 2√(stiffness·mass)) behaves
-    // as critically damped.
-    let beta = min(Double(animation.damping) / (2 * mass), sqrt(omegaSquared))
+    let beta = Double(animation.damping) / (2 * mass)
     let discriminant = beta * beta - omegaSquared
 
     // the displacement u measures the remaining distance to the target, so the progress is 1 - u.
@@ -131,7 +165,14 @@ struct AnimationCurve {
     if discriminant < -1e-9 {
       let dampedFrequency = sqrt(-discriminant)
       return .underdampedSpring(beta: beta, dampedFrequency: dampedFrequency, sinCoefficient: (beta + initialDisplacementRate) / dampedFrequency)
+    } else if discriminant > 1e-9, #available(macOS 14.0, iOS 17.0, tvOS 17.0, *), animation.allowsOverdamping {
+      // the equation's solution has `beta + initialDisplacementRate` here. Core Animation draws it with the other sign of
+      // `beta`, so its overdamped springs are fast and go past the target.
+      let rate = sqrt(discriminant)
+      return .overdampedSpring(slowRate: beta - rate, fastRate: beta + rate, slowShare: (1 + (initialDisplacementRate - beta) / rate) / 2)
     } else {
+      // Core Animation clamps the damping at critical (damping = 2√(stiffness·mass)), unless the spring allows more.
+      let beta = sqrt(omegaSquared)
       return .criticallyDampedSpring(beta: beta, coefficient: beta + initialDisplacementRate)
     }
   }
