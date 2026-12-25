@@ -53,6 +53,9 @@ public struct AnimationCurve {
     /// The fastest decay without an oscillation.
     case criticallyDampedSpring(beta: Double, coefficient: Double)
 
+    /// The sum of a slow and a fast decay, whose shares add up to 1.
+    case overdampedSpring(slowRate: Double, fastRate: Double, slowShare: Double)
+
     /// A spring at the times that a timing function gives.
     indirect case timedSpring(spring: AnimationCurve, timing: AnimationCurve)
   }
@@ -75,9 +78,10 @@ public struct AnimationCurve {
     }
 
     let spring = AnimationCurve(shape: Self.springShape(of: springAnimation), duration: duration)
-    if case .linear = timing.shape {
+    switch timing.shape {
+    case .linear:
       self = spring
-    } else {
+    default:
       self.init(shape: .timedSpring(spring: spring, timing: timing), duration: duration)
     }
   }
@@ -115,7 +119,8 @@ public struct AnimationCurve {
   /// The progress at the given fraction of the duration.
   ///
   /// - Parameter fraction: The fraction of the duration, in [0, 1].
-  /// - Returns: The progress: 0 at the start, 1 at the end. A spring may overshoot 1 before it settles.
+  /// - Returns: The progress: 0 at the start and 1 at the end. A spring can go past 1 and, when it's cut short by the
+  ///   duration, ends where it is then.
   public func progress(atFraction fraction: Double) -> Double {
     switch shape {
     case .linear:
@@ -128,6 +133,9 @@ public struct AnimationCurve {
     case .criticallyDampedSpring(let beta, let coefficient):
       let time = fraction * duration
       return 1 - exp(-beta * time) * (1 + coefficient * time)
+    case .overdampedSpring(let slowRate, let fastRate, let slowShare):
+      let time = fraction * duration
+      return 1 - slowShare * exp(-slowRate * time) - (1 - slowShare) * exp(-fastRate * time)
     case .timedSpring(let spring, let timing):
       return Self.timedProgress(of: spring, timing: timing, atFraction: fraction)
     }
@@ -158,9 +166,7 @@ public struct AnimationCurve {
   private static func springShape(of animation: CASpringAnimation) -> Shape {
     let mass = Double(animation.mass)
     let omegaSquared = Double(animation.stiffness) / mass
-    // Core Animation clamps the damping at critical: an overdamped configuration (damping > 2√(stiffness·mass)) behaves
-    // as critically damped.
-    let beta = min(Double(animation.damping) / (2 * mass), sqrt(omegaSquared))
+    let beta = Double(animation.damping) / (2 * mass)
     let discriminant = beta * beta - omegaSquared
 
     // the displacement u measures the remaining distance to the target, so the progress is 1 - u.
@@ -171,7 +177,14 @@ public struct AnimationCurve {
     if discriminant < -1e-9 {
       let dampedFrequency = sqrt(-discriminant)
       return .underdampedSpring(beta: beta, dampedFrequency: dampedFrequency, sinCoefficient: (beta + initialDisplacementRate) / dampedFrequency)
+    } else if discriminant > 1e-9, #available(macOS 14.0, iOS 17.0, tvOS 17.0, *), animation.allowsOverdamping {
+      // the equation's solution has `beta + initialDisplacementRate` here. Core Animation draws it with the other sign of
+      // `beta`, so its overdamped springs are fast and go past the target.
+      let rate = sqrt(discriminant)
+      return .overdampedSpring(slowRate: beta - rate, fastRate: beta + rate, slowShare: (1 + (initialDisplacementRate - beta) / rate) / 2)
     } else {
+      // Core Animation clamps the damping at critical (damping = 2√(stiffness·mass)), unless the spring allows more.
+      let beta = sqrt(omegaSquared)
       return .criticallyDampedSpring(beta: beta, coefficient: beta + initialDisplacementRate)
     }
   }

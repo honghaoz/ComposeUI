@@ -124,9 +124,10 @@ public struct PathPoints: Equatable {
   /// - Parameters:
   ///   - other: The path at a progress of 1.
   ///   - progress: The progress, below 0 or over 1 for a spring's overshoot.
-  /// - Returns: The path, or `nil` when the other path has other segments, see `hasSameSegments(as:)`.
+  /// - Returns: The path, or `nil` when the other path has other segments, see `hasSameSegments(as:)`, or when a point of
+  ///   either path isn't finite.
   public func path(to other: PathPoints, progress: Double) -> CGPath? {
-    guard hasSameSegments(as: other) else {
+    guard hasSameSegments(as: other), isFinite, other.isFinite else {
       return nil
     }
     let progress = CGFloat(progress)

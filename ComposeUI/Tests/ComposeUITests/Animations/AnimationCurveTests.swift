@@ -223,6 +223,41 @@ class AnimationCurveTests: XCTestCase {
     }
   }
 
+  func test_progress_spring_overdamped_allowed_matchesCoreAnimation() throws {
+    guard #available(macOS 14.0, iOS 17.0, tvOS 17.0, *) else {
+      try skip("allowsOverdamping needs macOS 14, iOS 17 or tvOS 17")
+    }
+
+    // given: springs that are allowed to be overdamped, still and moving in both directions, and the progress that Core
+    // Animation draws at 0.05, 0.2 and 1, measured from the pixels of a `CARenderer`
+    let springs: [(initialVelocity: CGFloat, drawnProgresses: [Double])] = [
+      (0, [0.901, 1.045, 1.005]),
+      (5, [1.005, 1.129, 1.015]),
+      (-5, [0.797, 0.960, 0.995]),
+    ]
+    for (initialVelocity, drawnProgresses) in springs {
+      let animation = try makeSpring(stiffness: 100, damping: 40, initialVelocity: initialVelocity, duration: 1)
+      animation.allowsOverdamping = true
+
+      // when: reading the curve
+      let curve = AnimationCurve(animation)
+
+      // then: it's what Core Animation draws
+      for (fraction, drawnProgress) in zip([0.05, 0.2, 1], drawnProgresses) {
+        expect(curve.progress(atFraction: fraction)).to(beApproximatelyEqual(to: drawnProgress, within: 1e-3))
+      }
+      expect(curve.progress(atFraction: 0)).to(beApproximatelyEqual(to: 0, within: 1e-12))
+    }
+
+    // when: allowing it for a spring that isn't overdamped
+    let animation = try makeSpring(stiffness: 100, damping: 12)
+    let progress = AnimationCurve(animation).progress(atFraction: 0.3)
+    animation.allowsOverdamping = true
+
+    // then: nothing changes
+    expect(AnimationCurve(animation).progress(atFraction: 0.3)) == progress
+  }
+
   func test_progress_spring_initialVelocity() throws {
     // given: the curves of a still spring and of a spring moving towards the target
     let still = try AnimationCurve(makeSpring(stiffness: 100, damping: 20))

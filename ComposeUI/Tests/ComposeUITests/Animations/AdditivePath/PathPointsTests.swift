@@ -111,8 +111,17 @@ class PathPointsTests: XCTestCase {
       }
     }
 
-    // then: there is no path between paths with other segments
+    // when: going to a path with other segments
+    // then: there is no path
     expect(from.path(to: rect, progress: 0.5)) == nil
+
+    // when: going from or to a path with infinite points
+    let nullRect = PathPoints(CGPath(rect: .null, transform: nil))
+
+    // then: there is no path, although the segments are the same
+    expect(nullRect.hasSameSegments(as: rect)) == true
+    expect(nullRect.path(to: rect, progress: 0.5)) == nil
+    expect(rect.path(to: nullRect, progress: 0.5)) == nil
   }
 
   func test_adding() {
