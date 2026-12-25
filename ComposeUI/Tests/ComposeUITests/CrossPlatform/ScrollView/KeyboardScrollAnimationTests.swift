@@ -34,7 +34,7 @@ import AppKit
 
 import ChouTiTest
 
-@testable import ComposeUI
+@_spi(Private) @testable import ComposeUI
 
 /// Tests for the animation that moves a scroll view's content for the keyboard.
 ///

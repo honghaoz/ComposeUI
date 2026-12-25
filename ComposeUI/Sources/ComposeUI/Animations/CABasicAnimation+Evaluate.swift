@@ -88,7 +88,7 @@ extension CAAnimation {
   }
 }
 
-extension CAMediaTimingFunction {
+public extension CAMediaTimingFunction {
 
   /// Solves the timing curve's output progress for the given input time fraction.
   ///
@@ -102,13 +102,14 @@ extension CAMediaTimingFunction {
   }
 }
 
-extension CASpringAnimation {
+public extension CASpringAnimation {
 
-  /// Solves the spring's progress for the given input time fraction.
+  /// Solves the spring's progress for the given input time fraction. A timing function of the animation changes the time
+  /// of the spring.
   ///
-  /// The public-API counterpart of Core Animation's private `_solveForInput:`: solves the damped spring physics from
-  /// the animation's `mass`, `stiffness`, `damping`, and `initialVelocity` at the elapsed time `fraction * duration`,
-  /// see `AnimationCurve`.
+  /// Without a timing function, it's the public-API counterpart of Core Animation's private `_solveForInput:`: solves the
+  /// damped spring physics from the animation's `mass`, `stiffness`, `damping`, and `initialVelocity` at the elapsed
+  /// time `fraction * duration`, see `AnimationCurve`.
   ///
   /// - Parameter fraction: The input time fraction of the animation's `duration`.
   /// - Returns: The spring's progress at `fraction`.

@@ -232,6 +232,45 @@ class AnimationCurveTests: XCTestCase {
     expect(moving.progress(forElapsedTime: 0.1)) > still.progress(forElapsedTime: 0.1)
   }
 
+  func test_progress_spring_timingFunction() throws {
+    // given: springs that settle and that end before they settle, and timing functions, one of which goes past its ends
+    let timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(controlPoints: 0.4, -0.5, 0.6, 1.5)]
+    for duration in [1.5, 0.3] {
+      for timingFunction in timingFunctions {
+        let spring = try makeSpring(stiffness: 100, damping: 12, duration: duration)
+        let timedSpring = try makeSpring(stiffness: 100, damping: 12, duration: duration)
+        timedSpring.timingFunction = timingFunction
+
+        // when: sampling the spring with the timing function
+        for fraction in stride(from: 0.0, through: 1, by: 0.05) {
+          let progress = AnimationCurve(timedSpring).progress(atFraction: fraction)
+
+          // then: it's the spring at the time that the timing function gives, also past its ends
+          expect(progress) == AnimationCurve(spring).progress(atFraction: timingFunction.solveForInput(fraction))
+          expect(timedSpring.solveForInput(fraction)) == progress
+        }
+      }
+    }
+  }
+
+  func test_progress_spring_timingFunction_matchesCoreAnimation() throws {
+    // given: a spring with a timing function that goes past its ends
+    let animation = CASpringAnimation(keyPath: "position.x")
+    animation.stiffness = 100
+    animation.damping = 12
+    animation.duration = 0.3
+    animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, -0.5, 0.6, 1.5)
+
+    // when: reading its curve
+    let curve = AnimationCurve(animation)
+
+    // then: the progress is what Core Animation draws, measured from the pixels of a `CARenderer`
+    let drawnProgresses = [(0.05, 0.0122), (0.1, 0.0292), (0.3, 0.0159), (0.5, 0.5685), (0.8, 1.0586), (0.9, 1.0651), (1, 1.0382)]
+    for (fraction, drawnProgress) in drawnProgresses {
+      expect(curve.progress(atFraction: fraction)).to(beApproximatelyEqual(to: drawnProgress, within: 1e-3))
+    }
+  }
+
   // MARK: - Helpers
 
   /// A spring animation of a mass of 1, lasting its settling duration unless given a duration.

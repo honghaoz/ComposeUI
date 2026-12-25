@@ -94,6 +94,27 @@ class PathPointsTests: XCTestCase {
     expect(roundedRect.hasSameSegments(as: rect)) == false
   }
 
+  func test_pathToOther() throws {
+    // given: two rounded rects with the same segments, and a rect with other segments
+    let from = PathPoints(CGPath(roundedRect: CGRect(x: 0, y: 0, width: 100, height: 50), cornerWidth: 10, cornerHeight: 10, transform: nil))
+    let to = PathPoints(CGPath(roundedRect: CGRect(x: 20, y: 10, width: 200, height: 90), cornerWidth: 20, cornerHeight: 20, transform: nil))
+    let rect = PathPoints(CGPath(rect: CGRect(x: 0, y: 0, width: 100, height: 50), transform: nil))
+
+    for progress in [-0.25, 0, 0.5, 1, 1.25] {
+      // when: going a part of the way to the other path, also past its ends
+      let path = try PathPoints(from.path(to: to, progress: progress).unwrap())
+
+      // then: each point is that part of the way to the other path's point
+      expect(path.kinds) == from.kinds
+      expect(path.points) == zip(from.points, to.points).map {
+        CGPoint(x: $0.x + ($1.x - $0.x) * progress, y: $0.y + ($1.y - $0.y) * progress)
+      }
+    }
+
+    // then: there is no path between paths with other segments
+    expect(from.path(to: rect, progress: 0.5)) == nil
+  }
+
   func test_adding() {
     // given: two rects
     let rect = PathPoints(CGPath(rect: CGRect(x: 0, y: 0, width: 100, height: 50), transform: nil))
