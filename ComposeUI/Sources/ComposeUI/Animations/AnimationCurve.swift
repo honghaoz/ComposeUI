@@ -55,9 +55,6 @@ public struct AnimationCurve {
 
     /// The sum of a slow and a fast decay, whose shares add up to 1.
     case overdampedSpring(slowRate: Double, fastRate: Double, slowShare: Double)
-
-    /// A spring at the times that a timing function gives.
-    indirect case timedSpring(spring: AnimationCurve, timing: AnimationCurve)
   }
 
   /// The animation's duration.
@@ -65,24 +62,27 @@ public struct AnimationCurve {
 
   private let shape: Shape
 
+  /// The timing function of a spring animation, or `nil` when it has none, or a linear one.
+  private let springTiming: Shape?
+
   /// Reads the curve of an animation: the spring and the timing function of a spring animation, or the timing function
   /// of any other animation.
   ///
   /// - Parameter animation: The animation.
   public init(_ animation: CAAnimation) {
-    let duration = animation.duration
-    let timing = AnimationCurve(timingFunction: animation.timingFunction, duration: duration)
-    guard let springAnimation = animation as? CASpringAnimation else {
-      self = timing
-      return
-    }
-
-    let spring = AnimationCurve(shape: Self.springShape(of: springAnimation), duration: duration)
-    switch timing.shape {
-    case .linear:
-      self = spring
-    default:
-      self.init(shape: .timedSpring(spring: spring, timing: timing), duration: duration)
+    duration = animation.duration
+    let timing = Self.timingFunctionShape(of: animation.timingFunction)
+    if let springAnimation = animation as? CASpringAnimation {
+      shape = Self.springShape(of: springAnimation)
+      switch timing {
+      case .linear:
+        springTiming = nil
+      default:
+        springTiming = timing
+      }
+    } else {
+      shape = timing
+      springTiming = nil
     }
   }
 
@@ -92,17 +92,9 @@ public struct AnimationCurve {
   ///   - timingFunction: The timing function, or `nil` for a linear curve.
   ///   - duration: The duration of the curve, in seconds.
   init(timingFunction: CAMediaTimingFunction?, duration: TimeInterval = 1) {
-    self.init(shape: Self.timingFunctionShape(of: timingFunction), duration: duration)
-  }
-
-  /// Makes a curve of a shape.
-  ///
-  /// - Parameters:
-  ///   - shape: The shape.
-  ///   - duration: The duration of the curve, in seconds.
-  private init(shape: Shape, duration: TimeInterval) {
-    self.shape = shape
     self.duration = duration
+    shape = Self.timingFunctionShape(of: timingFunction)
+    springTiming = nil
   }
 
   /// The progress after the given elapsed time, see `CABasicAnimation.progress(forElapsedTime:)`.
@@ -128,33 +120,29 @@ public struct AnimationCurve {
     case .cubicBezier(let ax, let bx, let cx, let ay, let by, let cy):
       return Self.solveCubicBezier(atX: fraction, ax: ax, bx: bx, cx: cx, ay: ay, by: by, cy: cy)
     case .underdampedSpring(let beta, let dampedFrequency, let sinCoefficient):
-      let time = fraction * duration
+      let time = springTime(atFraction: fraction)
       return 1 - exp(-beta * time) * (cos(dampedFrequency * time) + sinCoefficient * sin(dampedFrequency * time))
     case .criticallyDampedSpring(let beta, let coefficient):
-      let time = fraction * duration
+      let time = springTime(atFraction: fraction)
       return 1 - exp(-beta * time) * (1 + coefficient * time)
     case .overdampedSpring(let slowRate, let fastRate, let slowShare):
-      let time = fraction * duration
+      let time = springTime(atFraction: fraction)
       return 1 - slowShare * exp(-slowRate * time) - (1 - slowShare) * exp(-fastRate * time)
-    case .timedSpring(let spring, let timing):
-      return Self.timedProgress(of: spring, timing: timing, atFraction: fraction)
     }
   }
 
-  /// The progress of a spring at the time that a timing function gives.
+  /// The time that a spring is evaluated at.
   ///
-  /// The timing function can go past its ends, and so does the time of the spring, as Core Animation draws it.
-  ///
-  /// It isn't inlined because it would make `progress(atFraction:)` call itself, which makes all the other curves slower.
-  ///
-  /// - Parameters:
-  ///   - spring: The curve of the spring.
-  ///   - timing: The curve of the timing function.
-  ///   - fraction: The fraction of the duration, in [0, 1].
-  /// - Returns: The progress.
-  @inline(never)
-  private static func timedProgress(of spring: AnimationCurve, timing: AnimationCurve, atFraction fraction: Double) -> Double {
-    spring.progress(atFraction: timing.progress(atFraction: fraction))
+  /// - Parameter fraction: The fraction of the duration, in [0, 1].
+  /// - Returns: The time, in seconds. With a timing function that goes past its ends, it does too, as Core Animation draws
+  ///   it.
+  private func springTime(atFraction fraction: Double) -> Double {
+    switch springTiming {
+    case .cubicBezier(let ax, let bx, let cx, let ay, let by, let cy):
+      return Self.solveCubicBezier(atX: fraction, ax: ax, bx: bx, cx: cx, ay: ay, by: by, cy: cy) * duration
+    default:
+      return fraction * duration
+    }
   }
 
   // MARK: - Shapes
