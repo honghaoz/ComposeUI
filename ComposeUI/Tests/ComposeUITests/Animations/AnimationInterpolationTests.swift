@@ -123,6 +123,15 @@ class AnimationInterpolationTests: XCTestCase {
     expect(try AnimationInterpolation.color(from: red, to: clear, progress: 1.2).unwrap().alpha) == 0
   }
 
+  func test_color_alphaPastOne_keepsThePremultipliedComponents() throws {
+    // given: a clear color and an opaque one
+    let clear = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0)
+    let orange = CGColor(srgbRed: 0.8, green: 0.4, blue: 0.2, alpha: 1)
+
+    // then: past the opaque color, the color is opaque and its components go on
+    try expectExtendedSRGBComponents(of: AnimationInterpolation.color(from: clear, to: orange, progress: 1.25).unwrap(), toBe: [1, 0.5, 0.25, 1])
+  }
+
   func test_color_pattern_isNil() throws {
     // given: a pattern color, which has no extended sRGB components
     var callbacks = CGPatternCallbacks(version: 0, drawPattern: { _, _ in }, releaseInfo: nil)
@@ -251,6 +260,8 @@ class AnimationInterpolationTests: XCTestCase {
       (CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0), red, nil),
       (blue, CGColor(srgbRed: 1, green: 0.2, blue: 0, alpha: 0), nil),
       (CGColor(srgbRed: 0.3, green: 0.4, blue: 0.7, alpha: 0.4), CGColor(srgbRed: 0.7, green: 0.3, blue: 0.4, alpha: 0.8), overshoot),
+      // past an alpha of 1 too
+      (CGColor(srgbRed: 0.3, green: 0.4, blue: 0.7, alpha: 0.4), CGColor(srgbRed: 0.7, green: 0.3, blue: 0.4, alpha: 1), overshoot),
     ]
     for testCase in cases {
       for keyPath in ["backgroundColor", "borderColor"] {

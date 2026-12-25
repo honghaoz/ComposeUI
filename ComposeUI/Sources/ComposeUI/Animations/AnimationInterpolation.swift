@@ -92,7 +92,8 @@ public enum AnimationInterpolation {
     let alpha = from.w + (to.w - from.w) * progress
     // the to color's share of the premultiplied mix, which divides by the mixed alpha. a clear mix has no share to divide
     let toShare = alpha > 0 ? to.w * progress / alpha : progress
-    var components = from + (to - from) * toShare
+    // a spring can take the alpha over 1. it's drawn as 1 then, while the premultiplied components keep growing
+    var components = (from + (to - from) * toShare) * max(alpha, 1)
     components.w = alpha
     return ExtendedSRGB.color(components: components)
   }
