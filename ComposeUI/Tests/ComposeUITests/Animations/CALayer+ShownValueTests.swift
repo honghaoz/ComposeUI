@@ -247,6 +247,41 @@ class CALayer_ShownValueTests: XCTestCase {
     expect(shown as AnyObject) === red
   }
 
+  func test_shownValue_animationOnALayerPausedAtZero_followsTheTimeline() throws {
+    // given: a hosted layer paused at zero, with a committed animation from 0 to 1 over two seconds
+    let testWindow = TestWindow()
+    let layer = CALayer()
+    layer.speed = 0
+    testWindow.layer.addSublayer(layer)
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.fromValue = 0
+    animation.toValue = 1
+    animation.duration = 2
+    layer.add(animation, forKey: "opacity")
+    CATransaction.flush()
+
+    // when: moving its timeline to one second
+    layer.timeOffset = 1
+    CATransaction.flush()
+
+    // then: it's halfway, as Core Animation has it
+    expect(layer.shownValue(forKeyPath: "opacity") as? Float) == 0.5
+    expect(layer.presentation()?.opacity) == 0.5
+  }
+
+  func test_shownValue_delayedAnimationThatIsNotCommitted_coversTheRunningOne() throws {
+    // given: a layer with an animation that is in flight, and one that UIKit delays by half a second from the commit, which
+    // shows its from value until then
+    let layer = CALayer()
+    layer.add(animation(keyPath: "opacity", from: 0.0, to: 0.4), forKey: "z")
+    let delayed = animation(keyPath: "opacity", from: 0.9, to: 1.0, beginTime: 0.5)
+    delayed.setValue("relative", forKey: "beginTimeMode")
+    layer.add(delayed, forKey: "a")
+
+    // then: the delayed one begins last, so it covers the other
+    expect(layer.shownValue(forKeyPath: "opacity", at: 1001) as? Float) == 0.9
+  }
+
   func test_shownValue_endedAnimation_showsItsToValueOnlyWhenKeptWithAForwardsFill() throws {
     let cases: [(name: String, isRemovedOnCompletion: Bool, fillMode: CAMediaTimingFillMode, shown: CGColor)] = [
       ("removed on completion", true, .both, red),
@@ -707,6 +742,9 @@ class CALayer_ShownValueTests: XCTestCase {
     let cumulativeOpacityAnimation = animation(keyPath: "opacity", from: 0.0, to: 0.3)
     cumulativeOpacityAnimation.repeatCount = 2
     cumulativeOpacityAnimation.isCumulative = true
+    let backwardsCumulativeAnimation = animation(keyPath: "opacity", from: 0.0, to: 0.3)
+    backwardsCumulativeAnimation.speed = -1
+    backwardsCumulativeAnimation.isCumulative = true
     let rotation = animation(keyPath: "transform", from: 0.0, to: Double.pi)
     rotation.valueFunction = CAValueFunction(name: .rotateZ)
 
@@ -744,6 +782,7 @@ class CALayer_ShownValueTests: XCTestCase {
       ("an opacity from a color", "opacity", animation(keyPath: "opacity", from: red, to: 1.0)),
       ("an opacity to a color", "opacity", animation(keyPath: "opacity", from: 0.0, to: red)),
       ("a cumulative opacity", "opacity", cumulativeOpacityAnimation),
+      ("a cumulative opacity that plays backwards", "opacity", backwardsCumulativeAnimation),
       ("a value function", "transform", rotation),
       ("a group", "backgroundColor", group(of: [CABasicAnimation(keyPath: "backgroundColor")])),
       ("a group in a group", "backgroundColor", group(of: [group(of: [CABasicAnimation(keyPath: "backgroundColor")])])),

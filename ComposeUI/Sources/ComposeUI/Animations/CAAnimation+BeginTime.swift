@@ -67,20 +67,21 @@ extension CAAnimation {
   /// - Returns: The time, in the layer's time space.
   func beginTime(committedAt commitTime: TimeInterval) -> TimeInterval {
     let beginTime = beginTime
-    // UIKit gives an animation with a delay a begin time from the commit, and a relative mode until it's committed
-    if beginTime == 0 || hasRelativeBeginTime {
-      return commitTime + beginTime
+    if beginTime == 0 {
+      // the commit gives an animation on a layer that is paused at zero that time, and an absolute mode
+      return hasBeginTimeMode(BeginTimeMode.absolute) ? 0 : commitTime
     } else {
-      return beginTime
+      // UIKit gives an animation with a delay a begin time from the commit, and a relative mode until it's committed
+      return hasBeginTimeMode(BeginTimeMode.relative) ? commitTime + beginTime : beginTime
     }
   }
 
-  /// Whether the begin time is from the commit, as Core Animation's `beginTimeMode` tells.
-  private var hasRelativeBeginTime: Bool {
+  /// Whether Core Animation's `beginTimeMode` is a mode, which tells what the begin time is from.
+  private func hasBeginTimeMode(_ mode: NSString) -> Bool {
     guard let beginTimeMode = BeginTimeMode.getter else {
       return false
     }
-    return beginTimeMode(self, BeginTimeMode.selector)?.takeUnretainedValue().isEqual(BeginTimeMode.relative) == true
+    return beginTimeMode(self, BeginTimeMode.selector)?.takeUnretainedValue().isEqual(mode) == true
   }
 }
 
@@ -101,5 +102,6 @@ private enum BeginTimeMode {
     return unsafeBitCast(method, to: Getter.self)
   }()
 
+  static let absolute = "absolute" as NSString
   static let relative = "relative" as NSString
 }

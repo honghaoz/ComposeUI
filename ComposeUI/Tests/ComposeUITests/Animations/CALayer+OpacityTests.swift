@@ -317,6 +317,27 @@ class CALayer_OpacityTests: XCTestCase {
     expect(state.velocity).to(beApproximatelyEqual(to: 0.3, within: 1e-6))
   }
 
+  func test_interruptedOpacityState_animationPlayingBackwards_hasNoVelocity() throws {
+    // given: a layer with an animation from 0.2 to 0.8 over a second that plays backwards
+    let layer = CALayer()
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.fromValue = 0.2
+    animation.toValue = 0.8
+    animation.beginTime = 1000
+    animation.duration = 1
+    animation.speed = -1
+    layer.add(animation, forKey: "opacity")
+
+    // when: reading the state a millisecond after it began, at the wrap from its start to its end
+    let state = try AnimationClock.sharingTime(at: 1000.001) {
+      try layer.interruptedOpacityState().unwrap()
+    }
+
+    // then: it's near its end, and the wrap isn't taken for its motion
+    expect(state.value).to(beApproximatelyEqual(to: 0.7994, within: 1e-6))
+    expect(state.velocity) == 0
+  }
+
   func test_animateOpacity_twiceAtTheSameTime_springCarriesTheVelocityShown() throws {
     // given: a layer at 1, halfway through a 10 s fade in from 0, showing 0.5 and rising at 0.1 per second
     let layer = CALayer()

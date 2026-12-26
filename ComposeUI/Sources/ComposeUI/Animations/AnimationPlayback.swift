@@ -42,9 +42,9 @@ public struct AnimationPlayback {
   /// that never ends.
   public let settleTime: TimeInterval
 
-  /// Whether the animation plays its duration once from its start, without a time offset, repeats or a way back.
+  /// Whether the animation plays its duration once, forwards from its start, without a time offset, repeats or a way back.
   var playsOnce: Bool {
-    cycleCount == 1 && cycleOffset == 0
+    cycleCount == 1 && cycleOffset == 0 && speed >= 0
   }
 
   private let curve: AnimationCurve
@@ -98,7 +98,8 @@ public struct AnimationPlayback {
       cycleCount = (repeatCount > 0 ? Double(repeatCount) : 1) * (autoreverses ? 2 : 1)
     }
     let playedTime = repeatDuration > 0 ? repeatDuration : duration * cycleCount
-    if speed == 0 || CAAnimation.neverFinishes(duration: playedTime) {
+    // a repeat count that is forever makes a short duration less than forever, so the count is checked too
+    if speed == 0 || CAAnimation.neverFinishes(duration: playedTime) || cycleCount >= Double(Float.greatestFiniteMagnitude) {
       runningTime = .infinity
     } else {
       runningTime = playedTime / abs(speed)
@@ -112,7 +113,8 @@ public struct AnimationPlayback {
   /// - Returns: The progress, or `nil` while the animation doesn't show: before it begins or after it ends, without a
   ///   fill.
   public func progress(at time: TimeInterval) -> Double? {
-    progress(sinceBegin: time - beginTime)
+    // the end is told by the settle time, since the time from the begin can round to before the end
+    progress(sinceBegin: time - beginTime, hasEnded: speed != 0 && time >= settleTime)
   }
 
   /// The animation's progress at a time from its begin, see `progress(at:)`.
@@ -122,16 +124,21 @@ public struct AnimationPlayback {
   /// - Parameter elapsed: The time since the animation began, negative before it begins.
   /// - Returns: The progress, or `nil` while the animation doesn't show.
   func progress(sinceBegin elapsed: TimeInterval) -> Double? {
-    let hasEnded = elapsed >= runningTime
+    progress(sinceBegin: elapsed, hasEnded: elapsed >= runningTime)
+  }
+
+  private func progress(sinceBegin elapsed: TimeInterval, hasEnded: Bool) -> Double? {
     guard hasEnded ? showsAfterEnd : elapsed >= 0 || showsBeforeBegin else {
       return nil
     }
     guard curve.duration > 0 else {
-      return 1
+      return hasEnded ? 1 : 0
     }
 
-    // an animation that has ended shows right before its end, not the start of a next cycle or a next discrete value
-    let playedCycles = min(max(elapsed, 0) * abs(speed) / curve.duration, cycleCount - Constants.cycleTolerance)
+    // an animation that has ended shows right before its end, not the start of a next cycle or a next discrete value. the
+    // tolerance is a part of less than one cycle, which a repeat duration can end the animation after
+    let tolerance = Constants.cycleTolerance * min(cycleCount, 1)
+    let playedCycles = min(max(elapsed, 0) * abs(speed) / curve.duration, cycleCount - tolerance)
     // the time offset moves what shows, not when the animation begins and ends, so it can show a later cycle. a negative
     // speed plays the cycles backwards from there
     let position = cycleOffset + (speed < 0 ? -playedCycles : playedCycles)
@@ -139,9 +146,9 @@ public struct AnimationPlayback {
     var fraction = position - cycle
     if hasEnded {
       // the end of a cycle is exact
-      if fraction < 2 * Constants.cycleTolerance {
+      if fraction < 2 * tolerance {
         fraction = 0
-      } else if fraction > 1 - 2 * Constants.cycleTolerance {
+      } else if fraction > 1 - 2 * tolerance {
         fraction = 1
       }
     }

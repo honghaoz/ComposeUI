@@ -37,7 +37,8 @@ import ChouTiTest
 class AnimationPlaybackTests: XCTestCase {
 
   func test_beginTime() {
-    // given: an animation with a begin time, one without, and one that UIKit delays from the commit
+    // given: an animation with a begin time, one without, one that UIKit delays from the commit, and one that was
+    // committed on a layer paused at zero
     let absolute = animation()
     let uncommitted = animation { $0.beginTime = 0 }
     let delayed = animation {
@@ -45,11 +46,17 @@ class AnimationPlaybackTests: XCTestCase {
       $0.setValue("relative", forKey: "beginTimeMode")
     }
 
+    let committedAtZero = animation {
+      $0.beginTime = 0
+      $0.setValue("absolute", forKey: "beginTimeMode")
+    }
+
     // then: an animation that isn't committed yet begins at the commit, or its delay after it
     expect(AnimationPlayback(absolute, commitTime: 100).beginTime) == 10
     expect(AnimationPlayback(uncommitted, commitTime: 100).beginTime) == 100
     expect(AnimationPlayback(delayed, commitTime: 100).beginTime) == 100.5
     expect(AnimationPlayback(delayed, commitTime: 100).settleTime) == 102.5
+    expect(AnimationPlayback(committedAtZero, commitTime: 100).beginTime) == 0
   }
 
   func test_settleTime() {
@@ -71,6 +78,10 @@ class AnimationPlaybackTests: XCTestCase {
     expect(settleTime { $0.duration = 0 }) == 10
     expect(settleTime { $0.repeatCount = .infinity }) == .infinity
     expect(settleTime { $0.repeatCount = .greatestFiniteMagnitude }) == .infinity
+    expect(settleTime {
+      $0.duration = 0.25
+      $0.repeatCount = .greatestFiniteMagnitude
+    }) == .infinity
     expect(settleTime { $0.duration = .infinity }) == .infinity
   }
 
@@ -79,12 +90,13 @@ class AnimationPlaybackTests: XCTestCase {
       AnimationPlayback(animation(configure), commitTime: 100).playsOnce
     }
 
-    // then: an animation with a time offset, repeats or a way back doesn't
+    // then: an animation with a time offset, repeats, a way back or a negative speed doesn't
     expect(playsOnce { $0.speed = 2 }) == true
     expect(playsOnce { $0.timeOffset = 1 }) == false
     expect(playsOnce { $0.repeatCount = 2 }) == false
     expect(playsOnce { $0.repeatDuration = 3 }) == false
     expect(playsOnce { $0.autoreverses = true }) == false
+    expect(playsOnce { $0.speed = -1 }) == false
   }
 
   func test_progress_fills() {
@@ -108,9 +120,39 @@ class AnimationPlaybackTests: XCTestCase {
     // given: a kept animation without a duration
     let playback = AnimationPlayback(animation { $0.duration = 0 }, commitTime: 100)
 
-    // then: it's at its end from its begin on
+    // then: it's at its start before it begins, and at its end from then on
+    expect(playback.progress(at: 9)) == 0
     expect(playback.progress(at: 10)) == 1
     expect(playback.progress(at: 11)) == 1
+  }
+
+  func test_progress_atTheSettleTime() {
+    // given: a removed animation whose time from its begin to its settle time rounds to less than its duration
+    let playback = AnimationPlayback(animation {
+      $0.duration = 0.1
+      $0.isRemovedOnCompletion = true
+    }, commitTime: 100)
+    expect(playback.settleTime - playback.beginTime) < 0.1
+
+    // then: it has ended
+    expect(playback.progress(at: playback.settleTime) == nil) == true
+  }
+
+  func test_progress_repeatDurationOfAnEndlessSpring() {
+    // given: a kept spring without damping, which never settles, that ends after a second
+    let spring = CASpringAnimation(keyPath: "opacity")
+    spring.damping = 0
+    spring.duration = spring.settlingDuration
+    spring.repeatDuration = 1
+    spring.beginTime = 10
+    spring.fillMode = .both
+    spring.isRemovedOnCompletion = false
+    let playback = AnimationPlayback(spring, commitTime: 100)
+
+    // then: it plays its start, and stays where it ends
+    for (time, elapsed) in [(9.0, 0.0), (10, 0), (10.25, 0.25), (11, 1), (20, 1)] {
+      expect(playback.progress(at: time) ?? -1, "\(time)").to(beApproximatelyEqual(to: 1 - cos(10 * elapsed), within: 1e-6))
+    }
   }
 
   func test_progress_endOfTheLastCycle() {
