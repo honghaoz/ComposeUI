@@ -456,6 +456,44 @@ enum KeyPathAnimation {
   }
 }
 
+extension Sequence<KeyPathAnimation> {
+
+  /// The animations in the order they begin, which is the order Core Animation applies them on screen. The ones that
+  /// begin together keep their order.
+  ///
+  /// `animationKeys()` has another order: an animation added without a begin time comes before the ones that already
+  /// run, and stays there once it's committed. `presentation()` applies them in that order too, unlike the screen.
+  ///
+  /// - Parameter time: The time in the layer's time space, which an animation that waits for the commit begins right
+  ///   after.
+  /// - Returns: The animations.
+  func inBeginOrder(at time: TimeInterval) -> InlineFirstArray<KeyPathAnimation> {
+    let commitTime = CAAnimation.beginTime(at: time).nextUp
+    var animations = InlineFirstArray<KeyPathAnimation>()
+    for animation in self {
+      // the animations are nearly always in order, so the place is looked for from the end
+      var index = animations.count
+      while index > 0, animation.beginTime(ifPending: commitTime) < animations[index - 1].beginTime(ifPending: commitTime) {
+        index -= 1
+      }
+      animations.insert(animation, at: index)
+    }
+    return animations
+  }
+}
+
+private extension KeyPathAnimation {
+
+  /// The time the animation begins at.
+  ///
+  /// - Parameter commitTime: The time for an animation that waits for the commit.
+  /// - Returns: The time, in the layer's time space.
+  func beginTime(ifPending commitTime: TimeInterval) -> TimeInterval {
+    let beginTime = animation.beginTime
+    return beginTime == 0 ? commitTime : beginTime
+  }
+}
+
 /// A layer's animations that change what a key path shows, with their keys, looked up as they're iterated, see
 /// `CALayer.animationSequence(forKeyPath:)`.
 struct KeyPathAnimationSequence: Sequence, IteratorProtocol {

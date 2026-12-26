@@ -71,4 +71,20 @@ struct InlineFirstArray<Element>: RandomAccessCollection {
       otherElements.append(element)
     }
   }
+
+  /// Inserts an element at a position.
+  ///
+  /// - Parameters:
+  ///   - element: The element to insert.
+  ///   - position: The position of the element, up to `endIndex`.
+  mutating func insert(_ element: Element, at position: Int) {
+    if position == 0 {
+      if let firstElement {
+        otherElements.insert(firstElement, at: 0)
+      }
+      firstElement = element
+    } else {
+      otherElements.insert(element, at: position - 1)
+    }
+  }
 }

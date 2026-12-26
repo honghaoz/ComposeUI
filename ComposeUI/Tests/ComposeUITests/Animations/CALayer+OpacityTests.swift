@@ -150,6 +150,25 @@ class CALayer_OpacityTests: XCTestCase {
     expect(try layer.interruptedOpacityState().unwrap().value).to(beApproximatelyEqual(to: 0.5, within: 1e-3))
   }
 
+  func test_interruptedOpacityState_animationAddedWithoutABeginTime_coversTheRunningOne() throws {
+    // given: a layer halfway through a 10 s fade in from 0
+    let layer = CALayer()
+    layer.opacity = 1
+    addInFlightAnimation(to: layer, from: -1, progress: 0.5, duration: 10)
+
+    // when: adding an animation from 0.2 that begins at the commit
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.fromValue = 0.2
+    animation.toValue = 0.4
+    animation.duration = 1
+    layer.add(animation, forKey: "own")
+
+    // then: the layer shows the start of that animation, at rest
+    let state = try layer.interruptedOpacityState().unwrap()
+    expect(state.value).to(beApproximatelyEqual(to: 0.2, within: 1e-6))
+    expect(state.velocity) == 0
+  }
+
   func test_interruptedOpacityState_justReachedABound_hasNoVelocity() throws {
     // given: a layer on a timeline paused at t = 10, whose opacity rose to 1 within the last sampling interval
     let root = CALayer()

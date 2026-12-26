@@ -103,21 +103,20 @@ extension CALayer {
 
   /// The value a key path shows at a time, given its animations.
   ///
-  /// The animations that show at the time are evaluated and composed the way Core Animation composes them: an additive
-  /// animation's value adds to the value below it, and another animation's value replaces it. An animation that doesn't
-  /// show, one that hasn't begun without a backwards fill or has ended, has no effect, whatever its values. The
-  /// properties the render server clamps after each animation are clamped the same way: `opacity` and `shadowOpacity` to
-  /// [0, 1], and `cornerRadius` at 0, see `animate(keyPath:to:timing:updateAnimation:)`. The values interpolate as Core
-  /// Animation interpolates them, see `AnimationInterpolation`, a keyframe animation's between the two keyframes that
-  /// it's between at the time.
+  /// The animations that show at the time are evaluated and composed the way Core Animation composes them on screen: in
+  /// the order they begin, see `inBeginOrder(at:)`, an additive animation's value adds to the value below it, and
+  /// another animation's value replaces it. An animation that doesn't show, one that hasn't begun without a backwards
+  /// fill or has ended, has no effect, whatever its values. The properties the render server clamps after each
+  /// animation are clamped the same way: `opacity` and `shadowOpacity` to [0, 1], and `cornerRadius` at 0, see
+  /// `animate(keyPath:to:timing:updateAnimation:)`. The values interpolate as Core Animation interpolates them, see
+  /// `AnimationInterpolation`, a keyframe animation's between the two keyframes that it's between at the time.
   ///
   /// - Important: A timing function with control points that aren't finite isn't supported. The value isn't defined
   ///   then, and can be no number.
   ///
   /// - Parameters:
   ///   - keyPath: The key path.
-  ///   - animations: The layer's animations that change the key path, in the order Core Animation applies them, see
-  ///     `animationSequence(forKeyPath:)`.
+  ///   - animations: The layer's animations that change the key path, see `animationSequence(forKeyPath:)`.
   ///   - time: The time in the layer's time space, see `currentTime`.
   /// - Returns: The value. When an animation can't be evaluated, it's the presentation value instead: one that has begun
   ///   or fills backwards, and has a time offset, repeats or autoreverses, see `hasEvaluableTiming`, or a negative speed,
@@ -161,7 +160,7 @@ extension CALayer {
   /// animation does within the sampling interval, such as beginning, ending or stepping, isn't part of it.
   ///
   /// - Parameters:
-  ///   - animations: The layer's animations that change the opacity, in the order Core Animation applies them.
+  ///   - animations: The layer's animations that change the opacity.
   ///   - time: The time in the layer's time space, see `currentTime`.
   ///   - rateSamplingInterval: The interval back from the time that an animation's rate is measured over, or `nil` to
   ///     leave the rate at zero.
@@ -182,7 +181,7 @@ extension CALayer {
   {
     var value = model
     var rate = 0.0
-    for keyPathAnimation in animations {
+    for keyPathAnimation in animations.inBeginOrder(at: time) {
       switch keyPathAnimation.effect(at: time, rateSamplingInterval: rateSamplingInterval) {
       case .noEffect:
         continue
@@ -218,7 +217,7 @@ extension CALayer {
   /// The value the animations show over the model value.
   private func composedValue(model: Any?, animations: some Sequence<KeyPathAnimation>, at time: TimeInterval) -> ComposedValue {
     var value = model
-    for keyPathAnimation in animations {
+    for keyPathAnimation in animations.inBeginOrder(at: time) {
       switch keyPathAnimation.effect(at: time, rateSamplingInterval: nil) {
       case .noEffect:
         continue

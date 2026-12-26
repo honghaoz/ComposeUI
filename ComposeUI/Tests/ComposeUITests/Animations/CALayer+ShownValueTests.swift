@@ -215,6 +215,24 @@ class CALayer_ShownValueTests: XCTestCase {
     expect(shown.1 as? Double) == 4
   }
 
+  func test_shownValue_sizeAnimationAddedWithoutABeginTime_coversTheRunningResize() throws {
+    // given: a layer 40% through a resize from 100 to 300 points wide
+    let timeline = CALayer()
+    timeline.speed = 0
+    timeline.timeOffset = 10
+    let layer = CALayer()
+    layer.frame = CGRect(x: 0, y: 0, width: 100, height: 10)
+    timeline.addSublayer(layer)
+    layer.animateFrame(to: CGRect(x: 0, y: 0, width: 300, height: 10), timing: .linear(duration: 1))
+    timeline.timeOffset = 10.4
+
+    // when: adding the app's own animation from 300 to 500, without a begin time
+    layer.add(animation(keyPath: "bounds.size", from: CGSize(width: 300, height: 10), to: CGSize(width: 500, height: 10), beginTime: 0), forKey: "own")
+
+    // then: the layer shows the start of that animation
+    expect(layer.shownValue(forKeyPath: "bounds.size") as? CGSize) == CGSize(width: 300, height: 10)
+  }
+
   func test_shownValue_animationBeginningNow_isItsFromValue() throws {
     // given: a layer whose background color animation from red to blue begins at 1000.5
     let layer = CALayer()
@@ -1129,6 +1147,33 @@ class CALayer_ShownValueTests: XCTestCase {
       radiusLayer.cornerRadius = 0
     }
     expect(radiusRenderer.renderedOpacity(x: 0, y: 0)) > renderedCorner + 0.1
+  }
+
+  func test_shownValue_animationAddedWithoutABeginTime_matchesWhatRenders() throws {
+    for beginTime in [9.0, 10.5] {
+      // given: a rendered white layer with an opacity animation from 0 to 0.4 over two seconds, that runs or begins later
+      let renderer = try PausedLayerRenderer(time: 10)
+      let layer = renderer.layer
+      layer.add(animation(keyPath: "opacity", from: 0.0, to: 0.4, beginTime: beginTime), forKey: "a")
+      renderer.commit()
+
+      // when: adding an animation from 0.6 to 1 without a begin time, which begins at the commit
+      layer.add(animation(keyPath: "opacity", from: 0.6, to: 1.0, beginTime: 0), forKey: "b")
+      let opacityBeforeTheCommit = try unwrap(layer.shownValue(forKeyPath: "opacity", at: 10) as? Float)
+
+      // then: it's before the other animation in the layer's order, also once it's committed
+      renderer.commit()
+      expect(layer.animationKeys()) == ["b", "a"]
+
+      // then: the opacity is the one that renders, where the animation that begins last covers the other one
+      let isCovered = beginTime > 10
+      expect(Double(opacityBeforeTheCommit)).to(beApproximatelyEqual(to: isCovered ? 0 : 0.6, within: 1e-6))
+      expect(renderer.renderedOpacity()).to(beApproximatelyEqual(to: Double(opacityBeforeTheCommit), within: 0.01))
+      renderer.move(to: 11)
+      let opacity = try Double(unwrap(layer.shownValue(forKeyPath: "opacity", at: 11) as? Float))
+      expect(opacity).to(beApproximatelyEqual(to: isCovered ? 0.1 : 0.8, within: 1e-6))
+      expect(renderer.renderedOpacity()).to(beApproximatelyEqual(to: opacity, within: 0.01))
+    }
   }
 
   func test_shownValue_timingFunctionsPastTheirEnds_matchWhatRenders() throws {

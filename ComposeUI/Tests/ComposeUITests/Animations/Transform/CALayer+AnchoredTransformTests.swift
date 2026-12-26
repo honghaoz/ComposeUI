@@ -272,6 +272,39 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     }
   }
 
+  func test_updateTransform_duringAResizeCoveredByAnotherSizeAnimation_followsTheSizeOnTop() throws {
+    // given: the keyframes of a scale about a corner, on a layer whose resize is covered by a size animation of its own
+    func keyframes(ownBeginTime: TimeInterval) throws -> [CATransform3D] {
+      let layer = CALayer()
+      layer.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+      let scale = CATransform3DMakeScale(2, 2, 1)
+      layer.updateTransform(scale, anchor: .topLeft, oldSize: layer.bounds.size, animationTiming: nil)
+      let oldSize = layer.bounds.size
+      AnimationClock.sharingTime(at: 100) {
+        layer.animateFrame(to: CGRect(x: 0, y: 0, width: 200, height: 50), timing: .linear(duration: 1))
+        let ownAnimation = CABasicAnimation(keyPath: "bounds.size")
+        ownAnimation.fromValue = CGSize(width: 300, height: 50)
+        ownAnimation.toValue = CGSize(width: 500, height: 50)
+        ownAnimation.beginTime = ownBeginTime
+        ownAnimation.duration = 1
+        layer.add(ownAnimation, forKey: "own")
+        layer.updateTransform(scale, anchor: .topLeft, oldSize: oldSize, animationTiming: .linear(duration: 1))
+      }
+      let animation = try unwrap(layer.animation(forKey: "transform") as? AnchoredTransformKeyframeAnimation)
+      return try (animation.values ?? []).map { try unwrap($0 as? NSValue).caTransform3DValue }
+    }
+
+    // when: the size animation has no begin time, so it begins at the commit
+    let atTheCommit = try keyframes(ownBeginTime: 0)
+
+    // then: the keyframes follow its size, as they do when it begins with the resize and comes after it
+    let atTheResizesTime = try keyframes(ownBeginTime: 100)
+    expect(atTheCommit.count) == atTheResizesTime.count
+    for (transform, expected) in zip(atTheCommit, atTheResizesTime) {
+      expect(CATransform3DEqualToTransform(transform, expected)) == true
+    }
+  }
+
   func test_updateTransform_atTheCommit_withADelayedChange_keepsTheClocksTime() throws {
     // given: a layer whose scale about its center changes after a delay, while the animation clock begins animations at
     // the commit
