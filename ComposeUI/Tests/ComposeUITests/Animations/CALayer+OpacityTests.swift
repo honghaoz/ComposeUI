@@ -338,6 +338,47 @@ class CALayer_OpacityTests: XCTestCase {
     expect(state.velocity) == 0
   }
 
+  func test_interruptedOpacityState_onALayerPausedAtZero_followsTheTimeline() throws {
+    // given: a hosted layer paused at zero, with a committed fade to 0.5 over two seconds that replaced another one at 1
+    let testWindow = TestWindow()
+    let layer = CALayer()
+    layer.speed = 0
+    testWindow.layer.addSublayer(layer)
+    CATransaction.flush()
+    AnimationClock.beginsAtCommit = true
+    defer {
+      AnimationClock.beginsAtCommit = false
+    }
+    layer.animateOpacity(to: 0, timing: .linear(duration: 2))
+    layer.animateOpacity(to: 0.5, timing: .linear(duration: 2))
+    CATransaction.flush()
+
+    // when: moving its timeline to one second
+    layer.timeOffset = 1
+    CATransaction.flush()
+
+    // then: it's halfway, not at the opacity that it replaced
+    expect(try layer.interruptedOpacityState().unwrap().value) == 0.75
+    expect(layer.presentation()?.opacity) == 0.75
+  }
+
+  #if canImport(UIKit)
+  func test_interruptedOpacityState_fadeOfUIKitThatIsNotCommitted_isAtItsStart() throws {
+    for delay in [0, 0.5] {
+      // given: a view that UIKit fades out, which gives the animation only a from value
+      let view = UIView()
+      UIView.animate(withDuration: 1, delay: delay) {
+        view.alpha = 0
+      }
+      let animation = try (view.layer.animation(forKey: "opacity") as? CABasicAnimation).unwrap()
+      expect(animation.toValue == nil, "\(delay)") == true
+
+      // then: it still shows
+      expect(try view.layer.interruptedOpacityState().unwrap().value, "\(delay)") == 1
+    }
+  }
+  #endif
+
   func test_animateOpacity_twiceAtTheSameTime_springCarriesTheVelocityShown() throws {
     // given: a layer at 1, halfway through a 10 s fade in from 0, showing 0.5 and rising at 0.1 per second
     let layer = CALayer()

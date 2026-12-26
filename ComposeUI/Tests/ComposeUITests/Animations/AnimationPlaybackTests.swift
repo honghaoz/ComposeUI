@@ -126,6 +126,18 @@ class AnimationPlaybackTests: XCTestCase {
     expect(playback.progress(at: 11)) == 1
   }
 
+  func test_progress_withoutADurationAndPaused() {
+    // given: a kept animation without a duration or a speed
+    let playback = AnimationPlayback(animation {
+      $0.duration = 0
+      $0.speed = 0
+    }, commitTime: 100)
+
+    // then: it's at its end from its begin on, by the time and by the time from the begin
+    expect(playback.progress(at: 10)) == 1
+    expect(playback.progress(sinceBegin: 0)) == 1
+  }
+
   func test_progress_atTheSettleTime() {
     // given: a removed animation whose time from its begin to its settle time rounds to less than its duration
     let playback = AnimationPlayback(animation {

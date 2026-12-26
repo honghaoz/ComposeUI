@@ -200,8 +200,8 @@ extension CALayer {
     // it replaced
     if opacityAnimations.count == 1 {
       let animation = opacityAnimations[0].animation
-      let beginTime = animation.beginTime
-      if beginTime == 0 || beginTime == CAAnimation.beginTime(at: now),
+      let beginTime = CAAnimation.beginTime(at: now)
+      if animation.beginTime(committedAt: beginTime) == beginTime,
          let replacedOpacity = animation.value(forKey: RetargetConstants.replacedOpacityKey) as? Float,
          let replacedVelocity = animation.value(forKey: RetargetConstants.replacedVelocityKey) as? Double
       {

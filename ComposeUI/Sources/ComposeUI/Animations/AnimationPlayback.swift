@@ -114,7 +114,7 @@ public struct AnimationPlayback {
   ///   fill.
   public func progress(at time: TimeInterval) -> Double? {
     // the end is told by the settle time, since the time from the begin can round to before the end
-    progress(sinceBegin: time - beginTime, hasEnded: speed != 0 && time >= settleTime)
+    progress(sinceBegin: time - beginTime, hasEnded: runningTime.isFinite && time >= settleTime)
   }
 
   /// The animation's progress at a time from its begin, see `progress(at:)`.

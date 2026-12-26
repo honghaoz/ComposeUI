@@ -282,6 +282,49 @@ class CALayer_ShownValueTests: XCTestCase {
     expect(layer.shownValue(forKeyPath: "opacity", at: 1001) as? Float) == 0.9
   }
 
+  func test_shownValue_withoutAToValue_endsAtTheModelValue() throws {
+    // given: a layer with animations over two seconds that only have a from value
+    let layer = CALayer()
+    layer.opacity = 0.5
+    layer.shadowOffset = CGSize(width: 10, height: 20)
+    layer.add(animation(keyPath: "opacity", from: 1.0, to: nil), forKey: "opacity")
+    layer.add(animation(keyPath: "shadowOffset", from: CGSize.zero, to: nil), forKey: "shadowOffset")
+
+    // then: halfway, they're between the from value and the model value
+    expect(layer.shownValue(forKeyPath: "opacity", at: 1001) as? Float) == 0.75
+    expect(layer.shownValue(forKeyPath: "shadowOffset", at: 1001) as? CGSize) == CGSize(width: 5, height: 10)
+  }
+
+  #if canImport(AppKit)
+  func test_shownValue_withoutAToValue_matchesWhatRenders() throws {
+    let cases: [(name: String, animations: [CABasicAnimation])] = [
+      ("alone", [animation(keyPath: "opacity", from: 0.1, to: nil)]),
+      ("additive", [animation(keyPath: "opacity", from: 0.1, to: nil, isAdditive: true)]),
+      ("over another animation", [animation(keyPath: "opacity", from: 0.9, to: 0.9), animation(keyPath: "opacity", from: 0.1, to: nil)]),
+    ]
+    for (name, animations) in cases {
+      // given: a rendered white layer at 0.4, with animations over two seconds from 1000
+      let renderer = try PausedLayerRenderer(time: 999)
+      let layer = renderer.layer
+      layer.disableActions(for: "opacity") {
+        layer.opacity = 0.4
+      }
+      for (index, animation) in animations.enumerated() {
+        layer.add(animation, forKey: "\(index)")
+      }
+
+      for time in [1000.2, 1001, 1001.8] {
+        // when: moving the timeline
+        renderer.move(to: time)
+
+        // then: the opacity is the one that renders
+        let shown = try (layer.shownValue(forKeyPath: "opacity", at: time) as? Float).unwrap()
+        expect(renderer.renderedOpacity(), "\(name) at \(time)").to(beApproximatelyEqual(to: Double(shown), within: 0.01))
+      }
+    }
+  }
+  #endif
+
   func test_shownValue_endedAnimation_showsItsToValueOnlyWhenKeptWithAForwardsFill() throws {
     let cases: [(name: String, isRemovedOnCompletion: Bool, fillMode: CAMediaTimingFillMode, shown: CGColor)] = [
       ("removed on completion", true, .both, red),
@@ -771,7 +814,6 @@ class CALayer_ShownValueTests: XCTestCase {
       ("a by value", "backgroundColor", byAnimation),
       ("an unresolved from value", "backgroundColor", animation(keyPath: "backgroundColor", from: NSNull(), to: blue)),
       ("an unresolved to value", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: NSNull())),
-      ("no to value", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: nil)),
       ("a cumulative repeat", "shadowOffset", cumulativeAnimation),
       ("values of other kinds", "shadowOffset", animation(keyPath: "shadowOffset", from: 1.0, to: CGSize(width: 8, height: 4))),
       ("a pattern color", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: patternColor)),

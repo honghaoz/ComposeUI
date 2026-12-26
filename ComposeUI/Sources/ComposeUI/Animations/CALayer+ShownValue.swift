@@ -120,10 +120,10 @@ extension CALayer {
   ///   - time: The time in the layer's time space, see `currentTime`.
   /// - Returns: The value. When an animation can't be evaluated, it's the presentation value instead: one that shows
   ///   and adds up its repeats, changes the key path through another key path, see `KeyPathAnimation.indirect`, is
-  ///   neither a basic animation from a value to a value nor a keyframe animation of values in the linear or discrete
-  ///   mode, whose key times, if any, are as many as the mode takes, from 0 to 1, with one keyframe at 1 once it's at
-  ///   its end, has values that don't interpolate, see `AnimationInterpolation`, or has a value function, which only
-  ///   applies to a transform.
+  ///   neither a basic animation from a value, to a value or the model value, nor a keyframe animation of values in the
+  ///   linear or discrete mode, whose key times, if any, are as many as the mode takes, from 0 to 1, with one keyframe
+  ///   at 1 once it's at its end, has values that don't interpolate, see `AnimationInterpolation`, or has a value
+  ///   function, which only applies to a transform.
   func shownValue(forKeyPath keyPath: String, animations: some Sequence<KeyPathAnimation>, at time: TimeInterval) -> Any? {
     switch keyPath {
     case "opacity":
@@ -187,7 +187,7 @@ extension CALayer {
       case .unevaluable:
         return nil
       case .shows(let animation, let from, let to, let progress, let progressRate):
-        guard let from = (from as? NSNumber)?.doubleValue, let to = (to as? NSNumber)?.doubleValue else {
+        guard let from = (from as? NSNumber)?.doubleValue, let to = to == nil ? model : (to as? NSNumber)?.doubleValue else {
           return nil
         }
         let animatedValue = from + (to - from) * progress
@@ -228,7 +228,7 @@ extension CALayer {
         // `Any` costs far more
         guard animation.valueFunction == nil,
               let from = from.map({ $0 as AnyObject }), CFGetTypeID(from) != CFNullGetTypeID(),
-              let to = to.map({ $0 as AnyObject }), CFGetTypeID(to) != CFNullGetTypeID(),
+              let to = to.map({ $0 as AnyObject }) ?? model.map({ $0 as AnyObject }), CFGetTypeID(to) != CFNullGetTypeID(),
               let animatedValue = AnimationInterpolation.value(from: from, to: to, progress: progress)
         else {
           return .unevaluable
@@ -281,7 +281,11 @@ private extension KeyPathAnimation {
       return .unevaluable
     }
     if let basicAnimation = directAnimation as? CABasicAnimation {
-      // with both a from and a to value, Core Animation ignores the by value, and without both it isn't evaluated
+      // Core Animation ignores the by value of an animation with a from and a to value, and without both it isn't evaluated
+      let toValue = basicAnimation.toValue
+      guard toValue != nil || basicAnimation.byValue == nil else {
+        return .unevaluable
+      }
       var progressRate = 0.0
       if let rateSamplingInterval, playback.playsOnce, time < playback.settleTime {
         // the interval doesn't reach back before the animation began, when it held its start or didn't show, which
@@ -293,7 +297,7 @@ private extension KeyPathAnimation {
           progressRate = (progress - earlierProgress) / interval
         }
       }
-      return .shows(basicAnimation, from: basicAnimation.fromValue, to: basicAnimation.toValue, progress: progress, progressRate: progressRate)
+      return .shows(basicAnimation, from: basicAnimation.fromValue, to: toValue, progress: progress, progressRate: progressRate)
     } else if let keyframeAnimation = directAnimation as? CAKeyframeAnimation {
       return keyframeAnimation.effect(atProgress: progress)
     } else {
@@ -396,9 +400,9 @@ private enum AnimationEffect {
   case unevaluable
 
   /// The animation shows a value at a progress from one of its values (0) to another (1): a basic animation's from and
-  /// to values, or the two keyframes that a keyframe animation is between. A value is `nil` when the animation has none.
-  /// The rate of the progress is per second, and zero for an animation that has none or when it isn't asked for, see
-  /// `KeyPathAnimation.effect(at:rateSamplingInterval:)`.
+  /// to values, or the two keyframes that a keyframe animation is between. A value is `nil` when the animation has none,
+  /// and an animation without a to value ends at the model value. The rate of the progress is per second, and zero for an
+  /// animation that has none or when it isn't asked for, see `KeyPathAnimation.effect(at:rateSamplingInterval:)`.
   case shows(CAPropertyAnimation, from: Any?, to: Any?, progress: Double, progressRate: Double)
 }
 
