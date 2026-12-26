@@ -74,4 +74,23 @@ class InlineFirstArrayTests: XCTestCase {
     expect(Array(array)) == [1, 2, 3]
     expect(Array(array.reversed())) == [3, 2, 1]
   }
+
+  func test_insert() {
+    // given: an empty collection
+    var array = InlineFirstArray<Int>()
+
+    // when: inserting an element
+    array.insert(3, at: 0)
+
+    // then: it has the element
+    expect(Array(array)) == [3]
+
+    // when: inserting elements at the start, in between and at the end
+    array.insert(1, at: 0)
+    array.insert(2, at: 1)
+    array.insert(4, at: 3)
+
+    // then: they're at their positions
+    expect(Array(array)) == [1, 2, 3, 4]
+  }
 }

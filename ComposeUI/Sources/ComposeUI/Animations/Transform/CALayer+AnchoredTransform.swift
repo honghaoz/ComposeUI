@@ -181,7 +181,8 @@ extension CALayer {
     var sizeStartTime = TimeInterval.infinity
     var sizeEndTime = now
     if let keys, pivotOffset != .zero, let animations = animationSequence(forKeyPath: "bounds.size", keys: keys) {
-      for (_, sizeAnimation) in animations {
+      // the order is taken before the pending begins are resolved, since a resolved one no longer tells that it's the last
+      for sizeAnimation in animations.lazy.map(\.animation).inBeginOrder(at: now) {
         guard let remainingTime = sizeAnimation.animation.remainingTime(at: now) else {
           continue
         }

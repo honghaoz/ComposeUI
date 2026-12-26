@@ -857,6 +857,30 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(animations.isEmpty) == true
   }
 
+  func test_inBeginOrder() {
+    // given: animations with their begin times, 0 for one that waits for the commit
+    func order(_ beginTimes: [TimeInterval]) -> [Int] {
+      let animations = beginTimes.enumerated().map { index, beginTime in
+        let animation = CABasicAnimation(keyPath: "\(index)")
+        animation.beginTime = beginTime
+        return KeyPathAnimation.direct(animation)
+      }
+      return animations.inBeginOrder(at: 10).compactMap { $0.directAnimation?.keyPath.flatMap { Int($0) } }
+    }
+
+    // then: they're in the order they begin
+    expect(order([])) == []
+    expect(order([9])) == [0]
+    expect(order([8, 9, 11])) == [0, 1, 2]
+    expect(order([11, 8, 9])) == [1, 2, 0]
+
+    // then: the ones that begin together keep their order
+    expect(order([9, 9, 8, 8])) == [2, 3, 0, 1]
+
+    // then: the ones that wait for the commit are after the ones that begin now, and before the ones that begin later
+    expect(order([0, 0, 11, 10, 9])) == [4, 3, 0, 1, 2]
+  }
+
   func test_anyValue_any() {
     // given: an object in an `Any`
     weak var weakObject: NSObject?
