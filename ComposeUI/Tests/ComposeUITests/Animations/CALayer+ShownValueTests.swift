@@ -599,14 +599,14 @@ class CALayer_ShownValueTests: XCTestCase {
     }
   }
 
-  func test_shownValue_keyframes_fewerThanTwoValues_showNothing() throws {
-    let cases: [(name: String, values: [Any]?, keyTimes: [NSNumber]?, calculationMode: CAAnimationCalculationMode)] = [
-      ("no values", nil, nil, .linear),
-      ("an empty array of values", [], nil, .linear),
-      ("one value", [7.0], nil, .linear),
-      ("one value at a key time", [7.0], [0], .linear),
-      ("one discrete value", [7.0], nil, .discrete),
-      ("one discrete value between key times", [7.0], [0, 1], .discrete),
+  func test_shownValue_keyframes_fewerThanTwoValues() throws {
+    let cases: [(name: String, values: [Any]?, keyTimes: [NSNumber]?, calculationMode: CAAnimationCalculationMode, shown: Double)] = [
+      ("no values", nil, nil, .linear, 4.5),
+      ("an empty array of values", [], nil, .linear, 4.5),
+      ("one value", [7.0], nil, .linear, 7),
+      ("one value at a key time", [7.0], [0], .linear, 7),
+      ("one discrete value", [7.0], nil, .discrete, 7),
+      ("one discrete value between key times", [7.0], [0, 1], .discrete, 7),
     ]
     for testCase in cases {
       // given: a layer with a border width of 4, raised by an additive animation of 2 over two seconds from 1000, with
@@ -619,8 +619,8 @@ class CALayer_ShownValueTests: XCTestCase {
       // when: reading the border width at 1000.5
       let shown = layer.shownValue(forKeyPath: "borderWidth", at: 1000.5)
 
-      // then: the keyframe animation shows nothing, as in Core Animation, so the model value is raised by a quarter of 2
-      expect(try unwrap((shown as? NSNumber)?.doubleValue, testCase.name), testCase.name) == 4.5
+      // then: a value alone shows, and without values the model value is raised by a quarter of 2
+      expect(try unwrap((shown as? NSNumber)?.doubleValue, testCase.name), testCase.name) == testCase.shown
     }
   }
 
@@ -1047,7 +1047,6 @@ class CALayer_ShownValueTests: XCTestCase {
       ("additive", "borderWidth", 4.0, [keyframes(isAdditive: true)]),
       ("cumulative", "borderWidth", 4.0, [keyframes(isCumulative: true)]),
       ("at twice the speed", "borderWidth", 4.0, [keyframes(speed: 2)]),
-      ("one value", "borderWidth", 4.0, [keyframes("borderWidth", [7.0])]),
       ("no values", "borderWidth", 4.0, [keyframes("borderWidth", nil)]),
       ("tension, continuity and bias values in the linear mode", "borderWidth", 4.0, [cubicSettingsKeyframes]),
       ("a rotation mode without a path", "position", CGPoint(x: 50, y: 50), [rotationModeKeyframes]),
@@ -1055,7 +1054,7 @@ class CALayer_ShownValueTests: XCTestCase {
         "an additive stack",
         "borderWidth",
         4.0,
-        [keyframes(isAdditive: true), keyframes(calculationMode: .discrete, isAdditive: true), keyframes("borderWidth", [7.0], isAdditive: true)]
+        [keyframes(isAdditive: true), keyframes(calculationMode: .discrete, isAdditive: true)]
       ),
       ("a hold, then a fade", "opacity", Float(1), [keyframes("opacity", [0.2, 0.2, 1.0], keyTimes: [0, 0.3, 1], timingFunctions: [linear, easeOut])]),
       ("colors", "backgroundColor", blue, [keyframes("backgroundColor", [red, blue, green], keyTimes: [0, 0.2, 1])]),

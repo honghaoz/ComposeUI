@@ -59,8 +59,8 @@ extension CALayer {
   ///
   /// An animation that hasn't been committed yet begins at the time, or after its delay. When an animation that shows
   /// can't be computed, such as one with a value function, or a keyframe animation along a path or in a paced or cubic
-  /// mode, see `AnimatedValue.Value.unevaluable`, the value is read from `presentation()` instead, which is for the time of the transaction's first presentation read, and is
-  /// `nil` before the layer is first committed.
+  /// mode, see `AnimatedValue.Value.unevaluable`, the value is read from `presentation()` instead, which is for the time
+  /// of the transaction's first presentation read, and is `nil` before the layer is first committed.
   ///
   /// - Important: A timing function with control points that aren't finite isn't supported. The value isn't defined
   ///   then, and can be no number.

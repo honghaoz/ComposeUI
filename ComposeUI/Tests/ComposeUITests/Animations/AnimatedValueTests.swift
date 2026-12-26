@@ -65,6 +65,17 @@ class AnimatedValueTests: XCTestCase {
         $0.fillMode = .both
         $0.isRemovedOnCompletion = false
       }]),
+      ("a group whose timing goes past both ends, of an animation that doesn't fill", [group([basic("opacity", from: 0, to: 0.8, beginTime: 0)]) {
+        $0.timingFunction = CAMediaTimingFunction(controlPoints: 0.5, -1, 0.5, 2)
+      }]),
+      ("a group whose timing goes past its end, of a longer animation", [group([basic("opacity", from: 0, to: 0.8, beginTime: 0) { $0.duration = 4 }]) {
+        $0.timingFunction = CAMediaTimingFunction(controlPoints: 0.5, 1, 0.5, 2)
+      }]),
+      ("one linear keyframe", [keyframes([0.2])]),
+      ("one linear keyframe with a key time", [keyframes([0.2]) { $0.keyTimes = [0] }]),
+      ("one discrete keyframe", [keyframes([0.2]) { $0.calculationMode = .discrete }]),
+      ("one additive keyframe", [keyframes([0.2]) { $0.isAdditive = true }]),
+      ("no keyframes", [keyframes([])]),
       ("an endless group", [group([basic("opacity", from: 0, to: 1, beginTime: 0)]) { $0.duration = .infinity }]),
     ]
     for testCase in cases {
@@ -302,6 +313,16 @@ class AnimatedValueTests: XCTestCase {
     animation.toValue = to
     animation.byValue = by
     animation.beginTime = beginTime
+    animation.duration = 2
+    configure(animation)
+    return animation
+  }
+
+  /// A keyframe animation of the opacity over two seconds from 10, without a fill.
+  private func keyframes(_ values: [Any], configure: (CAKeyframeAnimation) -> Void = { _ in }) -> CAKeyframeAnimation {
+    let animation = CAKeyframeAnimation(keyPath: "opacity")
+    animation.values = values
+    animation.beginTime = 10
     animation.duration = 2
     configure(animation)
     return animation

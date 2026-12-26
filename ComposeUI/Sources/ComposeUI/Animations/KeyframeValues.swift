@@ -40,7 +40,7 @@ import QuartzCore
 /// shows isn't defined and can be no number, and the lookup only makes sure not to trap.
 struct KeyframeValues {
 
-  /// The values, fewer than two of which show nothing.
+  /// The values. An animation without values shows nothing, and one with a single value shows it all the time.
   let values: [Any]
 
   private let keyTimes: [NSNumber]?
@@ -77,6 +77,11 @@ struct KeyframeValues {
   /// - Returns: The values, which are one value twice in the discrete mode. `nil` when it isn't evaluated: for key times
   ///   that aren't as many as the mode takes, from 0 to 1, and from the end on with several keyframes there.
   func interval(at time: Double) -> (from: Any, to: Any, progress: Double)? {
+    if values.count == 1 {
+      // `presentation()` leaves such an animation out, but it shows on screen, whatever its key times
+      return (values[0], values[0], 0)
+    }
+
     let intervalCount = isDiscrete ? values.count : values.count - 1
     var index: Int
     var progress: Double

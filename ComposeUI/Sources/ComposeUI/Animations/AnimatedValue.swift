@@ -133,7 +133,8 @@ public struct AnimatedValue {
     return .value(state.value)
   }
 
-  /// The number at the time of the commit, for a key path that has one, and its rate of change per second.
+  /// The number at the time of the commit, for a key path of a number that isn't a part of `position` or `bounds`, and
+  /// its rate of change per second.
   ///
   /// The rate is composed as the number is, from each animation's own rate: an additive animation's rate adds to the
   /// rate below it, another animation's rate replaces it, and a number held at a bound of its range is at rest. Only a
@@ -158,7 +159,7 @@ public struct AnimatedValue {
                      rateSamplingInterval: TimeInterval) -> (value: Double, rate: Double)?
   {
     guard let state = state(keyPath: keyPath, modelValue: modelValue, keyPathAnimations: keyPathAnimations, at: commitTime, rateSamplingInterval: rateSamplingInterval),
-          case .numbers(let number)? = state.current, number.kind == .number
+          let number = state.current?.numbers, number.kind == .number
     else {
       return nil
     }
@@ -347,6 +348,16 @@ private enum Operand {
     }
   }
 
+  /// The numbers, or `nil` for another value.
+  var numbers: AdditiveValue? {
+    switch self {
+    case .numbers(let numbers):
+      return numbers
+    case .object:
+      return nil
+    }
+  }
+
   /// The value with another one added, or taken away.
   ///
   /// - Parameters:
@@ -354,7 +365,7 @@ private enum Operand {
   ///   - factor: 1 to add it, -1 to take it away.
   /// - Returns: `nil` for values that aren't numbers of one kind.
   func adding(_ other: Operand, factor: Double = 1) -> Operand? {
-    guard case .numbers(let numbers) = self, case .numbers(let otherNumbers) = other, numbers.isSameKind(as: otherNumbers) else {
+    guard let numbers, let otherNumbers = other.numbers, numbers.isSameKind(as: otherNumbers) else {
       return nil
     }
     return .numbers(numbers + otherNumbers.scaled(by: factor))
@@ -418,7 +429,7 @@ private struct AnimatedState {
   ///   - rate: The rate of change of the animation's value.
   /// - Returns: Whether the value can be composed.
   mutating func show(_ value: Operand, part: GeometryPart?, isAdditive: Bool, rate: Double) -> Bool {
-    guard case .numbers(var numbers) = value else {
+    guard var numbers = value.numbers else {
       shown = value
       return !isAdditive && range == .any
     }
@@ -427,7 +438,7 @@ private struct AnimatedState {
     }
 
     if isAdditive || part != geometryPart {
-      guard case .numbers(let base)? = current, base.isSameKind(as: numbers) else {
+      guard let base = current?.numbers, base.isSameKind(as: numbers) else {
         return false
       }
       if isAdditive {
@@ -572,18 +583,16 @@ private struct AnimationEffect {
   ///   - rateSamplingInterval: The interval that the rate is measured over, or `nil` to leave the rate at zero.
   /// - Returns: Whether the animation can be evaluated.
   func apply(to state: inout AnimatedState, at time: TimeInterval, rateSamplingInterval: TimeInterval?) -> Bool {
-    if case .group(let effects) = values {
+    switch values {
+    case .group(let effects):
       guard let groupTime = playback.groupTime(at: time) else {
         return true
       }
       return effects.allSatisfy { $0.apply(to: &state, at: groupTime, rateSamplingInterval: nil) }
-    }
-
-    guard let progress = playback.progress(at: time) else {
-      return true
-    }
-    switch values {
     case .basic(let from, let to, let by):
+      guard let progress = playback.progress(at: time) else {
+        return true
+      }
       guard let from = from ?? (to.flatMap { to in by.map { to.adding($0, factor: -1) } } ?? state.current),
             let to = to ?? (by.map { from.adding($0) } ?? state.model)
       else {
@@ -595,7 +604,7 @@ private struct AnimationEffect {
       }
       return show(from: from, to: to, progress: progress, progressRate: progressRate, in: &state)
     case .keyframes(let keyframes):
-      guard keyframes.values.count > 1 else {
+      guard let progress = playback.progress(at: time), !keyframes.values.isEmpty else {
         return true
       }
       guard let interval = keyframes.interval(at: progress),
@@ -605,9 +614,8 @@ private struct AnimationEffect {
         return false
       }
       return show(from: from, to: to, progress: interval.progress, progressRate: 0, in: &state)
-    case .group,
-         .unevaluable:
-      return false
+    case .unevaluable:
+      return playback.progress(at: time) == nil
     }
   }
 

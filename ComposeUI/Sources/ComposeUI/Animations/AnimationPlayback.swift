@@ -190,7 +190,8 @@ public struct AnimationPlayback {
     return (progress - earlierProgress) / interval
   }
 
-  /// The time that a group's animations show at a time, from the group's start.
+  /// The time that a group's animations show at a time, from the group's start. It goes past the group's ends where its
+  /// timing function does.
   ///
   /// - Parameter time: The time, in the layer's time space.
   /// - Returns: The time, or `nil` while the group doesn't show, or for a group with an endless duration, whose animations
@@ -199,9 +200,12 @@ public struct AnimationPlayback {
     guard curve.duration.isFinite, let progress = progress(at: time) else {
       return nil
     }
+    let groupTime = progress * curve.duration
+    guard hasEnded(at: time) else {
+      return groupTime
+    }
     // a group that has ended shows right before its end, so an animation that ends with it still shows
-    let earliestTime = hasEnded(at: time) ? Constants.groupEndTolerance : 0
-    return min(max(progress * curve.duration, earliestTime), curve.duration - Constants.groupEndTolerance)
+    return min(max(groupTime, Constants.groupEndTolerance), curve.duration - Constants.groupEndTolerance)
   }
 
   /// Whether the animation has ended at a time.

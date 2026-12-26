@@ -190,6 +190,11 @@ class AnimationPlaybackTests: XCTestCase {
     expect(groupTime(at: 10.5) { $0.speed = 2 }) == 1
     expect(groupTime(at: 12.5) { $0.repeatCount = 2 }) == 0.5
 
+    // then: it goes past the ends of the group with a timing function that does
+    let timingFunction = CAMediaTimingFunction(controlPoints: 0.5, -1, 0.5, 2)
+    expect(try unwrap(groupTime(at: 10.4) { $0.timingFunction = timingFunction })) < 0
+    expect(try unwrap(groupTime(at: 11.6) { $0.timingFunction = timingFunction })) > 2
+
     // then: a kept group that has ended is right before its end, or right after its start when it ends there
     expect(groupTime(at: 20)).to(beApproximatelyEqual(to: 2 - 1e-6, within: 1e-9))
     expect(groupTime(at: 20) { $0.autoreverses = true }).to(beApproximatelyEqual(to: 1e-6, within: 1e-9))

@@ -784,6 +784,33 @@ class CALayer_RetargetTests: XCTestCase {
     expect(layer.animation(forKey: "move-x")) != nil
   }
 
+  func test_retarget_relatedKeyPathAnimating_beginningTogether_startsFromTheShownValue() throws {
+    // given: a layer whose position and x component are animated at the same time, the component last, so it shows
+    let layer = CALayer()
+    let moveAnimation = CABasicAnimation(keyPath: "position")
+    moveAnimation.fromValue = CGPoint(x: 0, y: 0)
+    moveAnimation.toValue = CGPoint(x: 100, y: 100)
+    let moveXAnimation = CABasicAnimation(keyPath: "position.x")
+    moveXAnimation.fromValue = 300.0
+    moveXAnimation.toValue = 400.0
+    for animation in [moveAnimation, moveXAnimation] {
+      animation.beginTime = 1000
+      animation.duration = 60
+      layer.add(animation, forKey: animation.keyPath)
+    }
+
+    // when: retargeting the position halfway through both
+    AnimationClock.sharingTime(at: 1030) {
+      layer.retarget(keyPath: "position", to: CGPoint(x: 200, y: 200))
+    }
+
+    // then: the replacement starts from the component's x
+    let animation = try (layer.animation(forKey: "position") as? CABasicAnimation).unwrap()
+    let fromPosition = try (animation.fromValue as? CGPoint).unwrap()
+    expect(fromPosition.x).to(beApproximatelyEqual(to: 350, within: 1e-6))
+    expect(fromPosition.y).to(beApproximatelyEqual(to: 50, within: 1e-6))
+  }
+
   // MARK: - Retarget, additive animations in flight
 
   func test_retarget_additiveAnimationInFlight_number_foldsIntoOneGlideFromTheShownValue() throws {
@@ -1236,6 +1263,29 @@ class CALayer_RetargetTests: XCTestCase {
     // a Core Foundation type can't be checked at runtime, so the cast is forced
     expect(animation.toValue as! CGColor) == Color.green.cgColor // swiftlint:disable:this force_cast
     expect(layer.backgroundColor) == Color.green.cgColor
+  }
+
+  func test_retarget_additiveAnimationInFlight_rect_replaces() throws {
+    // given: a layer whose bounds shrink to 100 wide, additively from 20 more
+    let layer = CALayer()
+    layer.bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let animation = CABasicAnimation(keyPath: "bounds")
+    animation.fromValue = CGRect(x: 0, y: 0, width: 20, height: 0)
+    animation.toValue = CGRect.zero
+    animation.isAdditive = true
+    animation.duration = 100
+    layer.add(animation, forKey: "bounds")
+
+    // when: retargeting the bounds to a larger size
+    layer.retarget(keyPath: "bounds", to: CGRect(x: 0, y: 0, width: 200, height: 100))
+
+    // then: the animation is replaced by one from the shown bounds. an additive one would start from a negative width,
+    // which Core Animation shows as a positive one
+    let replacement = try (layer.animation(forKey: "bounds") as? CABasicAnimation).unwrap()
+    expect(layer.animationKeys()?.count) == 1
+    expect(replacement.isAdditive) == false
+    try expect((replacement.fromValue as? CGRect).unwrap().width).to(beApproximatelyEqual(to: 120, within: 0.1))
+    expect(replacement.toValue as? CGRect) == CGRect(x: 0, y: 0, width: 200, height: 100)
   }
 
   func test_retarget_additiveAnimationInFlight_clampedOpacity_replaces() throws {
