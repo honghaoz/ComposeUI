@@ -15,6 +15,7 @@
 - Fixed a color jump when an animation that changes both a color and its opacity is interrupted. ([#376](https://github.com/honghaoz/ComposeUI/pull/376))
 - Fixed a jump when a ComposeUI animation starts while an animation that the app added itself, without a begin time, covers an earlier one. ([#378](https://github.com/honghaoz/ComposeUI/pull/378))
 - An animated refresh continues smoothly from an animation that repeats, autoreverses or runs backwards, and from a delayed UIKit animation. ([#379](https://github.com/honghaoz/ComposeUI/pull/379))
+- An animated refresh also continues smoothly from an animation in a group, and from one that changes only a part of a frame, such as the x position. ([#380](https://github.com/honghaoz/ComposeUI/pull/380))
 
 ### Performance
 

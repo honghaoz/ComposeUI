@@ -31,41 +31,80 @@
 import CoreGraphics
 import Foundation
 
-/// A value of a kind that animates additively, a number, `CGSize` or `CGPoint`, as two components.
+/// A value of a kind that animates additively, a number, `CGSize`, `CGPoint` or `CGRect`, as up to four components.
 ///
-/// A number uses the first component and leaves the second at zero, so the component-wise math is the same for every kind.
+/// A kind with fewer components leaves the last ones at zero, so the component-wise math is the same for every kind.
 struct AdditiveValue {
 
-  private enum Kind {
+  enum Kind {
     case number
     case size
     case point
+    case rect
   }
 
-  private let kind: Kind
+  let kind: Kind
 
-  /// The components: the number and zero, width and height, or x and y.
-  private let components: SIMD2<Double>
+  /// The components: the number, width and height, x and y, or all four of them from x to height.
+  let components: SIMD4<Double>
 
-  /// Creates the value from a number, `CGSize` or `CGPoint`, as Core Animation boxes them.
+  /// Creates the value from a number, `CGSize`, `CGPoint` or `CGRect`, or an object that Core Animation boxes one in.
   ///
   /// - Returns: `nil` for a value of another kind.
   init?(_ value: Any) {
-    if let size = value as? CGSize {
-      kind = .size
-      components = SIMD2(size.width, size.height)
+    if type(of: value) is AnyClass {
+      self.init(object: value as AnyObject)
+    } else if let size = value as? CGSize {
+      self.init(size)
     } else if let point = value as? CGPoint {
-      kind = .point
-      components = SIMD2(point.x, point.y)
+      self.init(point)
+    } else if let rect = value as? CGRect {
+      self.init(rect)
     } else if let number = value as? NSNumber {
-      kind = .number
-      components = SIMD2(number.doubleValue, 0)
+      self.init(kind: .number, components: SIMD4(number.doubleValue, 0, 0, 0))
     } else {
       return nil
     }
   }
 
-  private init(kind: Kind, components: SIMD2<Double>) {
+  /// Creates the value from an object that Core Animation boxes a number, `CGSize`, `CGPoint` or `CGRect` in.
+  ///
+  /// The object's class is told first, since a cast of an object to a struct that it doesn't box takes many times as long.
+  ///
+  /// - Returns: `nil` for an object of another kind, such as a color.
+  init?(object: AnyObject) {
+    if let number = object as? NSNumber {
+      self.init(kind: .number, components: SIMD4(number.doubleValue, 0, 0, 0))
+    } else if let value = object as? NSValue {
+      if let size = value as? CGSize {
+        self.init(size)
+      } else if let point = value as? CGPoint {
+        self.init(point)
+      } else if let rect = value as? CGRect {
+        self.init(rect)
+      } else {
+        return nil
+      }
+    } else {
+      return nil
+    }
+  }
+
+  private init(_ size: CGSize) {
+    self.init(kind: .size, components: SIMD4(size.width, size.height, 0, 0))
+  }
+
+  private init(_ point: CGPoint) {
+    self.init(kind: .point, components: SIMD4(point.x, point.y, 0, 0))
+  }
+
+  private init(_ rect: CGRect) {
+    // Core Animation standardizes a rect before it interpolates or adds it, so its size is positive, unlike a size
+    let rect = rect.standardized
+    self.init(kind: .rect, components: SIMD4(rect.minX, rect.minY, rect.width, rect.height))
+  }
+
+  init(kind: Kind, components: SIMD4<Double>) {
     self.kind = kind
     self.components = components
   }
@@ -79,6 +118,8 @@ struct AdditiveValue {
       return CGSize(width: components.x, height: components.y)
     case .point:
       return CGPoint(x: components.x, y: components.y)
+    case .rect:
+      return CGRect(origin: CGPoint(x: components.x, y: components.y), size: CGSize(width: components.z, height: components.w))
     }
   }
 

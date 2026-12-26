@@ -780,8 +780,6 @@ class CALayer_ShownValueTests: XCTestCase {
     let cumulativeAnimation = animation(keyPath: "shadowOffset", from: CGSize.zero, to: CGSize(width: 8, height: 4))
     cumulativeAnimation.repeatCount = 2
     cumulativeAnimation.isCumulative = true
-    let opacityByAnimation = animation(keyPath: "opacity", from: 0.0, to: nil)
-    opacityByAnimation.byValue = 1.0
     let cumulativeOpacityAnimation = animation(keyPath: "opacity", from: 0.0, to: 0.3)
     cumulativeOpacityAnimation.repeatCount = 2
     cumulativeOpacityAnimation.isCumulative = true
@@ -820,18 +818,11 @@ class CALayer_ShownValueTests: XCTestCase {
       ("paths of other segments", "shadowPath", animation(keyPath: "shadowPath", from: square, to: ellipse)),
       ("an additive color", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: blue, isAdditive: true)),
       ("an additive number over a size", "shadowOffset", animation(keyPath: "shadowOffset", from: 1.0, to: 0.0, isAdditive: true)),
-      ("an opacity by value", "opacity", opacityByAnimation),
       ("an opacity from a color", "opacity", animation(keyPath: "opacity", from: red, to: 1.0)),
       ("an opacity to a color", "opacity", animation(keyPath: "opacity", from: 0.0, to: red)),
       ("a cumulative opacity", "opacity", cumulativeOpacityAnimation),
       ("a cumulative opacity that plays backwards", "opacity", backwardsCumulativeAnimation),
       ("a value function", "transform", rotation),
-      ("a group", "backgroundColor", group(of: [CABasicAnimation(keyPath: "backgroundColor")])),
-      ("a group in a group", "backgroundColor", group(of: [group(of: [CABasicAnimation(keyPath: "backgroundColor")])])),
-      ("an opacity group", "opacity", group(of: [CABasicAnimation(keyPath: "opacity")])),
-      ("a component key path", "position", animation(keyPath: "position.x", from: 0.0, to: 10.0)),
-      ("a parent key path", "bounds.size", animation(keyPath: "bounds", from: CGRect(x: 0, y: 0, width: 10, height: 10), to: CGRect(x: 0, y: 0, width: 20, height: 20))),
-      ("a group of a component key path", "position", group(of: [CABasicAnimation(keyPath: "position.x")])),
     ]
     for testCase in cases {
       // given: a red layer without a presentation layer, with an animation that can't be evaluated

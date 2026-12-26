@@ -46,7 +46,14 @@ class AdditiveValueTests: XCTestCase {
     expect(try unwrap(AdditiveValue(CGPoint(x: 3, y: 4))).value as? CGPoint) == CGPoint(x: 3, y: 4)
     expect(try unwrap(AdditiveValue(CGPoint(x: 3, y: 4) as AnyObject)).value as? CGPoint) == CGPoint(x: 3, y: 4)
 
+    // then: a rect does too, with a positive size, as Core Animation has it
+    let rect = CGRect(x: 1, y: 2, width: 3, height: 4)
+    expect(try unwrap(AdditiveValue(rect)).value as? CGRect) == rect
+    expect(try unwrap(AdditiveValue(rect as AnyObject)).value as? CGRect) == rect
+    expect(try unwrap(AdditiveValue(CGRect(x: 1, y: 2, width: -3, height: 4))).value as? CGRect) == CGRect(x: -2, y: 2, width: 3, height: 4)
+
     // then: other values don't
+    expect(AdditiveValue(CATransform3DIdentity)) == nil
     expect(AdditiveValue("a")) == nil
     expect(AdditiveValue(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))) == nil
   }

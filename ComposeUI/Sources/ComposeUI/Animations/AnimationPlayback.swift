@@ -70,16 +70,27 @@ public struct AnimationPlayback {
   ///   - commitTime: The time of the commit, in the layer's time space, which an animation that isn't committed yet
   ///     begins at, or after with a delay.
   public init(_ animation: CAAnimation, commitTime: TimeInterval) {
+    self.init(animation, beginTime: animation.beginTime(committedAt: commitTime), isInGroup: false)
+  }
+
+  /// Reads the playback of an animation in a group, which plays in the group's time, see `groupTime(at:)`.
+  ///
+  /// - Parameter animation: The animation.
+  init(inGroup animation: CAAnimation) {
+    self.init(animation, beginTime: animation.beginTime, isInGroup: true)
+  }
+
+  private init(_ animation: CAAnimation, beginTime: TimeInterval, isInGroup: Bool) {
     curve = AnimationCurve(animation)
-    beginTime = animation.beginTime(committedAt: commitTime)
+    self.beginTime = beginTime
     speed = Double(animation.speed)
     autoreverses = animation.autoreverses
     // the fill modes are compared as objects, since `==` bridges both to strings every time
     let fillMode = animation.fillMode as AnyObject
     let fillsBothSides = fillMode.isEqual(Constants.bothFillMode)
     showsBeforeBegin = fillsBothSides || fillMode.isEqual(Constants.backwardsFillMode)
-    // Core Animation removes an animation once it ends, whatever its fill, unless it's kept
-    showsAfterEnd = (fillsBothSides || fillMode.isEqual(Constants.forwardsFillMode)) && !animation.isRemovedOnCompletion
+    // Core Animation removes an animation once it ends, whatever its fill, unless it's kept or in a group
+    showsAfterEnd = (fillsBothSides || fillMode.isEqual(Constants.forwardsFillMode)) && (isInGroup || !animation.isRemovedOnCompletion)
 
     let duration = curve.duration
     guard duration > 0 else {
@@ -113,8 +124,7 @@ public struct AnimationPlayback {
   /// - Returns: The progress, or `nil` while the animation doesn't show: before it begins or after it ends, without a
   ///   fill.
   public func progress(at time: TimeInterval) -> Double? {
-    // the end is told by the settle time, since the time from the begin can round to before the end
-    progress(sinceBegin: time - beginTime, hasEnded: runningTime.isFinite && time >= settleTime)
+    progress(sinceBegin: time - beginTime, hasEnded: hasEnded(at: time))
   }
 
   /// The animation's progress at a time from its begin, see `progress(at:)`.
@@ -156,6 +166,51 @@ public struct AnimationPlayback {
     return curve.progress(atFraction: isReversed ? 1 - fraction : fraction)
   }
 
+  /// The rate of the progress at a time: its change over an interval back from the time, or since the animation began
+  /// when that's later.
+  ///
+  /// - Parameters:
+  ///   - time: The time, in the layer's time space.
+  ///   - progress: The progress at the time.
+  ///   - samplingInterval: The interval, in seconds.
+  /// - Returns: The rate per second, or zero for an animation that isn't in flight, that began less than the shortest
+  ///   interval ago, see `Constants`, or that doesn't play once, whose progress jumps at each repeat.
+  func progressRate(at time: TimeInterval, progress: Double, samplingInterval: TimeInterval) -> Double {
+    guard playsOnce, time < settleTime else {
+      return 0
+    }
+    // the interval doesn't reach back before the animation began, when it held its start or didn't show, which isn't its
+    // motion. an animation that hasn't begun has no interval, and one that waits for the commit begins at the time, so
+    // both are at rest
+    let elapsed = time - beginTime
+    let interval = min(samplingInterval, elapsed)
+    guard interval >= Constants.minimumRateSamplingInterval, let earlierProgress = self.progress(sinceBegin: elapsed - interval) else {
+      return 0
+    }
+    return (progress - earlierProgress) / interval
+  }
+
+  /// The time that a group's animations show at a time, from the group's start.
+  ///
+  /// - Parameter time: The time, in the layer's time space.
+  /// - Returns: The time, or `nil` while the group doesn't show, or for a group with an endless duration, whose animations
+  ///   Core Animation doesn't show.
+  func groupTime(at time: TimeInterval) -> TimeInterval? {
+    guard curve.duration.isFinite, let progress = progress(at: time) else {
+      return nil
+    }
+    // a group that has ended shows right before its end, so an animation that ends with it still shows
+    let earliestTime = hasEnded(at: time) ? Constants.groupEndTolerance : 0
+    return min(max(progress * curve.duration, earliestTime), curve.duration - Constants.groupEndTolerance)
+  }
+
+  /// Whether the animation has ended at a time.
+  ///
+  /// It's told by the settle time, since the time from the begin can round to before the end.
+  private func hasEnded(at time: TimeInterval) -> Bool {
+    runningTime.isFinite && time >= settleTime
+  }
+
   // MARK: - Constants
 
   private enum Constants {
@@ -166,5 +221,14 @@ public struct AnimationPlayback {
     static let backwardsFillMode = CAMediaTimingFillMode.backwards as AnyObject
     static let forwardsFillMode = CAMediaTimingFillMode.forwards as AnyObject
     static let bothFillMode = CAMediaTimingFillMode.both as AnyObject
+
+    /// The shortest time since an animation began that the rate of its progress is measured over. A microsecond is
+    /// hundreds of times the resolution of a media time or more, so the time is told from a rounding error, and less
+    /// than a thousandth of a frame, so an animation that began more recently has barely moved, and counts as at its
+    /// start.
+    static let minimumRateSamplingInterval: TimeInterval = 1e-6
+
+    /// The time from the last that a group shows of its animations to its end, too short to be seen.
+    static let groupEndTolerance: TimeInterval = 1e-6
   }
 }

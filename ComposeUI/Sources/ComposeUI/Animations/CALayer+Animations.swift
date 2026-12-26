@@ -415,6 +415,28 @@ enum KeyPathAnimation {
   /// `bounds.size`, or a group with an animation of the key path or of such a key path, at any depth.
   case indirect(CAAnimation)
 
+  /// Tells how an animation changes what a key path shows.
+  ///
+  /// - Parameters:
+  ///   - animation: The animation.
+  ///   - keyPath: The key path.
+  /// - Returns: `nil` when the animation doesn't change it.
+  init?(_ animation: CAAnimation, keyPath: String) {
+    if let propertyAnimation = animation as? CAPropertyAnimation, let animatedKeyPath = propertyAnimation.keyPath {
+      if animatedKeyPath == keyPath {
+        self = .direct(propertyAnimation)
+      } else if Self.isKeyPath(animatedKeyPath, aComponentOf: keyPath) || Self.isKeyPath(keyPath, aComponentOf: animatedKeyPath) {
+        self = .indirect(propertyAnimation)
+      } else {
+        return nil
+      }
+    } else if let group = animation as? CAAnimationGroup, Self.group(group, changes: keyPath) {
+      self = .indirect(group)
+    } else {
+      return nil
+    }
+  }
+
   /// The animation.
   var animation: CAAnimation {
     switch self {
@@ -453,6 +475,22 @@ enum KeyPathAnimation {
     case .indirect:
       return nil
     }
+  }
+
+  /// Whether a group changes what a key path shows, with an animation in it or in a group of its own.
+  private static func group(_ group: CAAnimationGroup, changes keyPath: String) -> Bool {
+    group.animations?.contains { KeyPathAnimation($0, keyPath: keyPath) != nil } ?? false
+  }
+
+  /// Whether a key path is a component of another, such as `position.x` of `position`: it starts with the other key
+  /// path and a dot.
+  ///
+  /// The bytes are compared instead of splitting the key path into components by character, since splitting by
+  /// character segments grapheme clusters, which costs more than the lookup the check is for.
+  private static func isKeyPath(_ keyPath: String, aComponentOf otherKeyPath: String) -> Bool {
+    let bytes = keyPath.utf8
+    let otherBytes = otherKeyPath.utf8
+    return bytes.count > otherBytes.count && bytes.starts(with: otherBytes) && bytes.dropFirst(otherBytes.count).first == UInt8(ascii: ".")
   }
 }
 
@@ -533,43 +571,10 @@ struct KeyPathAnimationSequence: Sequence, IteratorProtocol {
     while index < keys.endIndex {
       let key = keys[index]
       index += 1
-      let animation = layer.animation(forKey: key)
-      if let propertyAnimation = animation as? CAPropertyAnimation, let animatedKeyPath = propertyAnimation.keyPath {
-        if animatedKeyPath == keyPath {
-          return (key, .direct(propertyAnimation))
-        }
-        if Self.isKeyPath(animatedKeyPath, aComponentOf: keyPath) || Self.isKeyPath(keyPath, aComponentOf: animatedKeyPath) {
-          return (key, .indirect(propertyAnimation))
-        }
-      } else if let group = animation as? CAAnimationGroup, Self.group(group, changes: keyPath) {
-        return (key, .indirect(group))
+      if let animation = layer.animation(forKey: key).flatMap({ KeyPathAnimation($0, keyPath: keyPath) }) {
+        return (key, animation)
       }
     }
     return nil
-  }
-
-  /// Whether a group changes what a key path shows, with an animation of the key path, of one of its components, or of
-  /// a key path it's a component of, directly or in a group of its own.
-  private static func group(_ group: CAAnimationGroup, changes keyPath: String) -> Bool {
-    group.animations?.contains { animation in
-      if let propertyAnimation = animation as? CAPropertyAnimation {
-        guard let animatedKeyPath = propertyAnimation.keyPath else {
-          return false
-        }
-        return animatedKeyPath == keyPath || isKeyPath(animatedKeyPath, aComponentOf: keyPath) || isKeyPath(keyPath, aComponentOf: animatedKeyPath)
-      }
-      return (animation as? CAAnimationGroup).map { Self.group($0, changes: keyPath) } ?? false
-    } ?? false
-  }
-
-  /// Whether a key path is a component of another, such as `position.x` of `position`: it starts with the other key
-  /// path and a dot.
-  ///
-  /// The bytes are compared instead of splitting the key path into components by character, since splitting by
-  /// character segments grapheme clusters, which costs more than the lookup the check is for.
-  private static func isKeyPath(_ keyPath: String, aComponentOf otherKeyPath: String) -> Bool {
-    let bytes = keyPath.utf8
-    let otherBytes = otherKeyPath.utf8
-    return bytes.count > otherBytes.count && bytes.starts(with: otherBytes) && bytes.dropFirst(otherBytes.count).first == UInt8(ascii: ".")
   }
 }
