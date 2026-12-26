@@ -30,10 +30,10 @@
 
 import QuartzCore
 
-extension CASpringAnimation {
+public extension CASpringAnimation {
 
   /// Get the perceptual duration.
-  public func perceptualDuration() -> TimeInterval {
+  func perceptualDuration() -> TimeInterval {
     duration(epsilon: 0.005) ?? {
       if #available(iOS 17.0, tvOS 17.0, macOS 14.0, *) {
         return perceptualDuration
@@ -46,6 +46,12 @@ extension CASpringAnimation {
   /// `durationForEpsilon:`
   private static let durationForEpsilonSelector = Selector(String("l}zi|qwvNwzMx{qtwvB".map { Character(UnicodeScalar($0.asciiValue! - 8)) })) // swiftlint:disable:this force_unwrapping
 
+  /// A time after which the spring stays within a fraction of its change from the end value. It can be later than the
+  /// earliest such time.
+  ///
+  /// - Parameter epsilon: The fraction, such as `0.005` for half a percent.
+  /// - Returns: The time, or `nil` when Core Animation doesn't provide it.
+  @_spi(Private)
   func duration(epsilon: Double) -> TimeInterval? {
     let selector = Self.durationForEpsilonSelector
     guard self.responds(to: selector) else {
