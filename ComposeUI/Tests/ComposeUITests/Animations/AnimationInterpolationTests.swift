@@ -84,10 +84,10 @@ class AnimationInterpolationTests: XCTestCase {
 
   // MARK: - Color
 
-  func test_color_interpolatesTheExtendedSRGBComponents() throws {
-    // given: colors of several color spaces, with alpha
+  func test_color_opaque_interpolatesTheExtendedSRGBComponents() throws {
+    // given: opaque colors of several color spaces
     let pairs = try [
-      (red, CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.5)),
+      (red, blue),
       (CGColor(gray: 0.2, alpha: 1), CGColor(colorSpace: unwrap(CGColorSpace(name: CGColorSpace.displayP3)), components: [0, 1, 0, 1]).unwrap()),
     ]
 
@@ -95,10 +95,41 @@ class AnimationInterpolationTests: XCTestCase {
       // when: interpolating a quarter of the way
       let color = try AnimationInterpolation.color(from: from, to: to, progress: 0.25).unwrap()
 
-      // then: the color is in extended sRGB, a quarter of the way component by component, with straight alpha
+      // then: the color is in extended sRGB, a quarter of the way component by component
       expect(color.colorSpace?.name) == CGColorSpace.extendedSRGB
       try expectExtendedSRGBComponents(of: color, toBe: interpolatedExtendedSRGBComponents(from: from, to: to, progress: 0.25))
     }
+  }
+
+  func test_color_translucent_countsByOpacity() throws {
+    // given: an opaque red and a blue with a quarter of the opacity
+    let faintBlue = CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.25)
+
+    // then: halfway, blue counts a quarter as much as red
+    try expectExtendedSRGBComponents(of: AnimationInterpolation.color(from: red, to: faintBlue, progress: 0.5).unwrap(), toBe: [0.8, 0, 0.2, 0.625])
+    try expectExtendedSRGBComponents(of: AnimationInterpolation.color(from: faintBlue, to: red, progress: 0.5).unwrap(), toBe: [0.8, 0, 0.2, 0.625])
+  }
+
+  func test_color_clear_keepsTheOtherColor() throws {
+    // given: a clear color
+    let clear = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0)
+
+    // then: only the opacity of the other color changes
+    try expectExtendedSRGBComponents(of: AnimationInterpolation.color(from: clear, to: red, progress: 0.25).unwrap(), toBe: [1, 0, 0, 0.25])
+    try expectExtendedSRGBComponents(of: AnimationInterpolation.color(from: red, to: clear, progress: 0.25).unwrap(), toBe: [1, 0, 0, 0.75])
+
+    // then: the mix is clear between two clear colors, and past a clear color
+    expect(try AnimationInterpolation.color(from: clear, to: clear, progress: 0.5).unwrap().alpha) == 0
+    expect(try AnimationInterpolation.color(from: red, to: clear, progress: 1.2).unwrap().alpha) == 0
+  }
+
+  func test_color_alphaPastOne_keepsThePremultipliedComponents() throws {
+    // given: a clear color and an opaque one
+    let clear = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0)
+    let orange = CGColor(srgbRed: 0.8, green: 0.4, blue: 0.2, alpha: 1)
+
+    // then: past the opaque color, the color is opaque and its components go on
+    try expectExtendedSRGBComponents(of: AnimationInterpolation.color(from: clear, to: orange, progress: 1.25).unwrap(), toBe: [1, 0.5, 0.25, 1])
   }
 
   func test_color_pattern_isNil() throws {
@@ -158,7 +189,7 @@ class AnimationInterpolationTests: XCTestCase {
       ("cornerRadius", NSNumber(value: 2), NSNumber(value: 18)),
       ("shadowOffset", CGSize(width: 0, height: 8) as AnyObject, CGSize(width: 8, height: -4) as AnyObject),
       ("position", CGPoint(x: 10, y: 20) as AnyObject, CGPoint(x: 50, y: -20) as AnyObject),
-      ("backgroundColor", red, CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.2)),
+      ("backgroundColor", CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 0.2), CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.2)),
       ("backgroundColor", CGColor(gray: 0.2, alpha: 1), CGColor(colorSpace: displayP3, components: [0, 1, 0, 1]).unwrap()),
       ("backgroundColor", CGColor(red: 1, green: 0, blue: 0, alpha: 1), CGColor(colorSpace: extendedSRGB, components: [1.2, -0.1, 0.5, 1]).unwrap()),
       ("backgroundColor", CGColor(colorSpace: linearSRGB, components: [1, 0.5, 0, 1]).unwrap(), blue),
@@ -218,4 +249,51 @@ class AnimationInterpolationTests: XCTestCase {
       }
     }
   }
+
+  #if canImport(AppKit)
+  func test_color_matchesWhatRenders() throws {
+    // colors whose opacity changes too, some of them past the ends of a timing function. `presentation()` reports other
+    // colors for them
+    let overshoot = CAMediaTimingFunction(controlPoints: 0.3, -0.6, 0.6, 1.6)
+    let cases: [(from: CGColor, to: CGColor, timingFunction: CAMediaTimingFunction?)] = [
+      (CGColor(srgbRed: 0, green: 0.4, blue: 1, alpha: 0.3), CGColor(srgbRed: 1, green: 0.2, blue: 0, alpha: 0.8), nil),
+      (CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0), red, nil),
+      (blue, CGColor(srgbRed: 1, green: 0.2, blue: 0, alpha: 0), nil),
+      (CGColor(srgbRed: 0.3, green: 0.4, blue: 0.7, alpha: 0.4), CGColor(srgbRed: 0.7, green: 0.3, blue: 0.4, alpha: 0.8), overshoot),
+      // past an alpha of 1 too
+      (CGColor(srgbRed: 0.3, green: 0.4, blue: 0.7, alpha: 0.4), CGColor(srgbRed: 0.7, green: 0.3, blue: 0.4, alpha: 1), overshoot),
+    ]
+    for testCase in cases {
+      for keyPath in ["backgroundColor", "borderColor"] {
+        // given: a rendered layer whose color animates over 10 s from 100, over black
+        let renderer = try PausedLayerRenderer(time: 100)
+        let layer = renderer.layer
+        let animation = CABasicAnimation(keyPath: keyPath)
+        animation.fromValue = testCase.from
+        animation.toValue = testCase.to
+        animation.timingFunction = testCase.timingFunction
+        animation.beginTime = 100
+        animation.duration = 10
+        animation.fillMode = .both
+        CATransaction.disableAnimations {
+          layer.backgroundColor = nil
+          layer.borderWidth = keyPath == "borderColor" ? 2 : 0
+        }
+        layer.add(animation, forKey: keyPath)
+
+        for fraction in [0.1, 0.25, 0.5, 0.75, 0.9] {
+          // when: moving the timeline
+          renderer.move(to: 100 + 10 * fraction)
+
+          // then: the interpolated color over black is the one that renders
+          let progress = AnimationCurve(animation).progress(atFraction: fraction)
+          let color = try AnimationInterpolation.color(from: testCase.from, to: testCase.to, progress: progress).unwrap().extendedSRGBComponents()
+          for (component, rendered) in zip(color.prefix(3), renderer.renderedColor()) {
+            expect(Double(component * color[3]), "\(keyPath) from \(testCase.from) at \(fraction)").to(beApproximatelyEqual(to: rendered, within: 0.005))
+          }
+        }
+      }
+    }
+  }
+  #endif
 }

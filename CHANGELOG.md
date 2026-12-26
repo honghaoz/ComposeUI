@@ -12,6 +12,7 @@
 - On macOS, `ComposeView` layer-backs a view without a layer as soon as it's made, so a `ViewNode` of an AppKit control, such as `ViewNode<NSSwitch>()`, no longer needs `wantsLayer = true`. ([#334](https://github.com/honghaoz/ComposeUI/pull/334))
 - Fixed dynamic colors, such as system colors, taking the app's light or dark mode instead of the view's own when a `ComposeView` refreshes, such as on a button press. ([#368](https://github.com/honghaoz/ComposeUI/pull/368))
 - Core Animation's timing functions and spring animations can tell their progress at any fraction of the time, with `solveForInput(_:)`. ([#375](https://github.com/honghaoz/ComposeUI/pull/375))
+- Fixed a color jump when an animation that changes both a color and its opacity is interrupted. ([#376](https://github.com/honghaoz/ComposeUI/pull/376))
 
 ### Performance
 
