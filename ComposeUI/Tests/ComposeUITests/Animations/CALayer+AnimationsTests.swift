@@ -859,13 +859,13 @@ class CALayer_AnimationsTests: XCTestCase {
 
   func test_inBeginOrder() {
     // given: animations with their begin times, 0 for one that waits for the commit
-    func order(_ beginTimes: [TimeInterval]) -> [Int] {
+    func order(_ beginTimes: [TimeInterval], at time: TimeInterval = 10) -> [Int] {
       let animations = beginTimes.enumerated().map { index, beginTime in
         let animation = CABasicAnimation(keyPath: "\(index)")
         animation.beginTime = beginTime
         return KeyPathAnimation.direct(animation)
       }
-      return animations.inBeginOrder(at: 10).compactMap { $0.directAnimation?.keyPath.flatMap { Int($0) } }
+      return animations.inBeginOrder(at: time).compactMap { $0.directAnimation?.keyPath.flatMap { Int($0) } }
     }
 
     // then: they're in the order they begin
@@ -879,6 +879,9 @@ class CALayer_AnimationsTests: XCTestCase {
 
     // then: the ones that wait for the commit are after the ones that begin now, and before the ones that begin later
     expect(order([0, 0, 11, 10, 9])) == [4, 3, 0, 1, 2]
+
+    // then: so are they on a timeline at 0, where an animation that begins now has the least begin time that counts
+    expect(order([0, CAAnimation.beginTime(at: 0)], at: 0)) == [1, 0]
   }
 
   func test_anyValue_any() {

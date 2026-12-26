@@ -215,6 +215,24 @@ class CALayer_ShownValueTests: XCTestCase {
     expect(shown.1 as? Double) == 4
   }
 
+  func test_shownValue_sizeAnimationAddedWithoutABeginTime_coversTheRunningResize() throws {
+    // given: a layer 40% through a resize from 100 to 300 points wide
+    let timeline = CALayer()
+    timeline.speed = 0
+    timeline.timeOffset = 10
+    let layer = CALayer()
+    layer.frame = CGRect(x: 0, y: 0, width: 100, height: 10)
+    timeline.addSublayer(layer)
+    layer.animateFrame(to: CGRect(x: 0, y: 0, width: 300, height: 10), timing: .linear(duration: 1))
+    timeline.timeOffset = 10.4
+
+    // when: adding the app's own animation from 300 to 500, without a begin time
+    layer.add(animation(keyPath: "bounds.size", from: CGSize(width: 300, height: 10), to: CGSize(width: 500, height: 10), beginTime: 0), forKey: "own")
+
+    // then: the layer shows the start of that animation
+    expect(layer.shownValue(forKeyPath: "bounds.size") as? CGSize) == CGSize(width: 300, height: 10)
+  }
+
   func test_shownValue_animationBeginningNow_isItsFromValue() throws {
     // given: a layer whose background color animation from red to blue begins at 1000.5
     let layer = CALayer()
@@ -1156,24 +1174,6 @@ class CALayer_ShownValueTests: XCTestCase {
       expect(opacity).to(beApproximatelyEqual(to: isCovered ? 0.1 : 0.8, within: 1e-6))
       expect(renderer.renderedOpacity()).to(beApproximatelyEqual(to: opacity, within: 0.01))
     }
-  }
-
-  func test_shownValue_sizeAnimationAddedWithoutABeginTime_coversTheRunningResize() throws {
-    // given: a layer 40% through a resize from 100 to 300 points wide
-    let timeline = CALayer()
-    timeline.speed = 0
-    timeline.timeOffset = 10
-    let layer = CALayer()
-    layer.frame = CGRect(x: 0, y: 0, width: 100, height: 10)
-    timeline.addSublayer(layer)
-    layer.animateFrame(to: CGRect(x: 0, y: 0, width: 300, height: 10), timing: .linear(duration: 1))
-    timeline.timeOffset = 10.4
-
-    // when: adding the app's own animation from 300 to 500, without a begin time
-    layer.add(animation(keyPath: "bounds.size", from: CGSize(width: 300, height: 10), to: CGSize(width: 500, height: 10), beginTime: 0), forKey: "own")
-
-    // then: the layer shows the start of that animation
-    expect(layer.shownValue(forKeyPath: "bounds.size") as? CGSize) == CGSize(width: 300, height: 10)
   }
 
   func test_shownValue_timingFunctionsPastTheirEnds_matchWhatRenders() throws {

@@ -468,11 +468,12 @@ extension Sequence<KeyPathAnimation> {
   ///   after.
   /// - Returns: The animations.
   func inBeginOrder(at time: TimeInterval) -> InlineFirstArray<KeyPathAnimation> {
+    let commitTime = CAAnimation.beginTime(at: time).nextUp
     var animations = InlineFirstArray<KeyPathAnimation>()
     for animation in self {
       // the animations are nearly always in order, so the place is looked for from the end
       var index = animations.count
-      while index > 0, animation.beginTime(ifPending: time.nextUp) < animations[index - 1].beginTime(ifPending: time.nextUp) {
+      while index > 0, animation.beginTime(ifPending: commitTime) < animations[index - 1].beginTime(ifPending: commitTime) {
         index -= 1
       }
       animations.insert(animation, at: index)
