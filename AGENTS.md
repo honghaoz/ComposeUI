@@ -32,7 +32,12 @@ The render pipeline: a `ComposeView` hosts `ComposeContent`, lays out `ComposeNo
 - `ComposeNode/`: core protocols (`ComposeContent`, `ComposeNode`), sizing (`ComposeNodeSizing`), and `RenderItem/` (renderables, transitions).
 - `ComposeNodes/`: built-in nodes (stacks, label/text, color, padding, frame, ...).
 - `ComposeView/`: the host view, content update pipeline, and renderable pooling.
-- `Animations/`: Core Animation timing, springs, and `CALayer` animation helpers.
+- `Animations/`: Core Animation helpers. The files at its root are the basics that the folders share, such as the defaults and making an animation from a timing.
+  - `Properties/`: `CALayer` functions that animate or retarget a property, frame, path or transform.
+  - `Evaluation/`: what an animation shows at a given time, and the interpolation of its values.
+  - `Timing/`: timing curves and springs.
+  - `Clock/`: the time animations begin at.
+  - `ModelValue/`: reading and setting layer values without animating.
 - `CrossPlatform/`: AppKit/UIKit unification (view/layer typealiases, `BaseView`, `BaseTextView`, scroll view).
 
 # Build, Test, and Development Commands

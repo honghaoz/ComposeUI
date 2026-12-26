@@ -1,5 +1,5 @@
 //
-//  CALayer+PrivateTests.swift
+//  CALayer+InvertsShadowTests.swift
 //  ComposéUI
 //
 //  Created by Honghao Zhang on 7/21/25.
@@ -34,7 +34,7 @@ import ChouTiTest
 
 @testable import ComposeUI
 
-final class CALayerPrivateTests: XCTestCase {
+final class CALayer_InvertsShadowTests: XCTestCase {
 
   func test_invertsShadow() {
     // given: a layer
