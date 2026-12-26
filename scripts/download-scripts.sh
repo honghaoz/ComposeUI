@@ -84,11 +84,18 @@ trap 'rm -rf "$tmp_dir"; if [ -n "$copy_tmp" ]; then rm -f "$copy_tmp"; fi' EXIT
 # higher, and without one the public archive is used
 token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 if [ -n "$token" ]; then
-  curl "${CURL_RETRY[@]}" \
+  # a stale or rejected token would otherwise fail bootstrap, so fall back to the
+  # public archive, which serves the same public repository
+  if ! curl "${CURL_RETRY[@]}" \
     -H "Authorization: Bearer $token" \
     -H "Accept: application/vnd.github+json" \
     "https://api.github.com/repos/honghaoz/ChouTi/tarball/$BRANCH" \
-    -o "$tmp_dir/chouti.tar.gz"
+    -o "$tmp_dir/chouti.tar.gz"; then
+    echo "Warning: authenticated download of ChouTi failed, falling back to the public archive." >&2
+    curl "${CURL_RETRY[@]}" \
+      "https://github.com/honghaoz/ChouTi/archive/refs/heads/$BRANCH.tar.gz" \
+      -o "$tmp_dir/chouti.tar.gz"
+  fi
 else
   curl "${CURL_RETRY[@]}" \
     "https://github.com/honghaoz/ChouTi/archive/refs/heads/$BRANCH.tar.gz" \
