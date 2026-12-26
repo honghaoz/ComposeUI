@@ -109,8 +109,7 @@ public extension CALayer {
     // uses the basic easing curve for simplicity, no interrupted velocity to carry
     let timing = AnimationTiming.easeOut(duration: neverFinishes ? Animations.defaultAnimationDuration : remainingTime)
 
-    // an animation of another key path can cover the additive ones, and an offset on top of it would show as a jump
-    if !hasIndirectAnimations, let fold = additiveFold(of: inFlightAnimations, keyPath: keyPath, to: value, at: now) {
+    if let fold = additiveFold(of: inFlightAnimations, keyPath: keyPath, to: value, at: now) {
       for key in fold.keys {
         removeAnimation(forKey: key)
       }

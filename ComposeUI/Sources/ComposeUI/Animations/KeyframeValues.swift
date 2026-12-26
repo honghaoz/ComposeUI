@@ -77,7 +77,7 @@ struct KeyframeValues {
   /// - Returns: The values, which are one value twice in the discrete mode. `nil` when it isn't evaluated: for key times
   ///   that aren't as many as the mode takes, from 0 to 1, and from the end on with several keyframes there.
   func interval(at time: Double) -> (from: Any, to: Any, progress: Double)? {
-    if values.count == 1 {
+    guard values.count != 1 else {
       // `presentation()` leaves such an animation out, but it shows on screen, whatever its key times
       return (values[0], values[0], 0)
     }

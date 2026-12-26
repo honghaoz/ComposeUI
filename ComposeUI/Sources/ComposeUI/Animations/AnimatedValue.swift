@@ -522,23 +522,20 @@ private struct AnimationEffect {
           AnimationEffect($0, playback: AnimationPlayback(inGroup: animation), keyPath: keyPath, geometryPart: geometryPart)
         }
       })
-      return
-    }
-
-    guard let animation = keyPathAnimation.animation as? CAPropertyAnimation else {
+    } else if let animation = keyPathAnimation.animation as? CAPropertyAnimation {
+      isAdditive = animation.isAdditive
+      switch keyPathAnimation {
+      case .direct:
+        part = geometryPart
+      case .indirect:
+        part = animation.keyPath.flatMap { GeometryPart(keyPath: $0) }
+      }
+      values = Self.values(of: animation, isDirect: keyPathAnimation.directAnimation != nil, part: part, playsOnce: playback.playsOnce)
+    } else {
       isAdditive = false
       part = nil
       values = .unevaluable
-      return
     }
-    isAdditive = animation.isAdditive
-    switch keyPathAnimation {
-    case .direct:
-      part = geometryPart
-    case .indirect:
-      part = animation.keyPath.flatMap { GeometryPart(keyPath: $0) }
-    }
-    values = Self.values(of: animation, isDirect: keyPathAnimation.directAnimation != nil, part: part, playsOnce: playback.playsOnce)
   }
 
   /// Reads the values of an animation.

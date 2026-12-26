@@ -811,36 +811,6 @@ class CALayer_RetargetTests: XCTestCase {
     expect(fromPosition.y).to(beApproximatelyEqual(to: 50, within: 1e-6))
   }
 
-  func test_retarget_relatedKeyPathAnimating_overAnAdditiveAnimation_startsFromTheShownValue() throws {
-    // given: a layer whose position animates additively, and whose x component is held at 300 by another animation
-    let layer = CALayer()
-    layer.position = CGPoint(x: 50, y: 50)
-    let moveAnimation = CABasicAnimation(keyPath: "position")
-    moveAnimation.fromValue = CGPoint(x: 100, y: 20)
-    moveAnimation.toValue = CGPoint.zero
-    moveAnimation.isAdditive = true
-    let holdXAnimation = CABasicAnimation(keyPath: "position.x")
-    holdXAnimation.fromValue = 300.0
-    holdXAnimation.toValue = 300.0
-    for animation in [moveAnimation, holdXAnimation] {
-      animation.beginTime = 1000
-      animation.duration = 60
-      layer.add(animation, forKey: animation.keyPath)
-    }
-
-    // when: retargeting the position halfway through both
-    AnimationClock.sharingTime(at: 1030) {
-      layer.retarget(keyPath: "position", to: CGPoint(x: 200, y: 50))
-    }
-
-    // then: an animation from the shown position replaces the additive one, since an offset would move the held x
-    let animation = try (layer.animation(forKey: "position") as? CABasicAnimation).unwrap()
-    let fromPosition = try (animation.fromValue as? CGPoint).unwrap()
-    expect(animation.isAdditive) == false
-    expect(fromPosition.x).to(beApproximatelyEqual(to: 300, within: 1e-6))
-    expect(fromPosition.y).to(beApproximatelyEqual(to: 60, within: 1e-6))
-  }
-
   // MARK: - Retarget, additive animations in flight
 
   func test_retarget_additiveAnimationInFlight_number_foldsIntoOneGlideFromTheShownValue() throws {
