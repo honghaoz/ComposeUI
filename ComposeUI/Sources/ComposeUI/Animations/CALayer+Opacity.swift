@@ -168,11 +168,11 @@ extension CALayer {
   /// layer still shows the motion it replaced, and this returns that motion's opacity and rate.
   ///
   /// The rate is composed as the opacity is, from each animation's own rate, see
-  /// `composedOpacity(animations:at:rateSamplingInterval:)`. A basic animation that is in flight, a spring among them,
-  /// has the rate of its own motion over a sampling interval, or since it began when that's later. An animation that
-  /// holds its start or its end is at rest, and so is one that began less than a microsecond ago, which has moved too
-  /// little to tell a rate from. A keyframe animation adds its opacity and no rate, since its rate changes at each
-  /// keyframe, which a rate over an interval gets wrong around every one of them.
+  /// `AnimatedValue.number(keyPath:modelValue:keyPathAnimations:at:rateSamplingInterval:)`. A basic animation that is in
+  /// flight, a spring among them, has the rate of its own motion over a sampling interval, or since it began when that's
+  /// later. An animation that holds its start or its end is at rest, and so is one that began less than a microsecond ago,
+  /// which has moved too little to tell a rate from. A keyframe animation adds its opacity and no rate, since its rate
+  /// changes at each keyframe, which a rate over an interval gets wrong around every one of them.
   ///
   /// - Important: An animation that can't be evaluated, see `shownValue(forKeyPath:animations:at:)`, or that gives an
   ///   opacity or a rate that isn't a number, isn't supported. It asserts, and the opacity is the one the presentation
@@ -214,7 +214,7 @@ extension CALayer {
     // an opacity or a rate that isn't a number, as a timing function with control points that aren't finite or values
     // too large to subtract give, counts as one that can't be evaluated, so that a spring always starts from numbers
     let animations = opacityAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }
-    guard let state = composedOpacity(animations: animations, at: now, rateSamplingInterval: RetargetConstants.velocitySamplingInterval),
+    guard let state = AnimatedValue.number(keyPath: "opacity", modelValue: opacity, keyPathAnimations: animations, at: now, rateSamplingInterval: RetargetConstants.velocitySamplingInterval),
           state.value.isFinite, state.rate.isFinite
     else {
       ComposeUI.assertFailure("unsupported in-flight opacity animation among: \(opacityAnimations.map(\.animation))")

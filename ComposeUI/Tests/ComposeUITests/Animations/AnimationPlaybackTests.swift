@@ -178,6 +178,64 @@ class AnimationPlaybackTests: XCTestCase {
     }
   }
 
+  func test_groupTime() {
+    func groupTime(at time: TimeInterval, _ configure: (CABasicAnimation) -> Void = { _ in }) -> TimeInterval? {
+      AnimationPlayback(animation(configure), commitTime: 100).groupTime(at: time)
+    }
+
+    // then: it's the time from the start, with the speed and the repeats, while the group shows
+    expect(groupTime(at: 9) { $0.fillMode = .removed } == nil) == true
+    expect(groupTime(at: 10)) == 0
+    expect(groupTime(at: 11)) == 1
+    expect(groupTime(at: 10.5) { $0.speed = 2 }) == 1
+    expect(groupTime(at: 12.5) { $0.repeatCount = 2 }) == 0.5
+
+    // then: it goes past the ends of the group with a timing function that does
+    let timingFunction = CAMediaTimingFunction(controlPoints: 0.5, -1, 0.5, 2)
+    expect(try unwrap(groupTime(at: 10.4) { $0.timingFunction = timingFunction })) < 0
+    expect(try unwrap(groupTime(at: 11.6) { $0.timingFunction = timingFunction })) > 2
+
+    // then: a kept group that has ended is right before its end, or right after its start when it ends there
+    expect(groupTime(at: 20)).to(beApproximatelyEqual(to: 2 - 1e-6, within: 1e-9))
+    expect(groupTime(at: 20) { $0.autoreverses = true }).to(beApproximatelyEqual(to: 1e-6, within: 1e-9))
+
+    // then: an endless group has none
+    expect(groupTime(at: 11) { $0.duration = .infinity } == nil) == true
+  }
+
+  func test_inGroup() {
+    // given: an animation in a group, without a begin time, which fills after its end and isn't kept
+    let playback = AnimationPlayback(inGroup: animation {
+      $0.beginTime = 0
+      $0.fillMode = .forwards
+      $0.isRemovedOnCompletion = true
+    })
+
+    // then: it begins with the group, and shows after its end
+    expect(playback.progress(at: 0)) == 0
+    expect(playback.progress(at: 1)) == 0.5
+    expect(playback.progress(at: 3)) == 1
+  }
+
+  func test_progressRate() {
+    func rate(at time: TimeInterval, _ configure: (CABasicAnimation) -> Void = { _ in }) -> Double {
+      let playback = AnimationPlayback(animation(configure), commitTime: 100)
+      return playback.progressRate(at: time, progress: playback.progress(at: time) ?? 0, samplingInterval: 0.1)
+    }
+
+    // then: it's the change per second, also when the animation began less than an interval ago
+    expect(rate(at: 11)).to(beApproximatelyEqual(to: 0.5, within: 1e-9))
+    expect(rate(at: 10.05)).to(beApproximatelyEqual(to: 0.5, within: 1e-9))
+    expect(rate(at: 10.5) { $0.speed = 2 }).to(beApproximatelyEqual(to: 1, within: 1e-9))
+
+    // then: an animation that hasn't begun, just began, has ended or repeats is at rest
+    expect(rate(at: 9)) == 0
+    expect(rate(at: 10)) == 0
+    expect(rate(at: 10 + 1e-7)) == 0
+    expect(rate(at: 13)) == 0
+    expect(rate(at: 11) { $0.repeatCount = 2 }) == 0
+  }
+
   #if canImport(AppKit)
   func test_progress_matchesWhatRenders() throws {
     let configurations: [(name: String, configure: (CABasicAnimation) -> Void)] = [

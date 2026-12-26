@@ -90,7 +90,7 @@ public extension CALayer {
       setKeyPathValue(keyPath, value)
       return
     }
-    let (inFlightAnimations, indirectAnimations, endedKeptKeys, now) = animations
+    let (inFlightAnimations, hasIndirectAnimations, endedKeptKeys, now) = animations
 
     // a kept animation that has ended would cover the new value
     for key in endedKeptKeys {
@@ -132,10 +132,10 @@ public extension CALayer {
     } else {
       // replace the in-flight animations with a new one from the value they show to the new value.
       // an animation that changes the key path through another key path keeps running and is part of the start value,
-      // which only then needs the animations in one array
-      let startValue = indirectAnimations.isEmpty
-        ? shownValue(forKeyPath: keyPath, animations: inFlightAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }, at: now)
-        : shownValue(forKeyPath: keyPath, animations: indirectAnimations + inFlightAnimations.map { KeyPathAnimation.direct($0.animation) }, at: now)
+      // which only then reads the layer's animations again, for the order of the ones that begin together
+      let startValue = hasIndirectAnimations
+        ? shownValue(forKeyPath: keyPath, at: now)
+        : shownValue(forKeyPath: keyPath, animations: inFlightAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }, at: now)
       for inFlightAnimation in inFlightAnimations {
         removeAnimation(forKey: inFlightAnimation.key)
       }
@@ -151,7 +151,7 @@ public extension CALayer {
     }
   }
 
-  /// The layer's property animations of the given key path that haven't ended at `now`, its animations that change the
+  /// The layer's property animations of the given key path that haven't ended at `now`, whether animations change the
   /// key path through another key path, the keys of the kept property animations that have ended, and `now`, the
   /// layer's current time.
   ///
@@ -160,18 +160,18 @@ public extension CALayer {
   ///
   /// Returns `nil` when no animation changes the key path, without reading the current time, since reading it converts
   /// the time through the layer tree, and a layer usually has nothing animating.
-  private func inFlightAnimations(forKeyPath keyPath: String, animationKeys: AnimationKeys) -> (animations: InlineFirstArray<InFlightAnimation>, indirectAnimations: [KeyPathAnimation], endedKeptKeys: [String], now: TimeInterval)? {
+  private func inFlightAnimations(forKeyPath keyPath: String, animationKeys: AnimationKeys) -> (animations: InlineFirstArray<InFlightAnimation>, hasIndirectAnimations: Bool, endedKeptKeys: [String], now: TimeInterval)? {
     guard let animations = animationSequence(forKeyPath: keyPath, keys: animationKeys) else {
       return nil
     }
 
     let now = currentTime
     var inFlightAnimations = InlineFirstArray<InFlightAnimation>()
-    var indirectAnimations: [KeyPathAnimation] = []
+    var hasIndirectAnimations = false
     var endedKeptKeys: [String] = []
     for (key, keyPathAnimation) in animations {
       guard let animation = keyPathAnimation.directAnimation else {
-        indirectAnimations.append(keyPathAnimation)
+        hasIndirectAnimations = true
         continue
       }
       ComposeUI.assert(
@@ -185,7 +185,7 @@ public extension CALayer {
         endedKeptKeys.append(key)
       }
     }
-    return (inFlightAnimations, indirectAnimations, endedKeptKeys, now)
+    return (inFlightAnimations, hasIndirectAnimations, endedKeptKeys, now)
   }
 
   /// The in-flight additive animations to fold into one glide to the new value, and the offset of the shown value from
@@ -211,6 +211,16 @@ public extension CALayer {
           let oldValue = AdditiveValue(currentValue),
           oldValue.isSameKind(as: newValue)
     else {
+      return nil
+    }
+
+    switch newValue.kind {
+    case .number,
+         .size,
+         .point:
+      break
+    case .rect:
+      // Core Animation makes the size of an offset to a larger rect positive, so the glide would start on the wrong side
       return nil
     }
 

@@ -712,30 +712,31 @@ class CALayer_RetargetTests: XCTestCase {
   }
 
   func test_retarget_groupAnimatingTheKeyPath_startsFromTheShownValueAndKeepsTheGroup() throws {
-    // given: a hosted red layer whose background color animates to blue, and a group added later that animates it from
+    // given: a red layer whose background color animates to blue, and a group that begins later and animates it from
     // green, so the group's color shows
-    let testWindow = TestWindow()
     let layer = CALayer()
-    layer.frame = CGRect(x: 0, y: 0, width: 50, height: 50)
     let red = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
     let green = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
     let blue = CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
     layer.backgroundColor = red
-    testWindow.layer.addSublayer(layer)
-    CATransaction.flush()
-    expect(layer.presentation()).toEventuallyNot(beNil())
-    layer.animate(keyPath: "backgroundColor", timing: .linear(duration: 60), from: { _ in red }, to: { _ in blue })
-    layer.add(colorGroup(from: green, to: blue), forKey: "tint")
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    let shownColor = try layer.presentation().unwrap().backgroundColor.unwrap()
+    let colorAnimation = CABasicAnimation(keyPath: "backgroundColor")
+    colorAnimation.fromValue = red
+    colorAnimation.toValue = blue
+    colorAnimation.beginTime = 1000
+    colorAnimation.duration = 60
+    layer.add(colorAnimation, forKey: "backgroundColor")
+    let group = colorGroup(from: green, to: blue)
+    group.beginTime = 1001
+    layer.add(group, forKey: "tint")
 
-    // when: retargeting the background color to yellow
-    layer.retarget(keyPath: "backgroundColor", to: CGColor(srgbRed: 1, green: 1, blue: 0, alpha: 1))
+    // when: retargeting the background color to yellow, halfway through the group
+    AnimationClock.sharingTime(at: 1031) {
+      layer.retarget(keyPath: "backgroundColor", to: CGColor(srgbRed: 1, green: 1, blue: 0, alpha: 1))
+    }
 
-    // then: the first animation is replaced by one from the color the layer shows, read from the presentation layer
-    // since the group isn't evaluated, and the group keeps running
+    // then: the first animation is replaced by one from the group's color, and the group keeps running
     let animation = try (layer.animation(forKey: "backgroundColor") as? CABasicAnimation).unwrap()
-    expect(try colorValue(animation.fromValue)) == shownColor
+    try expectExtendedSRGBComponents(of: colorValue(animation.fromValue), toBe: [0, 0.5, 0.5, 1])
     expect(layer.animation(forKey: "tint")) != nil
   }
 
@@ -754,34 +755,60 @@ class CALayer_RetargetTests: XCTestCase {
   }
 
   func test_retarget_relatedKeyPathAnimating_startsFromTheShownValueAndKeepsItsAnimation() throws {
-    // given: a hosted layer whose position animates, and whose x component animates too, added later so it shows
-    let testWindow = TestWindow()
+    // given: a layer whose position animates, and whose x component animates too, which begins later so it shows
     let layer = CALayer()
-    layer.frame = CGRect(x: 0, y: 0, width: 50, height: 50)
-    testWindow.layer.addSublayer(layer)
-    CATransaction.flush()
-    expect(layer.presentation()).toEventuallyNot(beNil())
     let moveAnimation = CABasicAnimation(keyPath: "position")
     moveAnimation.fromValue = CGPoint(x: 0, y: 0)
     moveAnimation.toValue = CGPoint(x: 100, y: 100)
+    moveAnimation.beginTime = 1000
     moveAnimation.duration = 60
     layer.add(moveAnimation, forKey: "position")
     let moveXAnimation = CABasicAnimation(keyPath: "position.x")
     moveXAnimation.fromValue = 300.0
     moveXAnimation.toValue = 400.0
+    moveXAnimation.beginTime = 1015
     moveXAnimation.duration = 60
     layer.add(moveXAnimation, forKey: "move-x")
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    let shownPosition = try layer.presentation().unwrap().position
 
-    // when: retargeting the position
-    layer.retarget(keyPath: "position", to: CGPoint(x: 200, y: 200))
+    // when: retargeting the position halfway through its animation
+    AnimationClock.sharingTime(at: 1030) {
+      layer.retarget(keyPath: "position", to: CGPoint(x: 200, y: 200))
+    }
 
-    // then: the position's animation is replaced by one from the position the layer shows, read from the presentation
-    // layer since the component's animation isn't evaluated, and the component's animation keeps running
+    // then: the position's animation is replaced by one from both animations' position, and the component's animation
+    // keeps running
     let animation = try (layer.animation(forKey: "position") as? CABasicAnimation).unwrap()
-    expect(animation.fromValue as? CGPoint) == shownPosition
+    let fromPosition = try (animation.fromValue as? CGPoint).unwrap()
+    expect(fromPosition.x).to(beApproximatelyEqual(to: 325, within: 1e-6))
+    expect(fromPosition.y).to(beApproximatelyEqual(to: 50, within: 1e-6))
     expect(layer.animation(forKey: "move-x")) != nil
+  }
+
+  func test_retarget_relatedKeyPathAnimating_beginningTogether_startsFromTheShownValue() throws {
+    // given: a layer whose position and x component are animated at the same time, the component last, so it shows
+    let layer = CALayer()
+    let moveAnimation = CABasicAnimation(keyPath: "position")
+    moveAnimation.fromValue = CGPoint(x: 0, y: 0)
+    moveAnimation.toValue = CGPoint(x: 100, y: 100)
+    let moveXAnimation = CABasicAnimation(keyPath: "position.x")
+    moveXAnimation.fromValue = 300.0
+    moveXAnimation.toValue = 400.0
+    for animation in [moveAnimation, moveXAnimation] {
+      animation.beginTime = 1000
+      animation.duration = 60
+      layer.add(animation, forKey: animation.keyPath)
+    }
+
+    // when: retargeting the position halfway through both
+    AnimationClock.sharingTime(at: 1030) {
+      layer.retarget(keyPath: "position", to: CGPoint(x: 200, y: 200))
+    }
+
+    // then: the replacement starts from the component's x
+    let animation = try (layer.animation(forKey: "position") as? CABasicAnimation).unwrap()
+    let fromPosition = try (animation.fromValue as? CGPoint).unwrap()
+    expect(fromPosition.x).to(beApproximatelyEqual(to: 350, within: 1e-6))
+    expect(fromPosition.y).to(beApproximatelyEqual(to: 50, within: 1e-6))
   }
 
   // MARK: - Retarget, additive animations in flight
@@ -1236,6 +1263,29 @@ class CALayer_RetargetTests: XCTestCase {
     // a Core Foundation type can't be checked at runtime, so the cast is forced
     expect(animation.toValue as! CGColor) == Color.green.cgColor // swiftlint:disable:this force_cast
     expect(layer.backgroundColor) == Color.green.cgColor
+  }
+
+  func test_retarget_additiveAnimationInFlight_rect_replaces() throws {
+    // given: a layer whose bounds shrink to 100 wide, additively from 20 more
+    let layer = CALayer()
+    layer.bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let animation = CABasicAnimation(keyPath: "bounds")
+    animation.fromValue = CGRect(x: 0, y: 0, width: 20, height: 0)
+    animation.toValue = CGRect.zero
+    animation.isAdditive = true
+    animation.duration = 100
+    layer.add(animation, forKey: "bounds")
+
+    // when: retargeting the bounds to a larger size
+    layer.retarget(keyPath: "bounds", to: CGRect(x: 0, y: 0, width: 200, height: 100))
+
+    // then: the animation is replaced by one from the shown bounds. an additive one would start from a negative width,
+    // which Core Animation shows as a positive one
+    let replacement = try (layer.animation(forKey: "bounds") as? CABasicAnimation).unwrap()
+    expect(layer.animationKeys()?.count) == 1
+    expect(replacement.isAdditive) == false
+    try expect((replacement.fromValue as? CGRect).unwrap().width).to(beApproximatelyEqual(to: 120, within: 0.1))
+    expect(replacement.toValue as? CGRect) == CGRect(x: 0, y: 0, width: 200, height: 100)
   }
 
   func test_retarget_additiveAnimationInFlight_clampedOpacity_replaces() throws {

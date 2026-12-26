@@ -64,7 +64,7 @@ public enum AnimationInterpolation {
     case (CGPath.typeID, CGPath.typeID):
       return path(from: unsafeDowncast(from, to: CGPath.self), to: unsafeDowncast(to, to: CGPath.self), progress: progress)
     default:
-      if let from = AdditiveValue(from), let to = AdditiveValue(to), from.isSameKind(as: to) {
+      if let from = AdditiveValue(object: from), let to = AdditiveValue(object: to), from.isSameKind(as: to) {
         return (from + (to - from).scaled(by: progress)).value
       } else if let from = from as? CATransform3D, let to = to as? CATransform3D {
         return transform(from: from, to: to, progress: progress).map { NSValue(caTransform3D: $0) }
