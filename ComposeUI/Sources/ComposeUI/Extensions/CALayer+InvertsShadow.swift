@@ -1,5 +1,5 @@
 //
-//  CALayer+Private.swift
+//  CALayer+InvertsShadow.swift
 //  ComposéUI
 //
 //  Created by Honghao Zhang on 7/21/25.
