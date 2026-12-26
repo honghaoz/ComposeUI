@@ -237,6 +237,7 @@ class AnimatedValueTests: XCTestCase {
       ("a color in place of a position", "position", CGPoint.zero, basic("position", from: CGColor(gray: 0, alpha: 1), to: CGColor(gray: 1, alpha: 1))),
       ("sizes in place of an opacity", "opacity", Float(1), basic("opacity", from: CGSize.zero, to: CGSize.zero)),
       ("a property animation without values", "opacity", Float(1), propertyAnimation),
+      ("a basic animation without values", "opacity", Float(1), basic("opacity")),
       ("a by color", "backgroundColor", CGColor(gray: 0, alpha: 1), basic("backgroundColor", from: CGColor(gray: 0, alpha: 1), by: CGColor(gray: 1, alpha: 1))),
       ("a null value in a group", "opacity", Float(1), group([basic("opacity", from: NSNull(), to: 1, beginTime: 0)])),
     ]
@@ -272,8 +273,13 @@ class AnimatedValueTests: XCTestCase {
         // then: they're the same
         let description = "\(testCase.keyPath) at \(time)"
         expect(isUnevaluable(once), description) == isUnevaluable(stored)
-        if case .value(let once) = once, case .value(let stored) = stored {
+        switch (once, stored) {
+        case (.value(let once), .value(let stored)):
           expect(once as? NSObject, description) == stored as? NSObject
+        case (.value, .unevaluable),
+             (.unevaluable, .value),
+             (.unevaluable, .unevaluable):
+          break
         }
       }
     }
@@ -293,10 +299,11 @@ class AnimatedValueTests: XCTestCase {
   }
 
   private func isUnevaluable(_ value: AnimatedValue.Value) -> Bool {
-    if case .unevaluable = value {
-      return true
-    } else {
+    switch value {
+    case .value:
       return false
+    case .unevaluable:
+      return true
     }
   }
 

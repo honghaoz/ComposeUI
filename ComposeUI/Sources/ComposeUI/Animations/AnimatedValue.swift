@@ -53,7 +53,7 @@ public struct AnimatedValue {
     /// An animation that shows can't be evaluated:
     /// - a keyframe animation along a path, in a paced or cubic mode, or with key times that don't fit, see
     ///   `KeyframeValues`
-    /// - a cumulative animation that repeats, or an animation with a value function
+    /// - a cumulative animation that repeats, an animation with a value function, or a basic animation without values
     /// - an animation with values that don't interpolate, see `AnimationInterpolation`
     /// - an animation of a component of the key path, or of a key path that it's a component of, except for the
     ///   components of `position` and `bounds`
@@ -559,6 +559,10 @@ private struct AnimationEffect {
       let from = animation.fromValue
       let to = animation.toValue
       let by = from != nil && to != nil ? nil : animation.byValue
+      guard from != nil || to != nil || by != nil else {
+        // it starts from the value that the layer showed before the last change, which isn't known
+        return .unevaluable
+      }
       let operands = (
         from: from.flatMap { Operand($0, geometryPart: part) },
         to: to.flatMap { Operand($0, geometryPart: part) },
