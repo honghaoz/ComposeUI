@@ -57,10 +57,10 @@ extension CALayer {
   /// The value a key path shows at a time, computed from the model value and the key path's keyed animations, see
   /// `shownValue(forKeyPath:)`.
   ///
-  /// An animation that hasn't been committed yet and has no begin time shows its start. When an animation that shows
-  /// can't be computed, such as a group, one that repeats, or a keyframe animation along a path or in a paced or cubic
-  /// mode, the value is read from `presentation()` instead, which is for the time of the transaction's first
-  /// presentation read, and is `nil` before the layer is first committed.
+  /// An animation that hasn't been committed yet begins at the time, or after its delay. When an animation that shows
+  /// can't be computed, such as a group, or a keyframe animation along a path or in a paced or cubic mode, the value is
+  /// read from `presentation()` instead, which is for the time of the transaction's first presentation read, and is
+  /// `nil` before the layer is first committed.
   ///
   /// - Important: A timing function with control points that aren't finite isn't supported. The value isn't defined
   ///   then, and can be no number.
@@ -118,9 +118,8 @@ extension CALayer {
   ///   - keyPath: The key path.
   ///   - animations: The layer's animations that change the key path, see `animationSequence(forKeyPath:)`.
   ///   - time: The time in the layer's time space, see `currentTime`.
-  /// - Returns: The value. When an animation can't be evaluated, it's the presentation value instead: one that has begun
-  ///   or fills backwards, and has a time offset, repeats or autoreverses, see `hasEvaluableTiming`, or a negative speed,
-  ///   or one that shows and changes the key path through another key path, see `KeyPathAnimation.indirect`, is
+  /// - Returns: The value. When an animation can't be evaluated, it's the presentation value instead: one that shows
+  ///   and adds up its repeats, changes the key path through another key path, see `KeyPathAnimation.indirect`, is
   ///   neither a basic animation from a value to a value nor a keyframe animation of values in the linear or discrete
   ///   mode, whose key times, if any, are as many as the mode takes, from 0 to 1, with one keyframe at 1 once it's at
   ///   its end, has values that don't interpolate, see `AnimationInterpolation`, or has a value function, which only
@@ -256,33 +255,16 @@ extension CALayer {
   }
 }
 
-private extension CAAnimation {
-
-  /// Whether the animation shows its start before it begins.
-  var fillsBackwards: Bool {
-    fillMode == .backwards || fillMode == .both
-  }
-
-  /// Whether the animation shows its end once it has ended: only when it's kept with a forwards fill, as Core Animation
-  /// removes it on completion otherwise.
-  var showsOnceEnded: Bool {
-    !isRemovedOnCompletion && (fillMode == .forwards || fillMode == .both)
-  }
-}
-
 private extension KeyPathAnimation {
 
   /// How the animation affects the value its key path shows at a time.
-  ///
-  /// Whether the animation has begun is decided first, since one that hasn't begun shows nothing without a backwards
-  /// fill, whatever its timing or kind. Whether it has ended depends on its timing, so that's decided once its timing is
-  /// known to be evaluated.
   ///
   /// With a sampling interval, the effect of a basic animation that is in flight has the rate of its progress: the
   /// change of the progress over the interval back from the time, or since the animation began when that's later,
   /// which is the animation's own motion and nothing else. An animation that holds its start or its end is at rest,
   /// and so is one that began less than the shortest interval ago, see `ShownValueConstants`. A keyframe animation has
-  /// no rate, since its rate changes at each keyframe, which a change over an interval gets wrong around every one.
+  /// no rate, since its rate changes at each keyframe, which a change over an interval gets wrong around every one, and
+  /// neither does an animation that repeats, whose progress jumps at each repeat.
   ///
   /// - Parameters:
   ///   - time: The time in the layer's time space, see `CALayer.currentTime`.
@@ -290,46 +272,30 @@ private extension KeyPathAnimation {
   ///     at zero.
   /// - Returns: The effect.
   func effect(at time: TimeInterval, rateSamplingInterval: TimeInterval?) -> AnimationEffect {
-    let animation = animation
-    // the begin time and the speed are read once, since each read is a message to the animation. an unset (zero) begin
-    // time becomes the time of the commit, so the animation has begun
-    let beginTime = animation.beginTime
-    let hasBegun = beginTime == 0 || time >= beginTime
-    // an animation that hasn't begun shows only with a backwards fill, whatever its timing or its speed, which only
-    // sets how it runs once it begins
-    if !hasBegun, !animation.fillsBackwards {
+    let playback = AnimationPlayback(animation, commitTime: time)
+    guard let progress = playback.progress(at: time) else {
       return .noEffect
     }
-    // a negative speed runs the animation backwards from its end once it begins, which isn't evaluated
-    let speed = TimeInterval(animation.speed)
-    guard animation.hasEvaluableTiming, speed >= 0 else {
+    // a cumulative animation adds up its repeats, which isn't evaluated
+    guard playback.playsOnce || directAnimation?.isCumulative != true else {
       return .unevaluable
     }
-    // an animation that has ended shows only when it's kept with a forwards fill
-    let hasEnded = CAAnimation.remainingTime(beginTime: beginTime, duration: animation.duration, speed: speed, at: time) == nil
-    if hasEnded, !animation.showsOnceEnded {
-      return .noEffect
-    }
-    let elapsed = CAAnimation.timeSinceBegin(beginTime: beginTime, speed: speed, at: time)
     if let basicAnimation = directAnimation as? CABasicAnimation {
-      guard basicAnimation.byValue == nil else {
-        return .unevaluable
-      }
-      let curve = AnimationCurve(basicAnimation)
-      let progress = curve.progress(forElapsedTime: elapsed)
+      // with both a from and a to value, Core Animation ignores the by value, and without both it isn't evaluated
       var progressRate = 0.0
-      if let rateSamplingInterval, !hasEnded {
+      if let rateSamplingInterval, playback.playsOnce, time < playback.settleTime {
         // the interval doesn't reach back before the animation began, when it held its start or didn't show, which
-        // isn't its motion. an animation that hasn't begun has no interval, and one that waits for the commit, with an
-        // unset begin time, has run for no time at either end of it, so both are at rest
-        let interval = min(rateSamplingInterval, time - beginTime)
-        if interval >= ShownValueConstants.minimumRateSamplingInterval {
-          progressRate = (progress - curve.progress(forElapsedTime: elapsed - interval * speed)) / interval
+        // isn't its motion. an animation that hasn't begun has no interval, and one that waits for the commit begins at
+        // the time, so both are at rest
+        let elapsed = time - playback.beginTime
+        let interval = min(rateSamplingInterval, elapsed)
+        if interval >= ShownValueConstants.minimumRateSamplingInterval, let earlierProgress = playback.progress(sinceBegin: elapsed - interval) {
+          progressRate = (progress - earlierProgress) / interval
         }
       }
       return .shows(basicAnimation, from: basicAnimation.fromValue, to: basicAnimation.toValue, progress: progress, progressRate: progressRate)
     } else if let keyframeAnimation = directAnimation as? CAKeyframeAnimation {
-      return keyframeAnimation.effect(forElapsedTime: elapsed)
+      return keyframeAnimation.effect(atProgress: progress)
     } else {
       return .unevaluable
     }
@@ -338,8 +304,8 @@ private extension KeyPathAnimation {
 
 private extension CAKeyframeAnimation {
 
-  /// How the animation affects the value its key path shows after an elapsed time at which it shows, see
-  /// `KeyPathAnimation.effect(at:)`.
+  /// How the animation affects the value its key path shows at a progress of its own timing, see
+  /// `KeyPathAnimation.effect(at:rateSamplingInterval:)`.
   ///
   /// The keyframes are looked up as Core Animation looks them up. The linear mode shows between two values, each at its
   /// key time, and the discrete mode shows each value from its key time to the next one, which takes one more key time
@@ -350,11 +316,13 @@ private extension CAKeyframeAnimation {
   ///
   /// It's never inlined, so that the effect of a basic animation, as most animations are, doesn't carry its body.
   ///
-  /// - Parameter elapsed: The animation's elapsed time, see `timeSinceBegin(at:)`.
+  /// - Parameter time: The progress, which is the time that the keyframes are looked up at, from 0 to 1. Where the
+  ///   timing function goes past that, the animation shows its first or its last value, unlike a basic animation, which
+  ///   goes past its values.
   /// - Returns: The effect. It's unevaluable for a path, which replaces the values, for the paced and cubic modes, for
   ///   key times that aren't as many as the mode takes, from 0 to 1, and from the end on with several keyframes there.
   @inline(never)
-  func effect(forElapsedTime elapsed: TimeInterval) -> AnimationEffect {
+  func effect(atProgress time: Double) -> AnimationEffect {
     let isDiscrete: Bool
     switch calculationMode {
     case .linear:
@@ -370,10 +338,6 @@ private extension CAKeyframeAnimation {
     guard let values, values.count > 1 else {
       return .noEffect
     }
-
-    // the animation's own timing function maps the time before the keyframes are looked up. where its output is below 0
-    // or above 1, the animation shows its first or its last value, unlike a basic animation, which goes past its values
-    let time = AnimationCurve(timingFunction: timingFunction, duration: duration).progress(forElapsedTime: elapsed)
 
     let intervalCount = isDiscrete ? values.count : values.count - 1
     var index: Int

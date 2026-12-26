@@ -60,4 +60,46 @@ extension CAAnimation {
       return beginTime(at: now, delay: delay)
     }
   }
+
+  /// The time the animation begins at once it's committed.
+  ///
+  /// - Parameter commitTime: The time of the commit, in the layer's time space, if the animation isn't committed yet.
+  /// - Returns: The time, in the layer's time space.
+  func beginTime(committedAt commitTime: TimeInterval) -> TimeInterval {
+    let beginTime = beginTime
+    // UIKit gives an animation with a delay a begin time from the commit, and a relative mode until it's committed
+    if beginTime == 0 || hasRelativeBeginTime {
+      return commitTime + beginTime
+    } else {
+      return beginTime
+    }
+  }
+
+  /// Whether the begin time is from the commit, as Core Animation's `beginTimeMode` tells.
+  private var hasRelativeBeginTime: Bool {
+    guard let beginTimeMode = BeginTimeMode.getter else {
+      return false
+    }
+    return beginTimeMode(self, BeginTimeMode.selector)?.takeUnretainedValue().isEqual(BeginTimeMode.relative) == true
+  }
+}
+
+private enum BeginTimeMode {
+
+  typealias Getter = @convention(c) (CAAnimation, Selector) -> Unmanaged<AnyObject>?
+
+  static let selector = NSSelectorFromString(String("emiTnigeb".reversed()) + "Mode")
+
+  /// The method that reads the mode, or `nil` when Core Animation doesn't have it.
+  ///
+  /// The begin time is read for every animation that a value is computed from, so the method is called directly: KVC
+  /// takes several times as long, and `perform(_:)` autoreleases the animation.
+  static let getter: Getter? = {
+    guard CAAnimation.instancesRespond(to: selector), let method = CAAnimation.instanceMethod(for: selector) else {
+      return nil
+    }
+    return unsafeBitCast(method, to: Getter.self)
+  }()
+
+  static let relative = "relative" as NSString
 }

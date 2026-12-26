@@ -692,24 +692,21 @@ class CALayer_ShownValueTests: XCTestCase {
     let ellipse = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 100, height: 100), transform: nil)
     let pathAnimation = keyframes(keyPath: "position", values: [CGPoint.zero, CGPoint(x: 10, y: 10)])
     pathAnimation.path = CGPath(rect: CGRect(x: 0, y: 0, width: 10, height: 10), transform: nil)
-    let repeatingKeyframeAnimation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0])
-    repeatingKeyframeAnimation.repeatCount = 2
+    let cumulativeKeyframeAnimation = keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0])
+    cumulativeKeyframeAnimation.repeatCount = 2
+    cumulativeKeyframeAnimation.isCumulative = true
     let keyframeRotation = keyframes(keyPath: "transform", values: [0.0, Double.pi / 2, Double.pi])
     keyframeRotation.valueFunction = CAValueFunction(name: .rotateZ)
-    let byAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
+    let byAnimation = animation(keyPath: "backgroundColor", from: red, to: nil)
     byAnimation.byValue = blue
-    let repeatingAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
-    repeatingAnimation.repeatCount = 2
-    let laterRepeatingAnimation = animation(keyPath: "backgroundColor", from: red, to: blue, beginTime: 1001)
-    laterRepeatingAnimation.repeatCount = 2
-    let reversedAnimation = animation(keyPath: "backgroundColor", from: red, to: blue)
-    reversedAnimation.speed = -1
-    let reversedOpacityAnimation = animation(keyPath: "opacity", from: 0.0, to: 1.0)
-    reversedOpacityAnimation.speed = -1
-    let opacityByAnimation = animation(keyPath: "opacity", from: 0.0, to: 1.0)
+    let cumulativeAnimation = animation(keyPath: "shadowOffset", from: CGSize.zero, to: CGSize(width: 8, height: 4))
+    cumulativeAnimation.repeatCount = 2
+    cumulativeAnimation.isCumulative = true
+    let opacityByAnimation = animation(keyPath: "opacity", from: 0.0, to: nil)
     opacityByAnimation.byValue = 1.0
-    let repeatingOpacityAnimation = animation(keyPath: "opacity", from: 0.0, to: 1.0)
-    repeatingOpacityAnimation.repeatCount = 2
+    let cumulativeOpacityAnimation = animation(keyPath: "opacity", from: 0.0, to: 0.3)
+    cumulativeOpacityAnimation.repeatCount = 2
+    cumulativeOpacityAnimation.isCumulative = true
     let rotation = animation(keyPath: "transform", from: 0.0, to: Double.pi)
     rotation.valueFunction = CAValueFunction(name: .rotateZ)
 
@@ -727,7 +724,7 @@ class CALayer_ShownValueTests: XCTestCase {
       ("two more discrete key times than keyframes", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.2, 0.5, 1, 1], calculationMode: .discrete)),
       ("discrete key times from after 0", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0.1, 0.2, 0.5, 1], calculationMode: .discrete)),
       ("discrete key times to before 1", "borderWidth", keyframes(keyPath: "borderWidth", values: [0.0, 10.0, 30.0], keyTimes: [0, 0.2, 0.5, 0.8], calculationMode: .discrete)),
-      ("repeating keyframes", "borderWidth", repeatingKeyframeAnimation),
+      ("cumulative keyframes", "borderWidth", cumulativeKeyframeAnimation),
       ("keyframes of other kinds", "shadowOffset", keyframes(keyPath: "shadowOffset", values: [1.0, CGSize(width: 8, height: 4)])),
       ("an unresolved keyframe", "backgroundColor", keyframes(keyPath: "backgroundColor", values: [red, NSNull()])),
       ("keyframes with a value function", "transform", keyframeRotation),
@@ -737,10 +734,7 @@ class CALayer_ShownValueTests: XCTestCase {
       ("an unresolved from value", "backgroundColor", animation(keyPath: "backgroundColor", from: NSNull(), to: blue)),
       ("an unresolved to value", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: NSNull())),
       ("no to value", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: nil)),
-      ("a repeat", "backgroundColor", repeatingAnimation),
-      ("a repeat that begins later with a backwards fill", "backgroundColor", laterRepeatingAnimation),
-      ("a negative speed", "backgroundColor", reversedAnimation),
-      ("an opacity at a negative speed", "opacity", reversedOpacityAnimation),
+      ("a cumulative repeat", "shadowOffset", cumulativeAnimation),
       ("values of other kinds", "shadowOffset", animation(keyPath: "shadowOffset", from: 1.0, to: CGSize(width: 8, height: 4))),
       ("a pattern color", "backgroundColor", animation(keyPath: "backgroundColor", from: red, to: patternColor)),
       ("paths of other segments", "shadowPath", animation(keyPath: "shadowPath", from: square, to: ellipse)),
@@ -749,7 +743,7 @@ class CALayer_ShownValueTests: XCTestCase {
       ("an opacity by value", "opacity", opacityByAnimation),
       ("an opacity from a color", "opacity", animation(keyPath: "opacity", from: red, to: 1.0)),
       ("an opacity to a color", "opacity", animation(keyPath: "opacity", from: 0.0, to: red)),
-      ("a repeating opacity", "opacity", repeatingOpacityAnimation),
+      ("a cumulative opacity", "opacity", cumulativeOpacityAnimation),
       ("a value function", "transform", rotation),
       ("a group", "backgroundColor", group(of: [CABasicAnimation(keyPath: "backgroundColor")])),
       ("a group in a group", "backgroundColor", group(of: [group(of: [CABasicAnimation(keyPath: "backgroundColor")])])),
@@ -1173,6 +1167,47 @@ class CALayer_ShownValueTests: XCTestCase {
       let opacity = try Double(unwrap(layer.shownValue(forKeyPath: "opacity", at: 11) as? Float))
       expect(opacity).to(beApproximatelyEqual(to: isCovered ? 0.1 : 0.8, within: 1e-6))
       expect(renderer.renderedOpacity()).to(beApproximatelyEqual(to: opacity, within: 0.01))
+    }
+  }
+
+  func test_shownValue_byValueWithBothOtherValues_matchesWhatRenders() throws {
+    // given: a rendered white layer with an opacity animation from 0.2 to 0.6 over two seconds from 10 that also has a by
+    // value
+    let renderer = try PausedLayerRenderer(time: 10)
+    let animation = animation(keyPath: "opacity", from: 0.2, to: 0.6, beginTime: 10)
+    animation.byValue = 0.8
+    animation.isRemovedOnCompletion = false
+    renderer.layer.add(animation, forKey: "opacity")
+
+    for (time, opacity) in [(10.5, 0.3), (11, 0.4), (11.5, 0.5)] {
+      // when: moving the timeline
+      renderer.move(to: time)
+
+      // then: the by value is ignored, also on a layer without a presentation layer to fall back to
+      let layer = CALayer()
+      layer.add(animation, forKey: "opacity")
+      expect(renderer.renderedOpacity(), "\(time)").to(beApproximatelyEqual(to: opacity, within: 0.01))
+      expect(try Double(unwrap(layer.shownValue(forKeyPath: "opacity", at: time) as? Float)), "\(time)").to(beApproximatelyEqual(to: opacity, within: 1e-6))
+    }
+  }
+
+  func test_shownValue_steppedKeyframesThatEndOnAStep_matchWhatRenders() throws {
+    // given: a rendered white layer with stepped opacity keyframes over two seconds from 10 that are kept once they end
+    // after half of their duration, as the second value would begin
+    let renderer = try PausedLayerRenderer(time: 10)
+    let animation = keyframes(keyPath: "opacity", values: [0.2, 0.6], calculationMode: .discrete, beginTime: 10)
+    animation.repeatCount = 0.5
+    animation.fillMode = .both
+    animation.isRemovedOnCompletion = false
+    renderer.layer.add(animation, forKey: "opacity")
+
+    for time in [10.5, 11, 12] {
+      // when: moving the timeline
+      renderer.move(to: time)
+
+      // then: the first value shows, also once the animation has ended
+      expect(renderer.renderedOpacity(), "\(time)").to(beApproximatelyEqual(to: 0.2, within: 0.01))
+      expect(renderer.layer.shownValue(forKeyPath: "opacity", at: time) as? Float, "\(time)") == 0.2
     }
   }
 

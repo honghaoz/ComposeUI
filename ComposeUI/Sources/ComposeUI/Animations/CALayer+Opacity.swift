@@ -198,12 +198,15 @@ extension CALayer {
 
     // an animation added at the current time, or waiting for the commit, begins now, so the layer still shows the motion
     // it replaced
-    if opacityAnimations.count == 1,
-       opacityAnimations[0].animation.beginTime == 0 || opacityAnimations[0].animation.beginTime == CAAnimation.beginTime(at: now),
-       let replacedOpacity = opacityAnimations[0].animation.value(forKey: RetargetConstants.replacedOpacityKey) as? Float,
-       let replacedVelocity = opacityAnimations[0].animation.value(forKey: RetargetConstants.replacedVelocityKey) as? Double
-    {
-      return (replacedOpacity, replacedVelocity)
+    if opacityAnimations.count == 1 {
+      let animation = opacityAnimations[0].animation
+      let beginTime = animation.beginTime
+      if beginTime == 0 || beginTime == CAAnimation.beginTime(at: now),
+         let replacedOpacity = animation.value(forKey: RetargetConstants.replacedOpacityKey) as? Float,
+         let replacedVelocity = animation.value(forKey: RetargetConstants.replacedVelocityKey) as? Double
+      {
+        return (replacedOpacity, replacedVelocity)
+      }
     }
 
     // an animation that changes the opacity through another key path isn't among the opacity animations, since the new

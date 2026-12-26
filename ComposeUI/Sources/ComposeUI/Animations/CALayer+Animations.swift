@@ -473,24 +473,12 @@ extension Sequence<KeyPathAnimation> {
     for animation in self {
       // the animations are nearly always in order, so the place is looked for from the end
       var index = animations.count
-      while index > 0, animation.beginTime(ifPending: commitTime) < animations[index - 1].beginTime(ifPending: commitTime) {
+      while index > 0, animation.animation.beginTime(committedAt: commitTime) < animations[index - 1].animation.beginTime(committedAt: commitTime) {
         index -= 1
       }
       animations.insert(animation, at: index)
     }
     return animations
-  }
-}
-
-private extension KeyPathAnimation {
-
-  /// The time the animation begins at.
-  ///
-  /// - Parameter commitTime: The time for an animation that waits for the commit.
-  /// - Returns: The time, in the layer's time space.
-  func beginTime(ifPending commitTime: TimeInterval) -> TimeInterval {
-    let beginTime = animation.beginTime
-    return beginTime == 0 ? commitTime : beginTime
   }
 }
 

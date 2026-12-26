@@ -1,0 +1,163 @@
+//
+//  AnimationPlayback.swift
+//  ComposéUI
+//
+//  Created by Honghao Zhang on 12/25/26.
+//  Copyright © 2024 Honghao Zhang.
+//
+//  MIT License
+//
+//  Copyright (c) 2024 Honghao Zhang (github.com/honghaoz)
+//
+//  Permission is hereby granted, free of charge, to any person obtaining a copy
+//  of this software and associated documentation files (the "Software"), to
+//  deal in the Software without restriction, including without limitation the
+//  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+//  sell copies of the Software, and to permit persons to whom the Software is
+//  furnished to do so, subject to the following conditions:
+//
+//  The above copyright notice and this permission notice shall be included in
+//  all copies or substantial portions of the Software.
+//
+//  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+//  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+//  IN THE SOFTWARE.
+//
+
+import QuartzCore
+
+/// The playback of an animation on its layer's timeline, read from the animation once: when it begins and settles, and
+/// how far along it is at any time, past or future, with its speed, time offset, repeats and fills.
+@_spi(Private)
+public struct AnimationPlayback {
+
+  /// The time the animation begins at, in its layer's time space.
+  public let beginTime: TimeInterval
+
+  /// The time after which the animation shows the same: its end, or its begin when it's paused. Infinite for an animation
+  /// that never ends.
+  public let settleTime: TimeInterval
+
+  /// Whether the animation plays its duration once from its start, without a time offset, repeats or a way back.
+  var playsOnce: Bool {
+    cycleCount == 1 && cycleOffset == 0
+  }
+
+  private let curve: AnimationCurve
+  private let speed: Double
+
+  /// The time from the begin to the end, infinite for an animation that never ends.
+  private let runningTime: TimeInterval
+
+  /// How many times the animation plays its duration, where each way of an autoreversing one counts.
+  private let cycleCount: Double
+
+  /// The time offset, in cycles.
+  private let cycleOffset: Double
+
+  private let autoreverses: Bool
+  private let showsBeforeBegin: Bool
+  private let showsAfterEnd: Bool
+
+  /// Reads the playback of an animation.
+  ///
+  /// - Parameters:
+  ///   - animation: The animation.
+  ///   - commitTime: The time of the commit, in the layer's time space, which an animation that isn't committed yet
+  ///     begins at, or after with a delay.
+  public init(_ animation: CAAnimation, commitTime: TimeInterval) {
+    curve = AnimationCurve(animation)
+    beginTime = animation.beginTime(committedAt: commitTime)
+    speed = Double(animation.speed)
+    autoreverses = animation.autoreverses
+    // the fill modes are compared as objects, since `==` bridges both to strings every time
+    let fillMode = animation.fillMode as AnyObject
+    let fillsBothSides = fillMode.isEqual(Constants.bothFillMode)
+    showsBeforeBegin = fillsBothSides || fillMode.isEqual(Constants.backwardsFillMode)
+    // Core Animation removes an animation once it ends, whatever its fill, unless it's kept
+    showsAfterEnd = (fillsBothSides || fillMode.isEqual(Constants.forwardsFillMode)) && !animation.isRemovedOnCompletion
+
+    let duration = curve.duration
+    guard duration > 0 else {
+      cycleCount = 0
+      cycleOffset = 0
+      runningTime = 0
+      settleTime = beginTime
+      return
+    }
+    cycleOffset = animation.timeOffset / duration
+    let repeatDuration = animation.repeatDuration
+    if repeatDuration > 0 {
+      cycleCount = repeatDuration / duration
+    } else {
+      let repeatCount = animation.repeatCount
+      cycleCount = (repeatCount > 0 ? Double(repeatCount) : 1) * (autoreverses ? 2 : 1)
+    }
+    let playedTime = repeatDuration > 0 ? repeatDuration : duration * cycleCount
+    if speed == 0 || CAAnimation.neverFinishes(duration: playedTime) {
+      runningTime = .infinity
+    } else {
+      runningTime = playedTime / abs(speed)
+    }
+    settleTime = speed == 0 ? beginTime : beginTime + runningTime
+  }
+
+  /// The animation's progress from its first value (0) to its last (1) at a time, see `AnimationCurve`.
+  ///
+  /// - Parameter time: The time, in the layer's time space.
+  /// - Returns: The progress, or `nil` while the animation doesn't show: before it begins or after it ends, without a
+  ///   fill.
+  public func progress(at time: TimeInterval) -> Double? {
+    progress(sinceBegin: time - beginTime)
+  }
+
+  /// The animation's progress at a time from its begin, see `progress(at:)`.
+  ///
+  /// A time from the begin is exact, unlike one in the layer's time space, which rounds at the magnitude of a media time.
+  ///
+  /// - Parameter elapsed: The time since the animation began, negative before it begins.
+  /// - Returns: The progress, or `nil` while the animation doesn't show.
+  func progress(sinceBegin elapsed: TimeInterval) -> Double? {
+    let hasEnded = elapsed >= runningTime
+    guard hasEnded ? showsAfterEnd : elapsed >= 0 || showsBeforeBegin else {
+      return nil
+    }
+    guard curve.duration > 0 else {
+      return 1
+    }
+
+    // an animation that has ended shows right before its end, not the start of a next cycle or a next discrete value
+    let playedCycles = min(max(elapsed, 0) * abs(speed) / curve.duration, cycleCount - Constants.cycleTolerance)
+    // the time offset moves what shows, not when the animation begins and ends, so it can show a later cycle. a negative
+    // speed plays the cycles backwards from there
+    let position = cycleOffset + (speed < 0 ? -playedCycles : playedCycles)
+    let cycle = position.rounded(.down)
+    var fraction = position - cycle
+    if hasEnded {
+      // the end of a cycle is exact
+      if fraction < 2 * Constants.cycleTolerance {
+        fraction = 0
+      } else if fraction > 1 - 2 * Constants.cycleTolerance {
+        fraction = 1
+      }
+    }
+    let isReversed = autoreverses && cycle.truncatingRemainder(dividingBy: 2) != 0
+    return curve.progress(atFraction: isReversed ? 1 - fraction : fraction)
+  }
+
+  // MARK: - Constants
+
+  private enum Constants {
+
+    /// The time from what an ended animation shows to its end, in cycles, too short to be seen.
+    static let cycleTolerance = 1e-9
+
+    static let backwardsFillMode = CAMediaTimingFillMode.backwards as AnyObject
+    static let forwardsFillMode = CAMediaTimingFillMode.forwards as AnyObject
+    static let bothFillMode = CAMediaTimingFillMode.both as AnyObject
+  }
+}

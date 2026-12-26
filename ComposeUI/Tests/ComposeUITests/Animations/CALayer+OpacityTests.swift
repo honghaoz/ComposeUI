@@ -547,6 +547,7 @@ class CALayer_OpacityTests: XCTestCase {
     }
     // an animation that can't be evaluated, which ended at 1000
     let byValueAnimation = basicAnimation(from: 0, to: 1, beginTime: 999)
+    byValueAnimation.toValue = nil
     byValueAnimation.byValue = 1.0
     // a fade in from 0 over 10 s, halfway at 1000, rising at 0.1 per second
     let fade = basicAnimation(from: -1, to: 0, beginTime: 995)
@@ -557,6 +558,8 @@ class CALayer_OpacityTests: XCTestCase {
     pausedAnimation.speed = 0
     let fastAnimation = basicAnimation(from: 0, to: 0.6, beginTime: 999.9)
     fastAnimation.speed = 2
+    let repeatedAnimation = basicAnimation(from: 0, to: 0.6, beginTime: 999)
+    repeatedAnimation.repeatCount = 2
     // keyframes from 0.2 to 0.6 over 2 s from 999, halfway at 1000, under an additive animation from -0.1 over a second
     // from 999.5, halfway at 1000, rising at 0.1 per second
     let keyframeAnimation = CAKeyframeAnimation(keyPath: "opacity")
@@ -576,6 +579,7 @@ class CALayer_OpacityTests: XCTestCase {
       ("an animation that waits for the commit to begin", 1, [basicAnimation(from: 0.5, to: 1, beginTime: 0)], 1000, 0.5, 0),
       ("a paused animation", 1, [pausedAnimation], 1000, 0.2, 0),
       ("an animation at twice the speed", 1, [fastAnimation], 1000, 0.12, 1.2),
+      ("an animation a millisecond after it repeats", 1, [repeatedAnimation], 1000.001, 0.0006, 0),
       ("an animation in flight over a keyframe animation", 1, [keyframeAnimation, animationOverKeyframes], 1000, 0.35, 0.1),
       ("an animation a millisecond before it ends", 0.5, [basicAnimation(from: 0, to: 0.6, beginTime: 999)], 999.999, 0.5994, 0.6),
       ("an animation that ended a millisecond ago, on another value than the model's", 0.5, [basicAnimation(from: 0, to: 1, beginTime: 999)], 1000.001, 0.5, 0),
@@ -717,7 +721,7 @@ class CALayer_OpacityTests: XCTestCase {
   }
 
   func test_interruptedOpacityState_unevaluableAnimation_assertsAndIsThePresentationOpacity() throws {
-    // given: a hosted layer at 0.5 with a repeating animation that holds 0.2, which can't be evaluated, and shows it
+    // given: a hosted layer at 0.5 with a cumulative animation that holds 0.2, which can't be evaluated, and shows it
     let testWindow = TestWindow()
     let layer = CALayer()
     layer.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
@@ -728,6 +732,7 @@ class CALayer_OpacityTests: XCTestCase {
     animation.toValue = 0.2
     animation.duration = 100
     animation.repeatCount = 2
+    animation.isCumulative = true
     layer.add(animation, forKey: "opacity")
     CATransaction.flush()
     expect(layer.presentation()?.opacity).toEventually(beEqual(to: 0.2))
@@ -783,11 +788,12 @@ class CALayer_OpacityTests: XCTestCase {
   }
 
   func test_interruptedOpacityState_unevaluableAnimation_withoutPresentation_isTheModelOpacity() throws {
-    let repeatingAnimation = CABasicAnimation(keyPath: "opacity")
-    repeatingAnimation.fromValue = 0.2
-    repeatingAnimation.toValue = 0.2
-    repeatingAnimation.duration = 100
-    repeatingAnimation.repeatCount = 2
+    let cumulativeAnimation = CABasicAnimation(keyPath: "opacity")
+    cumulativeAnimation.fromValue = 0.2
+    cumulativeAnimation.toValue = 0.2
+    cumulativeAnimation.duration = 100
+    cumulativeAnimation.repeatCount = 2
+    cumulativeAnimation.isCumulative = true
     // an animation in flight whose timing function gives no number
     let notFiniteAnimation = CABasicAnimation(keyPath: "opacity")
     notFiniteAnimation.fromValue = 0.2
@@ -808,7 +814,7 @@ class CALayer_OpacityTests: XCTestCase {
     overflowingAnimation.beginTime = 1000 - 0x1p-17
 
     let cases: [(name: String, animation: CAPropertyAnimation)] = [
-      ("a repeating animation", repeatingAnimation),
+      ("a cumulative animation", cumulativeAnimation),
       ("an animation with a timing function that isn't finite", notFiniteAnimation),
       ("a keyframe animation with a timing function that isn't finite", notFiniteKeyframes),
       ("an animation with a rate that isn't finite", overflowingAnimation),
