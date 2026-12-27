@@ -1668,7 +1668,7 @@ open class ComposeView: BaseScrollView {
 
             self.removingRenderableMap.removeValue(forKey: removingKey)
 
-            removeBlock(self)
+            self.performWithOwnAppearance { removeBlock(self) }
 
             #if DEBUG
             debug?.onEvent(.renderDidRemoveRenderable(item: oldRenderableItem, renderable: oldRenderable))
@@ -1941,7 +1941,14 @@ open class ComposeView: BaseScrollView {
             //
             // insert: [-------------------] setting frame to frame1
             // reuse:        [-----]         during the insert transition, the renderable's frame is updated to frame2
-            renderableItem.performDidInsert(renderable, renderableInsertContext)
+            let performDidInsert = { renderableItem.performDidInsert(renderable, renderableInsertContext) }
+
+            // the transition can complete after the pass, outside the view's appearance, or after the view is released
+            if let self {
+              self.performWithOwnAppearance(performDidInsert)
+            } else {
+              performDidInsert()
+            }
 
             #if DEBUG
             self?.debug?.onEvent(.renderDidInsertRenderable(item: renderableItem, renderable: renderable))
