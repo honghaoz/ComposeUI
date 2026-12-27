@@ -48,24 +48,28 @@ extension CALayer {
   /// - Parameter keyPath: The animated key path.
   /// - Returns: The property animations animating `keyPath`, in the layer's animation key order.
   func propertyAnimations(forKeyPath keyPath: String) -> [CAPropertyAnimation] {
-    keyedPropertyAnimations(forKeyPath: keyPath).map(\.animation)
+    keyedPropertyAnimations(forKeyPath: keyPath).animations.map(\.animation)
   }
 
-  /// The layer's property animations animating the given key path, with their keys.
+  /// The layer's property animations animating the given key path, with their keys, and whether others loop on top of
+  /// them, which aren't among them, see `KeyPathAnimation.looping`.
   ///
   /// - Parameter keyPath: The animated key path.
   /// - Returns: The property animations animating `keyPath` and their keys, in the layer's animation key order.
-  func keyedPropertyAnimations(forKeyPath keyPath: String) -> InlineFirstArray<(key: String, animation: CAPropertyAnimation)> {
+  func keyedPropertyAnimations(forKeyPath keyPath: String) -> KeyedPropertyAnimations {
     var keyedAnimations = InlineFirstArray<(key: String, animation: CAPropertyAnimation)>()
+    var hasLoops = false
     guard let animations = animationSequence(forKeyPath: keyPath) else {
-      return keyedAnimations
+      return (keyedAnimations, hasLoops)
     }
     for (key, animation) in animations {
       if let directAnimation = animation.directAnimation {
         keyedAnimations.append((key, directAnimation))
+      } else if animation.isLooping {
+        hasLoops = true
       }
     }
-    return keyedAnimations
+    return (keyedAnimations, hasLoops)
   }
 
   /// Removes the layer's property animations animating the given key path, leaving other animations alone.
@@ -124,6 +128,10 @@ extension CALayer {
     return keys.map { AnimationKeys($0) }
   }
 }
+
+/// The property animations of a key path, with their keys, and whether others loop on top of them, see
+/// `CALayer.keyedPropertyAnimations(forKeyPath:)`.
+typealias KeyedPropertyAnimations = (animations: InlineFirstArray<(key: String, animation: CAPropertyAnimation)>, hasLoops: Bool)
 
 /// The Objective-C message of `CALayer`'s `animationKeys()`, declared with Core Animation's array of keys as it is
 /// instead of bridged to a Swift array of strings, see `CALayer.unbridgedAnimationKeys`.

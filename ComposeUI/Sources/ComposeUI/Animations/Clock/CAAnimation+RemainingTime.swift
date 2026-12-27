@@ -41,9 +41,10 @@ extension CAAnimation {
   /// `timeOffset`, `repeatCount`, `repeatDuration` and `autoreverses` aren't accounted for.
   ///
   /// - Parameter now: The layer's current time, see `CALayer.currentTime`.
-  /// - Returns: The remaining time, or `nil` when the animation has ended.
+  /// - Returns: The remaining time, infinite for an animation that never finishes, or `nil` when it has ended.
   func remainingTime(at now: TimeInterval) -> TimeInterval? {
-    Self.remainingTime(beginTime: beginTime, duration: duration, speed: TimeInterval(speed), at: now)
+    let duration = duration
+    return Self.neverFinishes(duration: duration) ? .infinity : Self.remainingTime(beginTime: beginTime, duration: duration, speed: TimeInterval(speed), at: now)
   }
 
   /// The time an animation of the given timing has left at a moment.

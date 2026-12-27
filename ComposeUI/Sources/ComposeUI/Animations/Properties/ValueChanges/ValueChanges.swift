@@ -121,6 +121,11 @@ struct ValueChanges {
     return offset
   }
 
+  /// What the changes add at a time from now.
+  func sum(at time: TimeInterval, now: TimeInterval, zero: AdditiveValue, beforeLanding: Bool = false) -> AdditiveValue {
+    changes.reduce(zero) { $0 + $1.offset.scaled(by: $1.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding)) }
+  }
+
   /// The additive keyframes that show the changes, from now until every change has landed.
   ///
   /// They hold the sum of the changes as it is, since Core Animation keeps the value that they give in the range.
@@ -132,11 +137,7 @@ struct ValueChanges {
     var values: [Any] = []
     var keyTimes: [NSNumber] = []
     func addKeyframe(at time: TimeInterval, beforeLanding: Bool = false) {
-      var sum = changes[0].offset.zero
-      for change in changes {
-        sum += change.offset.scaled(by: change.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding))
-      }
-      values.append(sum.value)
+      values.append(sum(at: time, now: now, zero: changes[0].offset.zero, beforeLanding: beforeLanding).value)
       keyTimes.append(NSNumber(value: time / duration))
     }
 

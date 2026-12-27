@@ -46,6 +46,8 @@ public extension CALayer {
   ///   `opacity` and `shadowOpacity` are replaced too, since the render server clamps them after each animation and
   ///   stacked animations wouldn't compose on screen.
   ///
+  /// An additive animation that repeats or reverses keeps running on top of the value.
+  ///
   /// A folded or replaced animation is removed, and so is a `cornerRadius` spring that plays on in the sum, so its
   /// delegate is told it stopped before finishing.
   ///
@@ -91,7 +93,7 @@ public extension CALayer {
     #if DEBUG && !COMPOSEUI_BENCHMARK
     warnOfUnsupportedAnimation(ofKeyPath: keyPath)
     #endif
-    let (inFlightAnimations, hasIndirectAnimations, endedKeptKeys, now) = animations
+    let (inFlightAnimations, hasIndirectAnimations, hasLoops, endedKeptKeys, now) = animations
 
     // a kept animation that has ended would cover the new value
     for key in endedKeptKeys {
@@ -104,17 +106,15 @@ public extension CALayer {
       return
     }
 
-    // an animation that never finishes has no landing to glide to, so the glide takes the default duration instead of forever
-    let neverFinishes = inFlightAnimations.contains(where: { CAAnimation.neverFinishes(duration: $0.animation.duration) })
-
+    // an animation that never finishes has no landing to glide to, so the glide takes the default duration instead of forever.
     // uses the basic easing curve for simplicity, no interrupted velocity to carry
-    let timing = AnimationTiming.easeOut(duration: neverFinishes ? Animations.defaultAnimationDuration : remainingTime)
+    let timing = AnimationTiming.easeOut(duration: remainingTime.isFinite ? remainingTime : Animations.defaultAnimationDuration)
 
     // the opacities, which Core Animation keeps in a range too, are replaced, as their animated updates replace them
     let range = AnimatedValueRange(keyPath: keyPath)
     if range == .positive, !hasIndirectAnimations {
       let animations = inFlightAnimations.lazy.map { (key: $0.key, animation: $0.animation) }
-      if retargetOverlapping(keyPath: keyPath, to: value, timing: timing, animations: animations, at: now) {
+      if retargetOverlapping(keyPath: keyPath, to: value, timing: timing, animations: animations, hasLoops: hasLoops, at: now) {
         return
       }
     }
@@ -140,9 +140,11 @@ public extension CALayer {
         updateAnimation: { $0.isAdditive = true }
       )
     } else {
-      // replace the in-flight animations with a new one from the value they show to the new value.
+      // replace the in-flight animations with a new one from the value they show to the new value, which adds to the ones
+      // that loop instead of covering them.
       // an animation that changes the key path through another key path keeps running and is part of the start value,
       // which only then reads the layer's animations again, for the order of the ones that begin together
+      let offsetOverLoops = hasLoops ? offsetOverLoops(forKeyPath: keyPath, to: value, at: now) : nil
       let startValue = hasIndirectAnimations
         ? shownValue(forKeyPath: keyPath, at: now)
         : shownValue(forKeyPath: keyPath, animations: inFlightAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }, at: now)
@@ -155,22 +157,24 @@ public extension CALayer {
       animate(
         keyPath: keyPath,
         timing: timing,
-        from: { _ in startValue ?? NSNull() },
-        to: { _ in value }
+        from: { _ in offsetOverLoops?.value ?? startValue ?? NSNull() },
+        to: { _ in offsetOverLoops?.zero.value ?? value },
+        model: { _ in value },
+        updateAnimation: offsetOverLoops == nil ? nil : { $0.isAdditive = true }
       )
     }
   }
 
   /// The layer's property animations of the given key path that haven't ended at `now`, whether animations change the
-  /// key path through another key path, the keys of the kept property animations that have ended, and `now`, the
-  /// layer's current time.
+  /// key path through another key path, whether additive ones loop, the keys of the kept property animations that have
+  /// ended, and `now`, the layer's current time.
   ///
   /// An animation that changes the key path through another key path, see `KeyPathAnimation.indirect`, isn't one of the
   /// in-flight animations, since it's there for the other key path, so the retarget neither folds nor removes it.
   ///
   /// Returns `nil` when no animation changes the key path, without reading the current time, since reading it converts
   /// the time through the layer tree, and a layer usually has nothing animating.
-  private func inFlightAnimations(forKeyPath keyPath: String, animationKeys: AnimationKeys) -> (animations: InlineFirstArray<InFlightAnimation>, hasIndirectAnimations: Bool, endedKeptKeys: [String], now: TimeInterval)? {
+  private func inFlightAnimations(forKeyPath keyPath: String, animationKeys: AnimationKeys) -> (animations: InlineFirstArray<InFlightAnimation>, hasIndirectAnimations: Bool, hasLoops: Bool, endedKeptKeys: [String], now: TimeInterval)? {
     guard let animations = animationSequence(forKeyPath: keyPath, keys: animationKeys) else {
       return nil
     }
@@ -178,10 +182,15 @@ public extension CALayer {
     let now = currentTime
     var inFlightAnimations = InlineFirstArray<InFlightAnimation>()
     var hasIndirectAnimations = false
+    var hasLoops = false
     var endedKeptKeys: [String] = []
     for (key, keyPathAnimation) in animations {
       guard let animation = keyPathAnimation.directAnimation else {
-        hasIndirectAnimations = true
+        if keyPathAnimation.isLooping {
+          hasLoops = true
+        } else {
+          hasIndirectAnimations = true
+        }
         continue
       }
       if let remainingTime = animation.remainingTime(at: now) {
@@ -190,7 +199,7 @@ public extension CALayer {
         endedKeptKeys.append(key)
       }
     }
-    return (inFlightAnimations, hasIndirectAnimations, endedKeptKeys, now)
+    return (inFlightAnimations, hasIndirectAnimations, hasLoops, endedKeptKeys, now)
   }
 
   /// The in-flight additive animations to fold into one glide to the new value, and the offset of the shown value from

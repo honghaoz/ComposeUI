@@ -41,6 +41,10 @@ enum KeyPathAnimation {
   /// `bounds.size`, or a group with an animation of the key path or of such a key path, at any depth.
   case indirect(CAAnimation)
 
+  /// An additive property animation of the key path that repeats or reverses. It keeps running on top of the value when
+  /// the key path changes, since ComposeUI's own animations play once.
+  case looping(CAPropertyAnimation)
+
   /// Tells how an animation changes what a key path shows.
   ///
   /// - Parameters:
@@ -50,7 +54,9 @@ enum KeyPathAnimation {
   init?(_ animation: CAAnimation, keyPath: String) {
     if let propertyAnimation = animation as? CAPropertyAnimation, let animatedKeyPath = propertyAnimation.keyPath {
       if animatedKeyPath == keyPath {
-        self = .direct(propertyAnimation)
+        // an additive transform multiplies, and a change of the transform starts from all of its animations
+        let isLooping = propertyAnimation.isAdditive && propertyAnimation.repeats && keyPath != "transform"
+        self = isLooping ? .looping(propertyAnimation) : .direct(propertyAnimation)
       } else if Self.isKeyPath(animatedKeyPath, aComponentOf: keyPath) || Self.isKeyPath(keyPath, aComponentOf: animatedKeyPath) {
         self = .indirect(propertyAnimation)
       } else {
@@ -66,7 +72,8 @@ enum KeyPathAnimation {
   /// The animation.
   var animation: CAAnimation {
     switch self {
-    case .direct(let animation):
+    case .direct(let animation),
+         .looping(let animation):
       return animation
     case .indirect(let animation):
       return animation
@@ -90,16 +97,33 @@ enum KeyPathAnimation {
       let copy = animation.copy() as! CAAnimation // swiftlint:disable:this force_cast
       copy.beginTime = CAAnimation.beginTime(at: now)
       return .indirect(copy)
+    case .looping(let animation):
+      let copy = animation.copy() as! CAPropertyAnimation // swiftlint:disable:this force_cast
+      copy.beginTime = CAAnimation.beginTime(at: now)
+      return .looping(copy)
     }
   }
 
-  /// The property animation of the key path, or `nil` for an animation that changes it through another key path.
+  /// The property animation of the key path that a change of the key path takes over, or `nil` for an animation that keeps
+  /// running.
   var directAnimation: CAPropertyAnimation? {
     switch self {
     case .direct(let animation):
       return animation
-    case .indirect:
+    case .indirect,
+         .looping:
       return nil
+    }
+  }
+
+  /// Whether the animation is an additive one that loops, see `looping`.
+  var isLooping: Bool {
+    switch self {
+    case .looping:
+      return true
+    case .direct,
+         .indirect:
+      return false
     }
   }
 

@@ -19,6 +19,7 @@
 - An animated refresh continues smoothly from more kinds of running animations, such as repeating, grouped and delayed ones. ([#379](https://github.com/honghaoz/ComposeUI/pull/379), [#380](https://github.com/honghaoz/ComposeUI/pull/380))
 - Fixed a jump of the corner radius when a change, animated or not, interrupts an earlier one. ([#388](https://github.com/honghaoz/ComposeUI/pull/388), [#392](https://github.com/honghaoz/ComposeUI/pull/392))
 - Debug builds print a warning when an animation that the app added itself, and that isn't additive, runs on a property that ComposeUI changes, since the layer can jump. ([#395](https://github.com/honghaoz/ComposeUI/pull/395))
+- Fixed a repeating additive animation that an app adds itself stopping when ComposeUI changes the same property. ([#396](https://github.com/honghaoz/ComposeUI/pull/396))
 
 ### Performance
 

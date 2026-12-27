@@ -262,11 +262,29 @@ class CALayer_KeyPathAnimationTests: XCTestCase {
     layer.add(group(of: [CABasicAnimation(keyPath: "opacity")]), forKey: "group-fade")
 
     // when: reading the opacity's property animations with their keys
-    let animations = layer.keyedPropertyAnimations(forKeyPath: "opacity")
+    let (animations, hasLoops) = layer.keyedPropertyAnimations(forKeyPath: "opacity")
 
     // then: they're the opacity's property animations and their keys, in the layer's key order, without the group
     expect(animations.map(\.key)) == ["fade", "keyframe-fade"]
     expect(animations.map { $0.animation is CAKeyframeAnimation }) == [false, true]
+    expect(hasLoops) == false
+  }
+
+  func test_keyedPropertyAnimations_withALoop() {
+    // given: a layer with an opacity animation, and an additive one that loops
+    let layer = CALayer()
+    let loop = CABasicAnimation(keyPath: "opacity")
+    loop.isAdditive = true
+    loop.repeatCount = .infinity
+    layer.add(CABasicAnimation(keyPath: "opacity"), forKey: "fade")
+    layer.add(loop, forKey: "loop")
+
+    // when: reading the opacity's property animations with their keys
+    let (animations, hasLoops) = layer.keyedPropertyAnimations(forKeyPath: "opacity")
+
+    // then: the loop isn't one of them, but is told
+    expect(animations.map(\.key)) == ["fade"]
+    expect(hasLoops) == true
   }
 
   func test_keyedPropertyAnimations_withoutAnimations() {
@@ -274,10 +292,11 @@ class CALayer_KeyPathAnimationTests: XCTestCase {
     let layer = CALayer()
 
     // when: reading the opacity's property animations with their keys
-    let animations = layer.keyedPropertyAnimations(forKeyPath: "opacity")
+    let (animations, hasLoops) = layer.keyedPropertyAnimations(forKeyPath: "opacity")
 
     // then: there are none
     expect(animations.isEmpty) == true
+    expect(hasLoops) == false
   }
 
   // MARK: - Helpers
@@ -295,6 +314,8 @@ class CALayer_KeyPathAnimationTests: XCTestCase {
       return "direct"
     case .indirect:
       return "indirect"
+    case .looping:
+      return "looping"
     }
   }
 }
