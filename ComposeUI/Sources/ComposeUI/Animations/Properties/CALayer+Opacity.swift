@@ -49,7 +49,9 @@ public extension CALayer {
                       completion: (() -> Void)? = nil)
   {
     guard timing.timing.duration > 0 || timing.delay > 0 else {
-      removeAnimations(forKeyPath: "opacity")
+      for (key, _) in keyedPropertyAnimations(forKeyPath: "opacity").animations {
+        removeAnimation(forKey: key)
+      }
       setKeyPathValue("opacity", targetValue)
       completion?()
       return

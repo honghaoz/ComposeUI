@@ -54,10 +54,15 @@ extension CALayer {
     }
 
     let now = currentTime
-    let changes = ValueChanges(animations.lazy.map(\.animation).filter { !$0.isLooping }, modelValue: oldValue, at: now)
+    var changes = ValueChanges(animations.lazy.map(\.animation).filter { !$0.isLooping }, modelValue: oldValue, at: now)
     let (keyedAnimations, hasLoops) = keyedPropertyAnimations(forKeyPath: keyPath)
     guard changes?.changes.isEmpty != true || hasLoops else {
       return false
+    }
+
+    var offset = oldValue - newValue
+    if takesOver, let waitingOffset = changes?.foldWaiting(at: now, zero: offset.zero) {
+      offset += waitingOffset
     }
 
     // Core Animation removes the ones that are over, and tells their delegates that they finished
@@ -65,11 +70,11 @@ extension CALayer {
       withKeys: keyedAnimations.lazy.filter { !AnimationPlayback($0.animation, commitTime: now).isOver(at: now) }.map(\.key),
       ofKeyPath: keyPath,
       withChangeTo: value,
-      from: oldValue - newValue,
+      from: offset,
       over: changes,
       hasLoops: hasLoops,
       timing: timing,
-      takesOver: takesOver,
+      landsLast: takesOver,
       at: now,
       updateAnimation: updateAnimation
     )
@@ -79,8 +84,8 @@ extension CALayer {
   /// Replaces the animations of a key path that Core Animation keeps in a range with one that glides to a new value, see
   /// `retarget(keyPath:to:)`.
   ///
-  /// Running springs keep going under the glide, and the other changes fold into it. A change that was made just now goes
-  /// to the new value instead.
+  /// Running springs keep going under the glide and land with it, and the other changes fold into it. A change that was
+  /// made just now goes to the new value instead.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to retarget.
@@ -113,7 +118,7 @@ extension CALayer {
       }
       setKeyPathValue(keyPath, value)
     } else {
-      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, hasLoops: hasLoops, timing: timing, at: now)
+      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, hasLoops: hasLoops, timing: timing, landsLast: true, at: now)
     }
     return true
   }
@@ -129,7 +134,7 @@ extension CALayer {
   ///     they show instead.
   ///   - hasLoops: Whether additive animations of the key path loop, which the change starts on top of.
   ///   - timing: The timing of the change.
-  ///   - takesOver: Whether the change takes over from the others, see `animateOverlapping`.
+  ///   - landsLast: Whether the others land with the change when they would go on for longer.
   ///   - now: The layer's current time.
   ///   - updateAnimation: A closure to update the animation of the change alone.
   private func replaceAnimations(withKeys keys: some Sequence<String>,
@@ -139,7 +144,7 @@ extension CALayer {
                                  over changes: ValueChanges?,
                                  hasLoops: Bool,
                                  timing: AnimationTiming,
-                                 takesOver: Bool = false,
+                                 landsLast: Bool,
                                  at now: TimeInterval,
                                  updateAnimation: ((CABasicAnimation) -> Void)? = nil)
   {
@@ -153,9 +158,6 @@ extension CALayer {
     #endif
 
     var (offset, changes) = (offset, changes)
-    if takesOver, let waitingOffset = changes?.foldWaiting(at: now, zero: offset.zero) {
-      offset += waitingOffset
-    }
     if hasLoops, let offsetOverLoops = offsetOverLoops(forKeyPath: keyPath, to: value, at: now) {
       offset = offsetOverLoops - (changes?.sum(at: 0, now: now, zero: offset.zero) ?? offset.zero)
       changes = changes ?? ValueChanges([])
@@ -167,7 +169,7 @@ extension CALayer {
     if let changes, changes.changes.isEmpty {
       animation = changeAnimation
     } else if let changes, let newValue = AdditiveValue(value), let change = ValueChanges(changeAnimation, modelValue: newValue, at: now) {
-      let endsOthers = takesOver && changes.remainingTime(at: now) > change.remainingTime(at: now) + ChangeTiming.timeTolerance
+      let endsOthers = landsLast && changes.remainingTime(at: now) > change.remainingTime(at: now) + ChangeTiming.timeTolerance
       let newChanges = change.changes.map { ValueChanges.Change(offset: $0.offset, timing: $0.timing, endsOthers: endsOthers) }
       animation = ValueChangesAnimation(ValueChanges(changes.changes + newChanges), ofKeyPath: keyPath, landingValue: newValue, at: now)
       animation.delegate = changeAnimation.delegate

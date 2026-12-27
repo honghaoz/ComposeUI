@@ -276,6 +276,21 @@ class LoopingAnimationTests: XCTestCase {
     expect(try value(of: layer, "cornerRadius", at: 1000.5)).to(beApproximatelyEqual(to: 3, within: 1e-6))
   }
 
+  func test_animateOpacity_zeroDuration_withALoop() {
+    // given: an opacity with a loop, and a change of it in flight
+    let property = properties[1]
+    let layer = self.layer(property)
+    addLoop(to: layer, property)
+    layer.animateOpacity(to: 0.6, timing: linear)
+
+    // when: setting it without a duration
+    layer.animateOpacity(to: 0, timing: .linear(duration: 0))
+
+    // then: only the loop keeps running
+    expect(layer.opacity) == 0
+    expect(layer.animationKeys()) == ["loop"]
+  }
+
   func test_opacityTransition_removal_withALoop_startsFromTheShownOpacity() throws {
     // given: a layer at 1 that only a loop animates
     let property = properties[1]

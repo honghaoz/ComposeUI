@@ -379,6 +379,29 @@ class CALayer_OpacityTests: XCTestCase {
 
   // MARK: - retargetOpacity
 
+  func test_retargetOpacity_duringAShortFadeOverALongSpring_landsWithTheFade() throws {
+    // given: a spring of 4 seconds, interrupted by a fade of 0.2 seconds
+    let layer = CALayer()
+    layer.opacity = 0
+    AnimationClock.sharingTime(at: 100) {
+      layer.animateOpacity(to: 1, timing: .spring(dampingRatio: 0.5, response: 2, duration: 4))
+    }
+    AnimationClock.sharingTime(at: 100.1) {
+      layer.animateOpacity(to: 0, timing: .linear(duration: 0.2))
+    }
+    let shown = try layer.shownOpacity(at: 100.2)
+
+    // when: setting the opacity halfway through the fade
+    AnimationClock.sharingTime(at: 100.2) {
+      layer.retargetOpacity(to: 0.8)
+    }
+
+    // then: it goes on from the shown opacity, and lands when the fade would have
+    expect(try layer.shownOpacity(at: 100.2)).to(beApproximatelyEqual(to: shown, within: 1e-5))
+    expect(try layer.animation(forKey: "opacity").unwrap().duration).to(beApproximatelyEqual(to: 0.1, within: 1e-6))
+    expect(try layer.shownOpacity(at: 100.301)).to(beApproximatelyEqual(to: 0.8, within: 1e-5))
+  }
+
   func test_retargetOpacity_withoutInFlightAnimation_setsTheValue() {
     // given: a layer at 0.3 with nothing in flight
     let layer = CALayer()
