@@ -177,6 +177,10 @@ class LoopingAnimationTests: XCTestCase {
         expect(layer.animation(forKey: "loop"), description) != nil
         if name.hasPrefix("retarget") {
           expect(layer.animationKeys(), description) == ["loop"]
+          let landed = self.layer(property, value: property.values[2])
+          addLoop(to: landed, property)
+          let expected = try value(of: landed, property.keyPath, at: 1000.15)
+          expect(try value(of: layer, property.keyPath, at: 1000.15), description) == expected
         } else {
           expect(try value(of: layer, property.keyPath, at: 1000.15), description).to(beApproximatelyEqual(to: shown, within: 1e-5))
         }
@@ -212,6 +216,92 @@ class LoopingAnimationTests: XCTestCase {
     }
   }
 
+  func test_change_nextToALoopAndAGroup_goesOnFromTheShownValue() throws {
+    for property in properties {
+      let changes = self.changes(of: property)
+      for (name, change) in changes {
+        // given: a property with a loop, an app's group with an additive animation of it, and a change in flight
+        let description = "\(property.keyPath) to \(property.values[2]), \(name)"
+        let layer = self.layer(property)
+        addLoop(to: layer, property)
+        let member = CABasicAnimation(keyPath: property.keyPath)
+        member.fromValue = property.value(property.loopOffset / 2)
+        member.toValue = property.value(0)
+        member.isAdditive = true
+        let group = CAAnimationGroup()
+        group.animations = [member]
+        group.duration = 1
+        group.beginTime = 1000
+        layer.add(group, forKey: "group")
+        AnimationClock.sharingTime(at: 1000.1) {
+          changes[0].change(layer, property.values[1])
+        }
+        let shown = try value(of: layer, property.keyPath, at: 1000.4)
+
+        // when: changing it
+        AnimationClock.sharingTime(at: 1000.4) {
+          change(layer, property.values[2])
+        }
+
+        // then: the group and the loop keep running, and the shown value goes on from where it was
+        expect(layer.animation(forKey: "loop"), description) != nil
+        expect(layer.animation(forKey: "group"), description) != nil
+        expect(try value(of: layer, property.keyPath, at: 1000.4), description).to(beApproximatelyEqual(to: shown, within: 1e-5))
+      }
+    }
+  }
+
+  func test_retarget_toWhereTheChangesAddUpTo_withALoopPastTheRange() throws {
+    // given: a corner radius of 2 with a loop that takes it below 0, and a change that has 3 left, which shows 3
+    let layer = CALayer()
+    layer.cornerRadius = 2
+    for (key, from, to) in [("loop", -5.0, -5.0), ("change", 6, 0)] {
+      let animation = CABasicAnimation(keyPath: "cornerRadius")
+      animation.fromValue = from
+      animation.toValue = to
+      animation.isAdditive = true
+      animation.duration = 1
+      animation.beginTime = 1000
+      animation.repeatCount = key == "loop" ? .infinity : 0
+      layer.add(animation, forKey: key)
+    }
+    expect(try value(of: layer, "cornerRadius", at: 1000.5)).to(beApproximatelyEqual(to: 3, within: 1e-6))
+
+    // when: setting it to 5, where 2 - 5 + 3 is 0
+    AnimationClock.sharingTime(at: 1000.5) {
+      layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    }
+
+    // then: it glides from 3
+    expect(try value(of: layer, "cornerRadius", at: 1000.5)).to(beApproximatelyEqual(to: 3, within: 1e-6))
+  }
+
+  func test_opacityTransition_removal_withALoop_startsFromTheShownOpacity() throws {
+    // given: a layer at 1 that only a loop animates
+    let property = properties[1]
+    let layer = self.layer(property)
+    addLoop(to: layer, property)
+    let shown = try value(of: layer, "opacity", at: 1000.15)
+    expect(shown) < 1
+
+    // when: the opacity transition removes it
+    let transition = try RenderableTransition.opacity(timing: linear).remove.unwrap()
+    AnimationClock.sharingTime(at: 1000.15) {
+      transition.animate(renderable: .layer(layer), context: RenderableTransition.RemoveTransition.Context(contentView: nil), completion: {})
+    }
+
+    // then: it fades out from the shown opacity
+    expect(try value(of: layer, "opacity", at: 1000.15)).to(beApproximatelyEqual(to: shown, within: 1e-5))
+    expect(layer.opacity) == 0
+
+    // when: it's reset for reuse
+    transition.resetForReuse(renderable: .layer(layer))
+
+    // then: nothing animates its opacity
+    expect(layer.animationKeys()) == nil
+    expect(layer.opacity) == 1
+  }
+
   func test_animateOpacity_freshStartValue_withALoop() throws {
     // given: an opacity of 1 with a loop, and no change in flight
     let property = properties[1]
@@ -228,28 +318,34 @@ class LoopingAnimationTests: XCTestCase {
     expect(layer.animation(forKey: "loop")) != nil
   }
 
-  func test_retarget_rectWithALoop_isNotAdditive() throws {
-    // given: bounds that animate, with a loop
+  func test_retarget_boundsWithALoop_replacesIt() throws {
+    // given: bounds that animate, with a loop under the key path's own key
     let layer = CALayer()
     layer.bounds = CGRect(x: 0, y: 0, width: 10, height: 10)
-    let loop = CABasicAnimation(keyPath: "bounds")
-    loop.fromValue = CGRect(x: 0, y: 0, width: 2, height: 2)
-    loop.toValue = CGRect.zero
-    loop.isAdditive = true
-    loop.duration = 1
-    loop.repeatCount = .infinity
-    layer.add(loop, forKey: "loop")
-    let change = CABasicAnimation(keyPath: "bounds")
-    change.fromValue = CGRect(x: 0, y: 0, width: 5, height: 5)
-    change.duration = 1
-    layer.add(change, forKey: "change")
+    for (key, size, repeatCount) in [("bounds", 2.0, Float.infinity), ("change", 5, 0)] {
+      let animation = CABasicAnimation(keyPath: "bounds")
+      animation.fromValue = CGRect(x: 0, y: 0, width: size, height: size)
+      animation.toValue = CGRect.zero
+      animation.isAdditive = true
+      animation.duration = 1
+      animation.repeatCount = repeatCount
+      animation.beginTime = 1000
+      layer.add(animation, forKey: key)
+    }
+    let shown = try (layer.shownValue(forKeyPath: "bounds", at: 1000.5) as? CGRect).unwrap()
+    expect(shown.width) == 13.5
 
     // when: retargeting them to a larger size
-    layer.retarget(keyPath: "bounds", to: CGRect(x: 0, y: 0, width: 20, height: 20))
+    AnimationClock.sharingTime(at: 1000.5) {
+      layer.retarget(keyPath: "bounds", to: CGRect(x: 0, y: 0, width: 20, height: 20))
+    }
 
-    // then: the glide isn't additive, since Core Animation makes the negative size of its offset positive
-    expect(try (layer.animation(forKey: "bounds") as? CABasicAnimation).unwrap().isAdditive) == false
-    expect(layer.animation(forKey: "loop")) != nil
+    // then: one glide that isn't additive goes on from the shown bounds, since Core Animation makes the negative size of
+    // an offset positive
+    let glide = try (layer.animation(forKey: "bounds") as? CABasicAnimation).unwrap()
+    expect(layer.animationKeys()) == ["bounds"]
+    expect(glide.isAdditive) == false
+    expect(try (layer.shownValue(forKeyPath: "bounds", at: 1000.5) as? CGRect).unwrap().width) == 13.5
   }
 
   #if canImport(AppKit)

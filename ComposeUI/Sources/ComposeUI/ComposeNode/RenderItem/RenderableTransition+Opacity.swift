@@ -66,8 +66,7 @@ public extension RenderableTransition {
       remove: options.contains(.remove) ? RemoveTransition(
         animatedKeyPaths: ["opacity"],
         animate: { renderable, _, completion in
-          let layer = renderable.layer
-          layer.animateOpacity(to: Float(from), timing: timing, freshStartValue: layer.opacity, completion: completion)
+          renderable.layer.animateOpacity(to: Float(from), timing: timing, completion: completion)
         },
         resetForReuse: { renderable in
           renderable.layer.setKeyPathValue("opacity", Float(1))

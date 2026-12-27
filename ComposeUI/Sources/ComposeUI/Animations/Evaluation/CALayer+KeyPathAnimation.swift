@@ -72,7 +72,8 @@ extension CALayer {
     return (keyedAnimations, hasLoops)
   }
 
-  /// Removes the layer's property animations animating the given key path, leaving other animations alone.
+  /// Removes the layer's property animations animating the given key path, also the ones that loop, leaving other
+  /// animations alone.
   ///
   /// An animation that changes the key path through another key path is left alone too, see `KeyPathAnimation.indirect`,
   /// since it's there for the other key path.
@@ -83,7 +84,7 @@ extension CALayer {
       return
     }
     // the sequence walks a copy of the keys, so removing an animation doesn't skip the next one
-    for (key, animation) in animations where animation.directAnimation != nil {
+    for (key, animation) in animations where animation.directAnimation != nil || animation.isLooping {
       removeAnimation(forKey: key)
     }
   }

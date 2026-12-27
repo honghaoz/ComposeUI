@@ -54,8 +54,9 @@ enum KeyPathAnimation {
   init?(_ animation: CAAnimation, keyPath: String) {
     if let propertyAnimation = animation as? CAPropertyAnimation, let animatedKeyPath = propertyAnimation.keyPath {
       if animatedKeyPath == keyPath {
-        // an additive transform multiplies, and a change of the transform starts from all of its animations
-        let isLooping = propertyAnimation.isAdditive && propertyAnimation.repeats && keyPath != "transform"
+        // an additive transform multiplies, and the negative size of an additive rect turns positive, so a change of
+        // these starts from all of their animations
+        let isLooping = propertyAnimation.isAdditive && propertyAnimation.repeats && keyPath != "transform" && keyPath != "bounds"
         self = isLooping ? .looping(propertyAnimation) : .direct(propertyAnimation)
       } else if Self.isKeyPath(animatedKeyPath, aComponentOf: keyPath) || Self.isKeyPath(keyPath, aComponentOf: animatedKeyPath) {
         self = .indirect(propertyAnimation)

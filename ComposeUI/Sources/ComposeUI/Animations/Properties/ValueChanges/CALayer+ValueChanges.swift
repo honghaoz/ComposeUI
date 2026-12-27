@@ -94,7 +94,7 @@ extension CALayer {
     }
 
     let offset = oldValue - newValue + changes.foldAllButRunningSprings(at: now, zero: newValue.zero)
-    if offset.isZero, changes.changes.isEmpty {
+    if offset.isZero, changes.changes.isEmpty, !hasLoops {
       // the shown value already is the new value, so there is nothing to glide
       for (key, _) in animations {
         removeAnimation(forKey: key)
