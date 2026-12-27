@@ -203,7 +203,9 @@ public extension CALayer {
     animation.beginTime = CAAnimation.addedBeginTime(at: currentTime, delay: timing.delay)
 
     updateAnimation?(animation)
+    #if DEBUG
     animation.assertUpdateIsSupported()
+    #endif
 
     // a nil `T` boxes as `NSNull` when `T` is an optional type, which Core Animation also treats as unresolved
     let isFromValueUnresolved = animation.fromValue == nil || animation.fromValue is NSNull
@@ -259,15 +261,14 @@ public extension CALayer {
   }
 }
 
+#if DEBUG
 extension CABasicAnimation {
 
   /// Asserts that the animation, once a caller's `updateAnimation` closure has updated it, still has a duration and is
   /// removed at its end.
-  ///
-  /// It isn't inlined, so that `animate` stays small enough for its callers' closures not to allocate.
-  @inline(never)
   func assertUpdateIsSupported() {
     ComposeUI.assert(duration > 0, "updateAnimation can't set a duration of \(duration), use a timing with a zero duration to set the value at once")
     ComposeUI.assert(isRemovedOnCompletion, "updateAnimation can't turn off isRemovedOnCompletion, the layer keeps the value it's animated to without it")
   }
 }
+#endif

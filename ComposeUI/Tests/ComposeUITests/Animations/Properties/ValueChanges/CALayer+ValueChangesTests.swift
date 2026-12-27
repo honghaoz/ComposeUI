@@ -462,6 +462,39 @@ class CALayer_ValueChangesTests: XCTestCase {
     }
   }
 
+  func test_retarget_nextToARepeatingAnimation_keepsIt() throws {
+    let timings: [(name: String, timing: AnimationTiming)] = [
+      ("ease", .linear(duration: 1)),
+      ("spring", .spring(dampingRatio: 0.5, response: 0.5)),
+    ]
+    for (name, timing) in timings {
+      // given: a corner radius that animates from 20 to 30, with an app's own additive pulse that repeats
+      let layer = layer(keyPath: "cornerRadius", value: 20)
+      AnimationClock.sharingTime(at: 1000) {
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(30), timing: timing)
+      }
+      let pulse = CABasicAnimation(keyPath: "cornerRadius")
+      pulse.fromValue = 0.0
+      pulse.toValue = 10.0
+      pulse.isAdditive = true
+      pulse.duration = 0.1
+      pulse.autoreverses = true
+      pulse.repeatCount = .infinity
+      pulse.beginTime = 1000.05
+      layer.add(pulse, forKey: "pulse")
+      let shown = try value(of: layer, keyPath: "cornerRadius", at: 1000.32)
+
+      // when: retargeting it to 25, after the pulse's first cycle
+      AnimationClock.sharingTime(at: 1000.32) {
+        layer.retarget(keyPath: "cornerRadius", to: CGFloat(25))
+      }
+
+      // then: the pulse keeps running, and the radius goes on from the one shown
+      expect(layer.animation(forKey: "pulse"), name) != nil
+      expect(try value(of: layer, keyPath: "cornerRadius", at: 1000.32), name).to(beApproximatelyEqual(to: shown, within: 1e-6))
+    }
+  }
+
   func test_replacingAnimations_leavesAnEndedOneToCoreAnimation() {
     let replacements: [(name: String, replace: (CALayer) -> Void)] = [
       ("animate", { $0.animate(keyPath: "cornerRadius", to: CGFloat(3), timing: .linear(duration: 100)) }),

@@ -116,7 +116,7 @@ public extension CALayer {
     // the opacities, which Core Animation keeps in a range too, are replaced, as their animated updates replace them
     let range = AnimatedValueRange(keyPath: keyPath)
     if range == .positive, !hasIndirectAnimations {
-      let animations = inFlightAnimations.lazy.map { KeyPathAnimation.direct($0.animation) }
+      let animations = inFlightAnimations.lazy.map { (key: $0.key, animation: $0.animation) }
       if retargetOverlapping(keyPath: keyPath, to: value, timing: timing, animations: animations, at: now) {
         return
       }
