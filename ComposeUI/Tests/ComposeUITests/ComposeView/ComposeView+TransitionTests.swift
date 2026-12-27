@@ -874,22 +874,23 @@ class ComposeView_TransitionTests: XCTestCase {
   }
 
   func test_removeTransition_resetsForReuseWithoutImplicitAnimations() throws {
-    // given: a view on screen whose reusable node is being removed. its remove callback animates another layer, and its
-    // reset changes a sublayer
+    // given: a view on screen whose reusable node is being removed. its remove callback animates another layer, and
+    // the resets of the node and its transition change a sublayer
     let window = TestWindow()
     let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
     contentView.renderablePool = RenderablePool()
     window.contentView().addSubview(contentView)
     var removalCompletion: (() -> Void)?
     defer { removalCompletion = nil } // breaks the cycle with the transition
+    let sublayer = CALayer()
     let transition = RenderableTransition(
       insert: nil,
-      remove: RenderableTransition.RemoveTransition { _, _, completion in
-        removalCompletion = completion
-      }
+      remove: RenderableTransition.RemoveTransition(
+        animate: { _, _, completion in removalCompletion = completion },
+        resetForReuse: { _ in sublayer.borderWidth = 2 }
+      )
     )
     var otherLayer: CALayer?
-    let sublayer = CALayer()
     var showsNode = true
     contentView.setContent {
       ColorNode(.red).onUpdate { renderable, _ in otherLayer = renderable.layer }
@@ -917,8 +918,9 @@ class ComposeView_TransitionTests: XCTestCase {
     // when: the transition completes
     try removalCompletion.unwrap()()
 
-    // then: the reset's change is set at once
+    // then: the resets' changes are set at once
     expect(sublayer.cornerRadius) == 3
+    expect(sublayer.borderWidth) == 2
     expect(sublayer.animationKeys()) == nil
 
     // then: the remove callback's animation plays
