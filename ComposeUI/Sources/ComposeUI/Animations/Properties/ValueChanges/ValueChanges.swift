@@ -151,22 +151,22 @@ public struct ValueChanges {
     fold(at: now, zero: zero) { $0.timing.beginTime >= now }
   }
 
-  /// Folds changes.
+  /// Folds changes, and with a running one that ends others, the others.
   private mutating func fold(at now: TimeInterval, zero: AdditiveValue, where isFolded: (Change) -> Bool) -> AdditiveValue {
     var offset = zero
-    // what the later changes leave of a change, and the part of it that's by the folded ones
+    // what the later changes leave of a change
     var factor = 1.0
-    var foldedFactor = 1.0
+    var foldsOthers = false
     for (index, change) in changes.enumerated().reversed() {
-      let factorOfOthers = change.factorOfOthers(at: 0, now: now)
-      if isFolded(change) {
-        offset += change.offset.scaled(by: change.timing.remainingFactor(at: 0, now: now) * factor)
+      let remainingFactor = change.timing.remainingFactor(at: 0, now: now)
+      if foldsOthers || isFolded(change) {
+        offset += change.offset.scaled(by: remainingFactor * factor)
         changes.remove(at: index)
-        foldedFactor *= factorOfOthers
-      } else if foldedFactor != 1 {
-        changes[index] = Change(offset: change.offset.scaled(by: foldedFactor), timing: change.timing, endsOthers: change.endsOthers)
+        foldsOthers = foldsOthers || change.endsOthers && change.timing.beginTime < now
       }
-      factor *= factorOfOthers
+      if change.endsOthers {
+        factor *= remainingFactor
+      }
     }
     return offset
   }
@@ -181,8 +181,9 @@ public struct ValueChanges {
   /// What the changes add at a time from now.
   func sum(at time: TimeInterval, now: TimeInterval, zero: AdditiveValue, beforeLanding: Bool = false) -> AdditiveValue {
     changes.reduce(zero) { sum, change in
-      let others = change.endsOthers ? sum.scaled(by: change.factorOfOthers(at: time, now: now)) : sum
-      return others + change.offset.scaled(by: change.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding))
+      let remainingFactor = change.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding)
+      // others end by the change's own curve, so that a fade between two values in the range stays in it
+      return change.endsOthers ? (sum + change.offset).scaled(by: remainingFactor) : sum + change.offset.scaled(by: remainingFactor)
     }
   }
 
@@ -227,22 +228,6 @@ public struct ValueChanges {
 }
 
 private extension ValueChanges.Change {
-
-  /// The part of the changes before it that shows at a time.
-  ///
-  /// - Parameters:
-  ///   - time: The time from now.
-  ///   - now: The layer's current time.
-  /// - Returns: One, or for a change that ends others, a smooth way from one when it begins to zero when it lands, which
-  ///   starts at rest, so that the others go on at their speed.
-  @inline(__always)
-  func factorOfOthers(at time: TimeInterval, now: TimeInterval) -> Double {
-    guard endsOthers else {
-      return 1
-    }
-    let progress = min(max((now - timing.beginTime + time) / (timing.endTime - timing.beginTime), 0), 1)
-    return 1 - progress * progress * (3 - 2 * progress)
-  }
 
   /// The time of the change's first keyframe after a time: when it begins, when it lands, or in between, a multiple of
   /// the time between its keyframes, which the changes share, so that many of them don't take many more keyframes.

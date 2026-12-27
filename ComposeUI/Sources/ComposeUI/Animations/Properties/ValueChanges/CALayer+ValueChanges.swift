@@ -84,8 +84,8 @@ extension CALayer {
   /// Replaces the animations of a key path that Core Animation keeps in a range with one that glides to a new value, see
   /// `retarget(keyPath:to:)`.
   ///
-  /// Running springs keep going under the glide and land with it, and the other changes fold into it. A change that was
-  /// made just now goes to the new value instead.
+  /// Running springs keep going under the glide, and the other changes fold into it. A change that was made just now goes
+  /// to the new value instead.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to retarget.
@@ -118,7 +118,7 @@ extension CALayer {
       }
       setKeyPathValue(keyPath, value)
     } else {
-      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, hasLoops: hasLoops, timing: timing, landsLast: true, at: now)
+      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, hasLoops: hasLoops, timing: timing, landsLast: false, at: now)
     }
     return true
   }

@@ -1141,7 +1141,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     contentView.refresh(animated: true)
     CATransaction.flush()
     let fadingLayer = try unwrap(layer)
-    expect(fadingLayer.superlayer) != nil
+    expect(try fadingLayer.shownOpacity(at: fadingLayer.currentTime) > 0).toEventually(beTrue())
 
     // when: it's removed
     let removalTime = CACurrentMediaTime()
@@ -1150,6 +1150,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     }
     contentView.refresh(animated: true)
     expect(fadingLayer.superlayer) != nil
+    expect(fadingLayer.propertyAnimations(forKeyPath: "opacity").first is ValueChangesAnimation) == true
 
     // then: it leaves after the fade out, not when the fade in would have landed
     expect(fadingLayer.superlayer).toEventually(beNil())

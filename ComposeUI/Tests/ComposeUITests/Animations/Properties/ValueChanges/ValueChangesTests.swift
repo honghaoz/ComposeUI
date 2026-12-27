@@ -186,12 +186,12 @@ class ValueChangesTests: XCTestCase {
     let ending = change(0.5, beginTime: 100, endsOthers: true)
     let changes = ValueChanges([change(-1, beginTime: 95, duration: 10), ending])
 
-    // then: they last as long as the short one, and the long one goes on at its speed at first, then goes away smoothly
+    // then: they last as long as the short one, whose curve takes what's left of both away
     expect(changes.remainingTime(at: 100)) == 1
     let sum = { changes.sum(at: $0, now: 100, zero: self.number(0)).components.x }
     expect(sum(0)) == 0
-    expect((sum(0.001) - sum(0)) / 0.001).to(beApproximatelyEqual(to: 0.1 - 0.5, within: 0.01))
-    expect(sum(0.5)).to(beApproximatelyEqual(to: 0.25 - 0.45 / 2, within: 1e-9))
+    expect(sum(0.25)).to(beApproximatelyEqual(to: (0.5 - 0.475) * 0.75, within: 1e-9))
+    expect(sum(0.5)).to(beApproximatelyEqual(to: (0.5 - 0.45) * 0.5, within: 1e-9))
     expect(sum(1)) == 0
   }
 
@@ -210,21 +210,22 @@ class ValueChangesTests: XCTestCase {
   }
 
   func test_fold_changeThatEndsOthers_keepsWhatShows() {
-    // given: a linear change, a spring that ends it, halfway, and a linear change after them
+    // given: a change, one that ends it, halfway, and a linear change after them
     let spring = AnimationTiming.spring(dampingRatio: 1, response: 0.5, duration: 1)
-    let linear = change(-1, beginTime: 95, duration: 10)
-    let ending = ValueChanges.Change(offset: number(0.5), timing: ChangeTiming(spring, at: 99.5), endsOthers: true)
     let last = change(-0.2, beginTime: 99.75)
+    let endedByASpring = [change(-1, beginTime: 95, duration: 10), ValueChanges.Change(offset: number(0.5), timing: ChangeTiming(spring, at: 99.5), endsOthers: true), last]
+    let springEnded = [ValueChanges.Change(offset: number(-1), timing: ChangeTiming(spring, at: 99.9)), change(0.5, beginTime: 99.5, endsOthers: true), last]
 
-    for original in [[linear, ending, last], [ValueChanges.Change(offset: number(-1), timing: ChangeTiming(spring, at: 99.9)), change(0.5, beginTime: 99.5, endsOthers: true), last]] {
+    for (original, keptCount) in [(endedByASpring, 1), (springEnded, 0)] {
       var changes = ValueChanges(original)
       let sum = changes.sum(at: 0, now: 100, zero: number(0)).components.x
 
-      // when: folding all but the spring, before it or as the one that ends the others
+      // when: folding all but the running springs
       let offset = changes.foldAllButRunningSprings(at: 100, zero: number(0)).components.x
 
-      // then: the fold and the spring show the same as before
-      expect(changes.changes.count) == 1
+      // then: a spring that ends others goes on, and one that's ended folds with the change that ends it, so that it
+      // doesn't go on for longer. they show the same as before
+      expect(changes.changes.count) == keptCount
       expect(offset + changes.sum(at: 0, now: 100, zero: number(0)).components.x).to(beApproximatelyEqual(to: sum, within: 1e-9))
     }
   }

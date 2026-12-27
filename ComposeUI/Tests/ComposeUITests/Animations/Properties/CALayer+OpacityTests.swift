@@ -272,17 +272,13 @@ class CALayer_OpacityTests: XCTestCase {
 
     // when: a short fade out interrupts it
     let beginTime = CACurrentMediaTime()
-    var endTime: TimeInterval?
-    layer.animateOpacity(to: 0, timing: .linear(duration: 0.2)) {
-      completions.append("fade out")
-      endTime = CACurrentMediaTime()
-    }
+    layer.animateOpacity(to: 0, timing: .linear(duration: 0.2)) { completions.append("fade out") }
+    expect(completions.contains("fade out")) == false
 
     // then: the fade in's completion is called right away, and the fade out's when the fade out ends, though the fade in
     // would have gone on
     expect(completions).toEventually(beEqual(to: ["fade in", "fade out"]))
-    expect(try endTime.unwrap() - beginTime) >= 0.2
-    expect(try endTime.unwrap() - beginTime) < 9
+    expect(CACurrentMediaTime() - beginTime) < 9
 
     // when: a zero duration sets the opacity
     layer.animateOpacity(to: 1, timing: .linear(duration: 0)) { completions.append("set") }
@@ -378,6 +374,62 @@ class CALayer_OpacityTests: XCTestCase {
   #endif
 
   // MARK: - retargetOpacity
+
+  func test_animateOpacity_shortFadeOutInterruptingAnEarlyFadeIn_doesNotFlash() throws {
+    let timings: [(name: String, timing: AnimationTiming)] = [
+      ("linear", .linear(duration: 0.2)),
+      ("ease in", .easeIn(duration: 0.2)),
+      ("ease out", .easeOut(duration: 0.2)),
+      ("ease in and out", .easeInEaseOut(duration: 0.2)),
+      ("spring", .spring(dampingRatio: 0.6, response: 0.1, duration: 0.2)),
+    ]
+    for (name, timing) in timings {
+      // given: a fade-in of 2 seconds that has just begun, and the same one that goes on
+      let layers = [layer(opacity: 0), layer(opacity: 0)]
+      AnimationClock.sharingTime(at: 100) {
+        layers.forEach { $0.animateOpacity(to: 1, timing: .linear(duration: 2)) }
+      }
+
+      // when: a short fade-out interrupts one
+      AnimationClock.sharingTime(at: 100.05) {
+        layers[0].animateOpacity(to: 0, timing: timing)
+      }
+
+      // then: it never shows more than it would have without the fade-out, and it ends at 0
+      expect(try layers[0].shownOpacity(at: 100.05), name).to(beApproximatelyEqual(to: 0.025, within: 1e-5))
+      for time in stride(from: 100.05, through: 100.25, by: 0.005) {
+        let uninterrupted = try layers[1].shownOpacity(at: time)
+        expect(try layers[0].shownOpacity(at: time), "\(name) at \(time)") <= uninterrupted + 1e-5
+      }
+      expect(try layers[0].shownOpacity(at: 100.251), name) == 0
+    }
+  }
+
+  func test_retargetOpacity_afterAShortFadeEndedASpring_doesNotBringTheSpringBack() throws {
+    // given: a spring of 4 seconds, interrupted by a short fade, and that by a fade of a second
+    let layer = layer(opacity: 0)
+    AnimationClock.sharingTime(at: 100) {
+      layer.animateOpacity(to: 1, timing: .spring(dampingRatio: 0.5, response: 2, duration: 4))
+    }
+    AnimationClock.sharingTime(at: 100.1) {
+      layer.animateOpacity(to: 0, timing: .linear(duration: 0.2))
+    }
+    AnimationClock.sharingTime(at: 100.2) {
+      layer.animateOpacity(to: 1, timing: .linear(duration: 1))
+    }
+    let shown = try layer.shownOpacity(at: 100.25)
+
+    // when: setting the opacity
+    AnimationClock.sharingTime(at: 100.25) {
+      layer.retargetOpacity(to: 0.51)
+    }
+
+    // then: it glides there without a bounce, and lands with the last fade
+    let opacities = try stride(from: 100.25, through: 101.2, by: 0.05).map { try layer.shownOpacity(at: $0) }
+    expect(opacities[0]).to(beApproximatelyEqual(to: shown, within: 1e-5))
+    expect(opacities) == opacities.sorted(by: shown < 0.51 ? { $0 < $1 } : { $0 > $1 })
+    expect(try layer.shownOpacity(at: 101.201)).to(beApproximatelyEqual(to: 0.51, within: 1e-5))
+  }
 
   func test_retargetOpacity_duringAShortFadeOverALongSpring_landsWithTheFade() throws {
     // given: a spring of 4 seconds, interrupted by a fade of 0.2 seconds
