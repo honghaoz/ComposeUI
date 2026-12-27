@@ -93,12 +93,8 @@ class RenderableTransition_OpacityTests: XCTestCase {
       completion: {}
     )
 
-    // then: the in-flight animation is replaced with a single animation from the current visual opacity
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(unwrap(animations.first).fromValue as? Float)).to(beApproximatelyEqual(to: 0.5, within: 0.01))
-    expect(try unwrap(animations.first).isAdditive) == true
-    expect(layer.opacity) == 0
+    // then: one animation fades it out from there
+    try layer.expectOneFade(from: 0.5, to: 0, duration: 5)
   }
 
   func test_insertDuringRemove_retargetsFromCurrentValue() throws {
@@ -117,11 +113,8 @@ class RenderableTransition_OpacityTests: XCTestCase {
       completion: {}
     )
 
-    // then: a single animation retargets from the current visual opacity, with the model at the target
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(unwrap(animations.first).fromValue as? Float)).to(beApproximatelyEqual(to: -0.75, within: 0.01))
-    expect(layer.opacity) == 1
+    // then: one animation fades it in from there
+    try layer.expectOneFade(from: 0.25, to: 1, duration: 5)
   }
 
   func test_retarget_immediateInterrupt_evaluatesProductionAnimation() throws {
@@ -204,10 +197,8 @@ class RenderableTransition_OpacityTests: XCTestCase {
       completion: {}
     )
 
-    // then: the animation starts from the visible (clamped) value
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(unwrap(animations.first).fromValue as? Float)).to(beApproximatelyEqual(to: 1, within: 0.01))
+    // then: it fades out from the visible (clamped) value
+    try layer.expectOneFade(from: 1, to: 0, duration: 5)
   }
 
   func test_retarget_nonAdditiveAnimationReplacesBase() throws {
@@ -248,72 +239,6 @@ class RenderableTransition_OpacityTests: XCTestCase {
     expect(layer.animation(forKey: "position.x")) != nil
   }
 
-  func test_retarget_unsupportedAnimationAsserts() throws {
-    // given: a layer with an opacity animation that can't be evaluated and a test assertion handler installed
-    let layer = CALayer()
-    layer.opacity = 0.6
-
-    // an opacity animation with non-scalar values can't be evaluated
-    let nonScalarAnimation = CABasicAnimation(keyPath: "opacity")
-    nonScalarAnimation.fromValue = "not a number"
-    nonScalarAnimation.toValue = "not a number"
-    nonScalarAnimation.duration = 10
-    nonScalarAnimation.isAdditive = true
-    layer.add(nonScalarAnimation, forKey: "opacity-nonscalar")
-
-    var assertionMessage: String?
-    Assert.setTestAssertionFailureHandler { message, _, _, _ in
-      assertionMessage = message
-    }
-    defer {
-      Assert.resetTestAssertionFailureHandler()
-    }
-
-    // when: a remove transition retargets
-    let transition = RenderableTransition.opacity(from: 0, to: 1, timing: .linear(duration: 5))
-    try unwrap(transition.remove).animate(
-      renderable: .layer(layer),
-      context: RenderableTransition.RemoveTransition.Context(contentView: nil),
-      completion: {}
-    )
-
-    // then: the unsupported animation is flagged and skipped, the retarget starts from the model value
-    expect(assertionMessage?.hasPrefix("unsupported in-flight opacity animation")) == true
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(unwrap(animations.first).fromValue as? Float)).to(beApproximatelyEqual(to: 0.6, within: 1e-6))
-  }
-
-  func test_retarget_velocityAtSaturatedBound_isDropped() throws {
-    // given: a saturated layer with a rising animation whose motion is not visible at the bound
-    let layer = CALayer()
-    layer.opacity = 1
-
-    // an additive animation rising halfway through: the composite (1.25) is clamped to 1, and its rising motion
-    // pushes past the saturated bound, so it isn't visible and carries no momentum
-    let risingAnimation = CABasicAnimation(keyPath: "opacity")
-    risingAnimation.fromValue = 0.0
-    risingAnimation.toValue = 0.5
-    risingAnimation.duration = 10
-    risingAnimation.timingFunction = CAMediaTimingFunction(name: .linear)
-    risingAnimation.isAdditive = true
-    risingAnimation.beginTime = layer.currentTime - 5
-    layer.add(risingAnimation, forKey: "opacity")
-
-    // when: a spring remove transition retargets
-    let transition = RenderableTransition.opacity(from: 0, to: 1, timing: .spring())
-    try unwrap(transition.remove).animate(
-      renderable: .layer(layer),
-      context: RenderableTransition.RemoveTransition.Context(contentView: nil),
-      completion: {}
-    )
-
-    // then: the spring starts from the clamped value with no carried velocity
-    let spring = try unwrap(layer.basicAnimations(forKeyPath: "opacity").first as? CASpringAnimation)
-    expect(try unwrap(spring.fromValue as? Float)).to(beApproximatelyEqual(to: 1, within: 0.01))
-    expect(spring.initialVelocity) == 0
-  }
-
   func test_delayedTransition_releasedLayer() {
     // given: a layer with a delayed remove transition dispatched
     var layer: CALayer? = CALayer()
@@ -334,7 +259,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     expect(weakLayer).toEventually(beNil())
   }
 
-  func test_retarget_springTiming_matchesVelocity() throws {
+  func test_retarget_springTiming() throws {
     // given: a layer mid-insertion, showing 0.5 and rising
     let layer = CALayer()
     layer.opacity = 1
@@ -350,27 +275,11 @@ class RenderableTransition_OpacityTests: XCTestCase {
       completion: {}
     )
 
-    // then: the spring starts from the sampled value and carries the sampled velocity
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    let spring = try unwrap(animations.first as? CASpringAnimation)
-    expect(try unwrap(spring.fromValue as? Float)).to(beApproximatelyEqual(to: 0.5, within: 0.01))
-
-    // opacity velocity +0.1/s over a delta of 0.5 towards 0 is -0.2 in Core Animation's convention
-    expect(spring.initialVelocity).to(beApproximatelyEqual(to: -0.2, within: 0.02))
-
-    // the spring's duration is derived from the spring that actually runs, including the carried velocity,
-    // so the animation isn't cut off before the spring settles
-    let springWithCarriedVelocity = SpringDescriptor(
-      initialVelocity: spring.initialVelocity,
-      mass: spring.mass,
-      stiffness: spring.stiffness,
-      damping: spring.damping
-    )
-    expect(spring.duration).to(beApproximatelyEqual(to: springWithCarriedVelocity.perceptualDuration(), within: 1e-6))
+    // then: a spring fades it out from there, for as long as the spring takes, though the fade in would have gone on
+    try layer.expectOneFade(from: 0.5, to: 0, duration: CABasicAnimation.makeAnimation(.spring()).duration)
   }
 
-  func test_retarget_springTiming_delayed_startsFromRest() throws {
+  func test_retarget_springTiming_delayed() throws {
     // given: a layer mid-insertion, showing 0.5 and rising
     let layer = CALayer()
     layer.opacity = 1
@@ -386,62 +295,10 @@ class RenderableTransition_OpacityTests: XCTestCase {
       completion: {}
     )
 
-    // then: the scheduled spring starts from the sampled value with no carried velocity
-    // a delayed retarget freezes the interrupted motion at its sampled value for the delay window, so the scheduled
-    // spring launches from rest instead of with the stale sampled velocity
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    let spring = try unwrap(animations.first as? CASpringAnimation)
-    expect(try unwrap(spring.fromValue as? Float)).to(beApproximatelyEqual(to: 0.5, within: 0.01))
-    expect(spring.initialVelocity) == 0
-
+    // then: the fade in goes on during the delay, and the spring fades it out after it
     let now = layer.currentTime
-    expect(spring.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
-  }
-
-  func test_retarget_springTiming_speedScalesVelocity() throws {
-    // given: a layer mid-insertion, showing 0.5 and rising
-    let layer = CALayer()
-    layer.opacity = 1
-
-    // an insertion halfway through a 10s linear fade: value 0.5, rising at +0.1 per second
-    addInFlightAdditiveAnimation(to: layer, from: -1, progress: 0.5)
-
-    // when: a spring remove transition with a 2x speed retargets
-    let transition = RenderableTransition.opacity(from: 0, to: 1, timing: .spring(speed: 2))
-    try unwrap(transition.remove).animate(
-      renderable: .layer(layer),
-      context: RenderableTransition.RemoveTransition.Context(contentView: nil),
-      completion: {}
-    )
-
-    // then: the carried velocity is scaled by the speed
-    // the spring plays in a time space running at 2x, so the initial velocity halves to produce
-    // the same wall-clock rate: -0.1/s over a delta of 0.5, divided by the speed of 2
-    let spring = try unwrap(layer.basicAnimations(forKeyPath: "opacity").first as? CASpringAnimation)
-    expect(spring.initialVelocity).to(beApproximatelyEqual(to: -0.1, within: 0.01))
-  }
-
-  func test_retarget_springTiming_tinyDelta_dropsVelocity() throws {
-    // given: a layer whose composed value is within 1% of the target
-    let layer = CALayer()
-    layer.opacity = 0
-
-    // an in-flight animation whose composed value is within 1% of the target: the normalized velocity
-    // would diverge over the tiny distance, so the velocity carry is dropped
-    addInFlightAdditiveAnimation(to: layer, from: 0.01, progress: 0.5)
-
-    // when: a spring remove transition retargets
-    let transition = RenderableTransition.opacity(from: 0, to: 1, timing: .spring())
-    try unwrap(transition.remove).animate(
-      renderable: .layer(layer),
-      context: RenderableTransition.RemoveTransition.Context(contentView: nil),
-      completion: {}
-    )
-
-    // then: the velocity carry is dropped
-    let spring = try unwrap(layer.basicAnimations(forKeyPath: "opacity").first as? CASpringAnimation)
-    expect(spring.initialVelocity) == 0
+    try layer.expectOneFade(from: 0.5, to: 0, duration: 0.5 + CABasicAnimation.makeAnimation(.spring()).duration)
+    expect(try layer.shownOpacity(at: now + 0.4)).to(beApproximatelyEqual(to: 0.54, within: 0.002))
   }
 
   func test_retarget_springTiming_freshStart_keepsConfiguredVelocity() throws {
@@ -460,27 +317,6 @@ class RenderableTransition_OpacityTests: XCTestCase {
     // then: the configured initial velocity is kept
     let spring = try unwrap(layer.basicAnimations(forKeyPath: "opacity").first as? CASpringAnimation)
     expect(spring.initialVelocity) == 3
-  }
-
-  func test_retarget_springTiming_zeroDelta_keepsConfiguredVelocity() throws {
-    // given: a layer whose composed value equals the target
-    let layer = CALayer()
-    layer.opacity = 0
-
-    // an in-flight animation whose composed value equals the target: velocity matching is skipped
-    addInFlightAdditiveAnimation(to: layer, from: 0, progress: 0.5)
-
-    // when: a spring remove transition retargets
-    let transition = RenderableTransition.opacity(from: 0, to: 1, timing: .spring())
-    try unwrap(transition.remove).animate(
-      renderable: .layer(layer),
-      context: RenderableTransition.RemoveTransition.Context(contentView: nil),
-      completion: {}
-    )
-
-    // then: velocity matching is skipped and the configured velocity is kept
-    let spring = try unwrap(layer.basicAnimations(forKeyPath: "opacity").first as? CASpringAnimation)
-    expect(spring.initialVelocity) == 0
   }
 
   func test_delayedFreshInsert_schedulesHeldAnimation() throws {
@@ -513,7 +349,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     expect(layer.shownValue(forKeyPath: "opacity", at: now) as? Float) == 0
   }
 
-  func test_delayedInsert_withInFlightAnimation_freezesAtSampledValue() throws {
+  func test_delayedInsert_withInFlightAnimation_letsItGoOnDuringTheDelay() throws {
     // given: a layer mid-removal showing opacity 0.5
     let layer = CALayer()
     layer.opacity = 0
@@ -529,16 +365,10 @@ class RenderableTransition_OpacityTests: XCTestCase {
       completion: {}
     )
 
-    // then: the in-flight removal is sampled at dispatch and replaced: the scheduled animation holds the sampled
-    // value (0.5) for the delay window, then fades to the target
-    expect(layer.opacity) == 1
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    let animation = try unwrap(animations.first)
-    expect(try unwrap(animation.fromValue as? Float)).to(beApproximatelyEqual(to: -0.5, within: 0.01))
-
+    // then: the removal goes on during the delay, and the insertion fades it in after it
     let now = layer.currentTime
-    expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
+    try layer.expectOneFade(from: 0.5, to: 1, duration: 1.5)
+    expect(try layer.shownOpacity(at: now + 0.4)).to(beApproximatelyEqual(to: 0.46, within: 0.002))
   }
 
   func test_delayedRetarget_scheduledAnimationIsSuperseded() throws {
@@ -549,7 +379,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     // an in-flight removal, halfway through: rendered opacity is 0.5
     addInFlightAdditiveAnimation(to: layer, from: 1, progress: 0.5)
 
-    // a delayed insert replaces it with a scheduled animation holding the sampled value (0.5), model at 1
+    // a delayed insert is scheduled over it, model at 1
     var insertCompletionCallCount = 0
     let insertTransition = RenderableTransition.opacity(from: 0, to: 1, timing: .linear(duration: 1, delay: 0.5))
     insertTransition.insert?.animate(
@@ -559,8 +389,6 @@ class RenderableTransition_OpacityTests: XCTestCase {
     )
 
     // when: a remove interrupts during the insert's delay window
-    // it samples the scheduled animation's held value (model 1 + held delta -0.5 = 0.5) and replaces it with its own
-    // animation towards 0
     let removeTransition = RenderableTransition.opacity(from: 0, to: 1, timing: .linear(duration: 5))
     try unwrap(removeTransition.remove).animate(
       renderable: .layer(layer),
@@ -568,11 +396,8 @@ class RenderableTransition_OpacityTests: XCTestCase {
       completion: {}
     )
 
-    // then: a single animation runs from the held value towards 0
-    expect(layer.opacity) == 0
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(animations.first?.fromValue as? Float)).to(beApproximatelyEqual(to: 0.5, within: 0.01))
+    // then: a single animation runs from the shown value towards 0, without the insert
+    try layer.expectOneFade(from: 0.5, to: 0, duration: 5)
 
     // the superseded insert's animation was removed without finishing, so its completion reports as stopped (Core
     // Animation delivers the callback on a later run loop turn)
@@ -719,17 +544,11 @@ class RenderableTransition_OpacityTests: XCTestCase {
     )
 
     // then: a zero-duration timing with a delay is a scheduled snap
-    // the sampled value (0.5) holds for the delay window, then snaps to the target, completing through the animation
-    expect(layer.opacity) == 1
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    let animation = try unwrap(animations.first)
-    expect(try unwrap(animation.fromValue as? Float)).to(beApproximatelyEqual(to: -0.5, within: 0.01))
-    expect(animation.duration).to(beApproximatelyEqual(to: 0.001, within: 1e-6))
-    expect(insertCompletionCallCount) == 0
-
+    // the removal goes on during the delay, then the opacity snaps to the target, completing through the animation
     let now = layer.currentTime
-    expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
+    try layer.expectOneFade(from: 0.5, to: 1, duration: 0.501)
+    expect(try layer.shownOpacity(at: now + 0.4)).to(beApproximatelyEqual(to: 0.46, within: 0.002))
+    expect(insertCompletionCallCount) == 0
   }
 
   func test_options_makeOnlyTheChosenTransitions() {
@@ -772,10 +591,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     try revive(layer, with: transition)
 
     // then: it fades from the shown 0.4 to 1, not back to the 0.8 from before the removal
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(unwrap(animations.first).fromValue as? Float)).to(beApproximatelyEqual(to: -0.6, within: 0.01))
-    expect(layer.opacity) == 1
+    try layer.expectOneFade(from: 0.4, to: 1, duration: 5)
   }
 
   func test_revival_withoutTo_contentSetsAnOpacity_endsAtIt() throws {
@@ -791,8 +607,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     }
 
     // then: it fades to 0.5
-    expect(layer.basicAnimations(forKeyPath: "opacity").count) == 1
-    expect(layer.opacity) == 0.5
+    try layer.expectOneFade(from: 0.8, to: 0.5, duration: 5)
   }
 
   func test_revival_withoutTo_contentSetsTheRemovalOpacity_endsAtIt() throws {
@@ -826,10 +641,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     }
 
     // then: it fades from the shown 0.4 to 0.5
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(unwrap(animations.first).fromValue as? Float)).to(beApproximatelyEqual(to: -0.1, within: 0.01))
-    expect(layer.opacity) == 0.5
+    try layer.expectOneFade(from: 0.4, to: 0.5, duration: 5)
   }
 
   func test_revival_withoutTo_opacitySetDirectlyToTheRemovalOpacity_fadesFromTheShownOpacityToIt() throws {
@@ -847,10 +659,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     }
 
     // then: it fades from the shown 0.4 to 0
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(unwrap(animations.first).fromValue as? Float)).to(beApproximatelyEqual(to: 0.4, within: 0.01))
-    expect(layer.opacity) == 0
+    try layer.expectOneFade(from: 0.4, to: 0, duration: 5)
   }
 
   #if canImport(AppKit)
@@ -880,8 +689,8 @@ class RenderableTransition_OpacityTests: XCTestCase {
   }
   #endif
 
-  func test_revival_springTiming_continuesTheFadeOutVelocity() throws {
-    // given: a layer at 0.8, halfway through fading out, showing 0.4 and falling at 0.08 per second
+  func test_revival_springTiming() throws {
+    // given: a layer at 0.8, halfway through fading out at 0.4
     let layer = CALayer()
     layer.opacity = 0.8
     let transition = RenderableTransition.opacity(timing: .spring())
@@ -892,14 +701,8 @@ class RenderableTransition_OpacityTests: XCTestCase {
     // when: it's revived without the content setting an opacity
     try revive(layer, with: transition)
 
-    // then: a spring fades in from the shown 0.4 to 1, continuing the fade-out's velocity
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    let spring = try unwrap(animations.first as? CASpringAnimation)
-    expect(try unwrap(spring.fromValue as? Float)).to(beApproximatelyEqual(to: -0.6, within: 0.01))
-    // opacity velocity -0.08/s over a delta of -0.6 towards 1 is -0.13 in Core Animation's convention
-    expect(spring.initialVelocity).to(beApproximatelyEqual(to: -0.133, within: 0.01))
-    expect(layer.opacity) == 1
+    // then: a spring fades it in from the shown 0.4 to 1
+    try layer.expectOneFade(from: 0.4, to: 1, duration: CABasicAnimation.makeAnimation(.spring()).duration)
   }
 
   func test_revival_withTo_endsAtTo() throws {
@@ -965,7 +768,21 @@ class RenderableTransition_OpacityTests: XCTestCase {
 
     // then: the opacity is 1, while the layer still shows 0.4
     expect(layer.opacity) == 1
-    expect(try unwrap(layer.interruptedOpacityState()).value).to(beApproximatelyEqual(to: 0.4, within: 0.01))
+    expect(try layer.shownOpacity(at: layer.currentTime)).to(beApproximatelyEqual(to: 0.4, within: 0.01))
+  }
+
+  func test_prepareForTakeover_withoutAnAnimation_setsFullOpacity() throws {
+    // given: a layer at 0 with nothing in flight
+    let layer = CALayer()
+    layer.opacity = 0
+    let transition = RenderableTransition.opacity(timing: .linear(duration: 5))
+
+    // when: the fade-in prepares to take over a removal
+    try unwrap(transition.insert).prepareForTakeover(renderable: .layer(layer))
+
+    // then: the opacity is 1 without an animation, so the fade-in starts from its own `from`
+    expect(layer.opacity) == 1
+    expect(layer.animationKeys()) == nil
   }
 
   func test_prepareForTakeover_atFullOpacity_keepsTheRemovalAnimation() throws {
@@ -1085,7 +902,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     expect(layer.opacity) == 0
   }
 
-  func test_composeViewIntegration_revival_springFadeIn_continuesTheFadeOutVelocity() throws {
+  func test_composeViewIntegration_revival_springFadeIn() throws {
     // given: a layer node with an opacity of 0.8 and a spring opacity transition, fading out
     var opacity: CGFloat = 0.8
     let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
@@ -1103,7 +920,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     contentView.refresh(animated: true)
     let layer = try unwrap(contentView.test.removingRenderableMap.values.first?.renderable.layer)
 
-    // the fade-out on screen: showing 0.4 and falling at 0.08 per second
+    // the fade-out on screen: halfway at 0.4
     layer.removeAnimations(forKeyPath: "opacity")
     addInFlightAdditiveAnimation(to: layer, from: 0.8, progress: 0.5)
 
@@ -1112,14 +929,8 @@ class RenderableTransition_OpacityTests: XCTestCase {
     contentView.setContent(content: makeContent)
     contentView.refresh(animated: true)
 
-    // then: a spring fades in from the shown 0.4, continuing the fade-out's velocity
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    let spring = try unwrap(animations.first as? CASpringAnimation)
-    expect(try unwrap(spring.fromValue as? Float)).to(beApproximatelyEqual(to: -0.2, within: 0.01))
-    // opacity velocity -0.08/s over a delta of -0.2 towards 0.6 is -0.4 in Core Animation's convention
-    expect(spring.initialVelocity).to(beApproximatelyEqual(to: -0.4, within: 0.02))
-    expect(layer.opacity) == 0.6
+    // then: a spring fades it in from the shown 0.4
+    try layer.expectOneFade(from: 0.4, to: 0.6, duration: CABasicAnimation.makeAnimation(.spring()).duration)
   }
 
   func test_composeViewIntegration_revival_withOpacitySetDirectlyToTheRemovalOpacity_fadesFromTheShownOpacityToIt() throws {
@@ -1151,10 +962,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
 
     // then: it fades from the shown 0.4 to 0, not back to 0.8
     expect(contentView.test.removingRenderableMap.count) == 0
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try unwrap(unwrap(animations.first).fromValue as? Float)).to(beApproximatelyEqual(to: 0.4, within: 0.01))
-    expect(layer.opacity) == 0
+    try layer.expectOneFade(from: 0.4, to: 0, duration: 10)
   }
 
   func test_composeViewIntegration_revival_withoutOpacityModifier_returnsToFullOpacity() throws {
@@ -1312,6 +1120,41 @@ class RenderableTransition_OpacityTests: XCTestCase {
     expect(contentView.test.removingRenderableMap.count) == 0
     expect(layer.basicAnimations(forKeyPath: "opacity").count) == 1
     expect(layer.opacity) == 0.5
+  }
+
+  func test_composeViewIntegration_shortFadeOut_interruptingALongFadeIn_removesTheViewOnTime() throws {
+    // given: a hosted view that fades in over 10 seconds
+    let testWindow = TestWindow()
+    let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    testWindow.contentView().addSubview(contentView)
+    let transition = RenderableTransition(
+      insert: RenderableTransition.opacity(timing: .linear(duration: 10)).insert,
+      remove: RenderableTransition.opacity(timing: .linear(duration: 0.2)).remove
+    )
+    var layer: CALayer?
+    contentView.setContent {
+      LayerNode()
+        .onUpdate { renderable, _ in layer = renderable.layer }
+        .transition(transition)
+        .frame(width: 100, height: 100)
+    }
+    contentView.refresh(animated: true)
+    CATransaction.flush()
+    let fadingLayer = try unwrap(layer)
+    expect(try fadingLayer.shownOpacity(at: fadingLayer.currentTime) > 0).toEventually(beTrue())
+
+    // when: it's removed
+    let removalTime = CACurrentMediaTime()
+    contentView.setContent {
+      Empty()
+    }
+    contentView.refresh(animated: true)
+    expect(fadingLayer.superlayer) != nil
+    expect(fadingLayer.propertyAnimations(forKeyPath: "opacity").first is ValueChangesAnimation) == true
+
+    // then: it leaves after the fade out, not when the fade in would have landed
+    expect(fadingLayer.superlayer).toEventually(beNil())
+    expect(CACurrentMediaTime() - removalTime) < 9
   }
 
   // MARK: - Helpers

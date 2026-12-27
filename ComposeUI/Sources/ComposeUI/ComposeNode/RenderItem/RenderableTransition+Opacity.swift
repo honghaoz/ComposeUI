@@ -36,7 +36,7 @@ public extension RenderableTransition {
   ///
   /// For insertion, the renderable fades from `from` to `to`, or when `to` is `nil`, to the opacity its content sets.
   /// For removal, the renderable fades from its current opacity back to `from`.
-  /// Starting a transition replaces the in-flight opacity animations, continuing from the current visual opacity.
+  /// Starting a transition goes on from the current visual opacity and its speed.
   ///
   /// - Parameters:
   ///   - from: The starting opacity value.
@@ -52,8 +52,14 @@ public extension RenderableTransition {
       insert: options.contains(.insert) ? InsertTransition(
         takesOverKeyPaths: ["opacity"],
         prepareForTakeover: to == nil ? { renderable in
-          // the removal's opacity isn't the content's, so it's replaced with the fresh 1, keeping what's shown
-          renderable.layer.retargetOpacity(to: 1)
+          // the removal's opacity isn't the content's, so it's replaced with the fresh 1, keeping what's shown and its
+          // speed, for the insertion to go on from
+          let layer = renderable.layer
+          if layer.opacity != 1, layer.hasOpacityAnimationInFlight {
+            layer.animateOpacity(to: 1, timing: timing)
+          } else {
+            layer.setKeyPathValue("opacity", Float(1))
+          }
         } : nil,
         animate: { renderable, context, completion in
           renderable.setFrame(context.targetFrame)

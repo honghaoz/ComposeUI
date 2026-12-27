@@ -39,9 +39,11 @@ extension CALayer {
   ///   - keyPath: The key path to animate.
   ///   - value: The value to animate to.
   ///   - timing: The animation timing.
+  ///   - takesOver: Whether the change takes the place of the ones that haven't begun, and the running ones land with it
+  ///     when they would go on for longer, instead of only adding to them.
   ///   - updateAnimation: A closure to update the animation of the change alone.
   /// - Returns: `false`, with the layer left alone, when the change overlaps nothing or the key path has no range.
-  func animateOverlapping(keyPath: String, to value: some FloatingPoint, timing: AnimationTiming, updateAnimation: ((CABasicAnimation) -> Void)?) -> Bool {
+  func animateOverlapping(keyPath: String, to value: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) -> Bool {
     guard AnimatedValueRange(keyPath: keyPath) != .any,
           timing.timing.duration > 0 || timing.delay > 0,
           let animations = animationSequence(forKeyPath: keyPath),
@@ -52,10 +54,15 @@ extension CALayer {
     }
 
     let now = currentTime
-    let changes = ValueChanges(animations.lazy.map(\.animation).filter { !$0.isLooping }, modelValue: oldValue, at: now)
+    var changes = ValueChanges(animations.lazy.map(\.animation).filter { !$0.isLooping }, modelValue: oldValue, at: now)
     let (keyedAnimations, hasLoops) = keyedPropertyAnimations(forKeyPath: keyPath)
     guard changes?.changes.isEmpty != true || hasLoops else {
       return false
+    }
+
+    var offset = oldValue - newValue
+    if takesOver, let waitingOffset = changes?.foldWaiting(at: now, zero: offset.zero) {
+      offset += waitingOffset
     }
 
     // Core Animation removes the ones that are over, and tells their delegates that they finished
@@ -63,19 +70,22 @@ extension CALayer {
       withKeys: keyedAnimations.lazy.filter { !AnimationPlayback($0.animation, commitTime: now).isOver(at: now) }.map(\.key),
       ofKeyPath: keyPath,
       withChangeTo: value,
-      from: oldValue - newValue,
+      from: offset,
       over: changes,
       hasLoops: hasLoops,
       timing: timing,
+      landsLast: takesOver,
       at: now,
       updateAnimation: updateAnimation
     )
     return true
   }
 
-  /// Replaces the animations of a corner radius with one that glides to a new value, see `retarget(keyPath:to:)`.
+  /// Replaces the animations of a key path that Core Animation keeps in a range with one that glides to a new value, see
+  /// `retarget(keyPath:to:)`.
   ///
-  /// Running springs keep going under the glide, and the other changes fold into it.
+  /// Running springs keep going under the glide, and the other changes fold into it. A change that was made just now goes
+  /// to the new value instead.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to retarget.
@@ -93,6 +103,13 @@ extension CALayer {
       return false
     }
 
+    if let animation = animations.first?.animation as? ValueChangesAnimation, animation.isMade(at: now) {
+      // the last change was made just now and hasn't moved, so it goes to the new value, over the ones still running
+      changes.redirectLast(by: oldValue - newValue)
+      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, with: ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: newValue, at: now), value: value)
+      return true
+    }
+
     let offset = oldValue - newValue + changes.foldAllButRunningSprings(at: now, zero: newValue.zero)
     if offset.isZero, changes.changes.isEmpty, !hasLoops {
       // the shown value already is the new value, so there is nothing to glide
@@ -101,7 +118,7 @@ extension CALayer {
       }
       setKeyPathValue(keyPath, value)
     } else {
-      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, hasLoops: hasLoops, timing: timing, at: now)
+      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, hasLoops: hasLoops, timing: timing, landsLast: false, at: now)
     }
     return true
   }
@@ -117,6 +134,7 @@ extension CALayer {
   ///     they show instead.
   ///   - hasLoops: Whether additive animations of the key path loop, which the change starts on top of.
   ///   - timing: The timing of the change.
+  ///   - landsLast: Whether the others land with the change when they would go on for longer.
   ///   - now: The layer's current time.
   ///   - updateAnimation: A closure to update the animation of the change alone.
   private func replaceAnimations(withKeys keys: some Sequence<String>,
@@ -126,19 +144,12 @@ extension CALayer {
                                  over changes: ValueChanges?,
                                  hasLoops: Bool,
                                  timing: AnimationTiming,
+                                 landsLast: Bool,
                                  at now: TimeInterval,
                                  updateAnimation: ((CABasicAnimation) -> Void)? = nil)
   {
-    var (offset, changes) = (offset, changes)
-    if hasLoops, let offsetOverLoops = offsetOverLoops(forKeyPath: keyPath, to: value, at: now) {
-      offset = offsetOverLoops - (changes?.sum(at: 0, now: now, zero: offset.zero) ?? offset.zero)
-      changes = changes ?? ValueChanges([])
-    }
-
     let changeAnimation = CABasicAnimation.makeAnimation(timing)
     changeAnimation.keyPath = LayerKeyPath.objectiveC(keyPath)
-    changeAnimation.fromValue = offset.value
-    changeAnimation.toValue = offset.zero.value
     changeAnimation.isAdditive = true
     changeAnimation.beginTime = CAAnimation.addedBeginTime(at: now, delay: timing.delay)
     updateAnimation?(changeAnimation)
@@ -146,12 +157,21 @@ extension CALayer {
     changeAnimation.assertUpdateIsSupported()
     #endif
 
+    var (offset, changes) = (offset, changes)
+    if hasLoops, let offsetOverLoops = offsetOverLoops(forKeyPath: keyPath, to: value, at: now) {
+      offset = offsetOverLoops - (changes?.sum(at: 0, now: now, zero: offset.zero) ?? offset.zero)
+      changes = changes ?? ValueChanges([])
+    }
+    changeAnimation.fromValue = offset.value
+    changeAnimation.toValue = offset.zero.value
+
     let animation: CAPropertyAnimation
     if let changes, changes.changes.isEmpty {
       animation = changeAnimation
     } else if let changes, let newValue = AdditiveValue(value), let change = ValueChanges(changeAnimation, modelValue: newValue, at: now) {
-      animation = ValueChangesAnimation(ValueChanges(changes.changes + change.changes), at: now)
-      animation.keyPath = changeAnimation.keyPath
+      let endsOthers = landsLast && changes.remainingTime(at: now) > change.remainingTime(at: now) + ChangeTiming.timeTolerance
+      let newChanges = change.changes.map { ValueChanges.Change(offset: $0.offset, timing: $0.timing, endsOthers: endsOthers) }
+      animation = ValueChangesAnimation(ValueChanges(changes.changes + newChanges), ofKeyPath: keyPath, landingValue: newValue, at: now)
       animation.delegate = changeAnimation.delegate
     } else {
       // it isn't additive, so that it covers an animation that isn't replaced, such as a group
@@ -161,6 +181,11 @@ extension CALayer {
       animation = changeAnimation
     }
 
+    replaceAnimations(withKeys: keys, ofKeyPath: keyPath, with: animation, value: value)
+  }
+
+  /// Replaces animations of a key path with another one, and sets the key path's value.
+  private func replaceAnimations(withKeys keys: some Sequence<String>, ofKeyPath keyPath: String, with animation: CAPropertyAnimation, value: Any) {
     #if DEBUG && !COMPOSEUI_BENCHMARK
     warnOfUnsupportedAnimation(ofKeyPath: keyPath)
     #endif
@@ -178,6 +203,9 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
   /// The changes.
   private(set) var changes = ValueChanges([])
 
+  /// The value that the changes land on.
+  private(set) var landingValue = AdditiveValue(kind: .number, components: .zero)
+
   /// The time the changes were recorded at, which the animation begins at, unless it begins at the commit.
   private(set) var recordedAt: TimeInterval = 0
 
@@ -185,10 +213,14 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
   ///
   /// - Parameters:
   ///   - changes: The changes, at least one.
+  ///   - keyPath: The key path.
+  ///   - landingValue: The value that the changes land on.
   ///   - now: The layer's current time.
-  convenience init(_ changes: ValueChanges, at now: TimeInterval) {
+  convenience init(_ changes: ValueChanges, ofKeyPath keyPath: String, landingValue: AdditiveValue, at now: TimeInterval) {
     self.init()
+    self.keyPath = LayerKeyPath.objectiveC(keyPath)
     self.changes = changes
+    self.landingValue = landingValue
     recordedAt = CAAnimation.beginTime(at: now)
     let keyframes = changes.keyframes(at: now)
     values = keyframes.values
@@ -202,10 +234,17 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
     beginTime = changes.changes.allSatisfy { $0.timing.beginTime <= recordedAt } ? CAAnimation.addedBeginTime(at: now) : recordedAt
   }
 
+  /// Whether the animation was made at a time, so the layer hasn't shown it yet then.
+  func isMade(at now: TimeInterval) -> Bool {
+    let now = CAAnimation.beginTime(at: now)
+    return recordedAt == now || beginTime(committedAt: now) == now
+  }
+
   override func copy(with zone: NSZone? = nil) -> Any {
     // Core Animation copies an animation when it's added, without the Swift properties, so the copy takes them here
     let copy = super.copy(with: zone) as! ValueChangesAnimation // swiftlint:disable:this force_cast
     copy.changes = changes
+    copy.landingValue = landingValue
     copy.recordedAt = recordedAt
     return copy
   }

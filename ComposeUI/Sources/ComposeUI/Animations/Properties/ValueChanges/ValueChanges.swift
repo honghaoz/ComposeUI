@@ -44,14 +44,22 @@ public struct ValueChanges {
     /// The timing of the change.
     public let timing: ChangeTiming
 
+    /// Whether the changes before this one land with it, instead of going on for longer.
+    let endsOthers: Bool
+
     /// Creates a change.
     ///
     /// - Parameters:
     ///   - offset: The old value minus the new one.
     ///   - timing: The timing of the change.
     public init(offset: AdditiveValue, timing: ChangeTiming) {
+      self.init(offset: offset, timing: timing, endsOthers: false)
+    }
+
+    init(offset: AdditiveValue, timing: ChangeTiming, endsOthers: Bool) {
       self.offset = offset
       self.timing = timing
+      self.endsOthers = endsOthers
     }
   }
 
@@ -94,7 +102,16 @@ public struct ValueChanges {
     let beginTime = animation.beginTime(committedAt: now)
     if let animation = animation as? ValueChangesAnimation {
       // an animation that begins at the commit moves its changes with it
-      changes = animation.changes.changes.map { Change(offset: $0.offset, timing: $0.timing.delayed(by: beginTime - animation.recordedAt)) }
+      changes = animation.changes.changes.map {
+        Change(offset: $0.offset, timing: $0.timing.delayed(by: beginTime - animation.recordedAt), endsOthers: $0.endsOthers)
+      }
+      if animation.isMade(at: now) {
+        // the layer hasn't shown the animation yet, so a value that was set directly since then doesn't show either
+        redirectLast(by: animation.landingValue - modelValue)
+      }
+      if let index = changes.lastIndex(where: { $0.endsOthers && $0.timing.remainingTime(at: now) == nil }) {
+        changes.removeSubrange(...index)
+      }
     } else if let animation = animation as? CABasicAnimation {
       let timing = ChangeTiming(animation, beginTime: beginTime)
       guard animation.hasEvaluableTiming, timing.speed > 0, !timing.neverFinishes,
@@ -121,20 +138,70 @@ public struct ValueChanges {
   ///   - zero: The zero of the property's kind of value.
   /// - Returns: The sum of what the folded changes have left.
   mutating func foldAllButRunningSprings(at now: TimeInterval, zero: AdditiveValue) -> AdditiveValue {
+    // the springs that a folded change ends fold with it, or they would go on for longer
+    fold(at: now, zero: zero, foldsEndedChanges: true) { !$0.timing.curve.isSpring || $0.timing.beginTime > now }
+  }
+
+  /// Folds the changes that haven't begun to move.
+  ///
+  /// - Parameters:
+  ///   - now: The layer's current time.
+  ///   - zero: The zero of the property's kind of value.
+  /// - Returns: The sum of the folded changes.
+  mutating func foldWaiting(at now: TimeInterval, zero: AdditiveValue) -> AdditiveValue {
+    // the change that takes their place ends the others instead
+    fold(at: now, zero: zero, foldsEndedChanges: false) { $0.timing.beginTime >= now }
+  }
+
+  /// Folds changes.
+  ///
+  /// - Parameters:
+  ///   - now: The layer's current time.
+  ///   - zero: The zero of the property's kind of value.
+  ///   - foldsEndedChanges: Whether the changes that a folded one ends fold with it.
+  ///   - isFolded: Whether a change is folded.
+  /// - Returns: The sum of what the folded changes have left.
+  private mutating func fold(at now: TimeInterval, zero: AdditiveValue, foldsEndedChanges: Bool, where isFolded: (Change) -> Bool) -> AdditiveValue {
     var offset = zero
-    changes.removeAll { change in
-      if change.timing.curve.isSpring, change.timing.beginTime <= now {
-        return false
+    // what the later changes leave of a change
+    var factor = 1.0
+    var foldsOthers = false
+    for (index, change) in changes.enumerated().reversed() {
+      let remainingFactor = change.timing.remainingFactor(at: 0, now: now)
+      if foldsOthers || isFolded(change) {
+        offset += change.offset.scaled(by: remainingFactor * factor)
+        changes.remove(at: index)
+        foldsOthers = foldsOthers || foldsEndedChanges && change.endsOthers
       }
-      offset += change.offset.scaled(by: change.timing.remainingFactor(at: 0, now: now))
-      return true
+      if change.endsOthers {
+        factor *= remainingFactor
+      }
     }
     return offset
   }
 
+  /// Moves the value that the last change starts from, relative to the one that it lands on.
+  mutating func redirectLast(by offset: AdditiveValue) {
+    if let change = changes.popLast() {
+      changes.append(Change(offset: change.offset + offset, timing: change.timing, endsOthers: change.endsOthers))
+    }
+  }
+
   /// What the changes add at a time from now.
   func sum(at time: TimeInterval, now: TimeInterval, zero: AdditiveValue, beforeLanding: Bool = false) -> AdditiveValue {
-    changes.reduce(zero) { $0 + $1.offset.scaled(by: $1.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding)) }
+    changes.reduce(zero) { sum, change in
+      let remainingFactor = change.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding)
+      // others end by the change's own curve, so that a fade between two values in the range stays in it
+      return change.endsOthers ? (sum + change.offset).scaled(by: remainingFactor) : sum + change.offset.scaled(by: remainingFactor)
+    }
+  }
+
+  /// The time until every change has landed.
+  func remainingTime(at now: TimeInterval) -> TimeInterval {
+    changes.reduce(0) { remainingTime, change in
+      let changeRemainingTime = change.timing.remainingTime(at: now) ?? 0
+      return change.endsOthers ? changeRemainingTime : max(remainingTime, changeRemainingTime)
+    }
   }
 
   /// The additive keyframes that show the changes, from now until every change has landed.
@@ -146,7 +213,7 @@ public struct ValueChanges {
   /// - Parameter now: The layer's current time.
   /// - Returns: The keyframes' values, their times as fractions of the duration, and the duration.
   public func keyframes(at now: TimeInterval) -> (values: [Any], keyTimes: [NSNumber], duration: TimeInterval) {
-    let duration = changes.reduce(0) { max($0, $1.timing.remainingTime(at: now) ?? 0) }
+    let duration = remainingTime(at: now)
     var values: [Any] = []
     var keyTimes: [NSNumber] = []
     func addKeyframe(at time: TimeInterval, beforeLanding: Bool = false) {

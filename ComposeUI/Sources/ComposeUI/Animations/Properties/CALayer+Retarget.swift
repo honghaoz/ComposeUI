@@ -40,16 +40,15 @@ public extension CALayer {
   ///   in-flight animations, the value is set directly. An ended animation is skipped, as Core Animation removes it.
   /// - Additive animations of numbers, `CGSize` and `CGPoint` are folded into one additive ease-out from the value they
   ///   show, so later additive animations keep stacking on it. A running spring keeps going instead, so its momentum
-  ///   carries on, with the ease-out stacked on it. For `cornerRadius`, whose additive animations don't add up on screen,
-  ///   the spring and the ease-out play as one animation of the sum, see `animate(keyPath:to:timing:)`.
-  /// - Other animations are replaced by one ease-out animation from the shown value. Note that additive animations of
-  ///   `opacity` and `shadowOpacity` are replaced too, since the render server clamps them after each animation and
-  ///   stacked animations wouldn't compose on screen.
+  ///   carries on, with the ease-out stacked on it. For `opacity`, `shadowOpacity` and `cornerRadius`, whose additive
+  ///   animations don't add up on screen, the spring and the ease-out play as one animation of the sum, see
+  ///   `animate(keyPath:to:timing:)`.
+  /// - Other animations are replaced by one ease-out animation from the shown value.
   ///
   /// An additive animation that repeats or reverses keeps running on top of the value.
   ///
-  /// A folded or replaced animation is removed, and so is a `cornerRadius` spring that plays on in the sum, so its
-  /// delegate is told it stopped before finishing.
+  /// A folded or replaced animation is removed, and so is a spring that plays on in such a sum, so its delegate is told it
+  /// stopped before finishing.
   ///
   /// For animations that you add yourself, see `RenderableUpdateContext.animationTiming`.
   ///
@@ -63,7 +62,12 @@ public extension CALayer {
     if hasModelValue(value, forKeyPath: keyPath) {
       return
     }
+    retargetToChangedValue(keyPath: keyPath, to: value)
+  }
 
+  /// Retargets the animations of a key path to a value that the model doesn't have, see `retarget(keyPath:to:)`.
+  @inline(__always)
+  internal func retargetToChangedValue(keyPath: String, to value: Any) {
     guard let animationKeys = unbridgedAnimationKeys else {
       // nothing animates the layer, set the value directly
       setKeyPathValue(keyPath, value)
@@ -110,9 +114,8 @@ public extension CALayer {
     // uses the basic easing curve for simplicity, no interrupted velocity to carry
     let timing = AnimationTiming.easeOut(duration: remainingTime.isFinite ? remainingTime : Animations.defaultAnimationDuration)
 
-    // the opacities, which Core Animation keeps in a range too, are replaced, as their animated updates replace them
     let range = AnimatedValueRange(keyPath: keyPath)
-    if range == .positive, !hasIndirectAnimations {
+    if range != .any, !hasIndirectAnimations {
       let animations = inFlightAnimations.lazy.map { (key: $0.key, animation: $0.animation) }
       if retargetOverlapping(keyPath: keyPath, to: value, timing: timing, animations: animations, hasLoops: hasLoops, at: now) {
         return

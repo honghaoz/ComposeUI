@@ -567,10 +567,10 @@ class CALayer_ValueChangesTests: XCTestCase {
         // when: animating the opacity with one animation
         layer.animateOpacity(to: 0.6, timing: .linear(duration: 1))
 
-        // then: it replaces the changes from the shown opacity
+        // then: it goes on from the shown opacity, and the change of 0.8 that would land later lands with it, halfway gone
         expect(layer.animationKeys()) == ["opacity"]
         expect(try value(of: layer, keyPath: "opacity", at: 1000.5)).to(beApproximatelyEqual(to: shown, within: 1e-6))
-        expect(try value(of: layer, keyPath: "opacity", at: 1001)).to(beApproximatelyEqual(to: (shown + 0.6) / 2, within: 1e-6))
+        expect(try value(of: layer, keyPath: "opacity", at: 1001)).to(beApproximatelyEqual(to: 0.6 - 0.4 * 0.5 + 0.8 * 0.5 * 0.5, within: 1e-6))
 
         // when: animating the opacity additively
         layer.animate(keyPath: "opacity", to: Float(1), timing: .linear(duration: 1))

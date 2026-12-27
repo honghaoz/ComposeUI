@@ -2503,7 +2503,7 @@ class ModifierNodeTests: XCTestCase {
 
   // MARK: - Opacity Animations
 
-  func test_opacity_animatedUpdate_replacesTheInFlightAnimationFromTheShownOpacity() throws {
+  func test_opacity_animatedUpdate_goesOnFromTheShownOpacity() throws {
     // given: a layer fading from 1 to 0.2, halfway through at 0.6
     let layer = CALayer()
     let renderable = Renderable.layer(layer)
@@ -2513,13 +2513,8 @@ class ModifierNodeTests: XCTestCase {
     // when: an animated update reverses the change
     try refresh(renderable, with: opacityItem(1), animationTiming: .linear(duration: 1))
 
-    // then: one animation replaces the fade, from the shown 0.6 to 1
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    let animation = try animations.first.unwrap()
-    expect(animation.isAdditive) == true
-    expect(try (animation.fromValue as? Float).unwrap()).to(beApproximatelyEqual(to: -0.4, within: 0.01))
-    expect(layer.opacity) == 1
+    // then: one animation goes on from the shown 0.6 to 1, over the update's duration
+    try layer.expectOneFade(from: 0.6, to: 1, duration: 1)
   }
 
   func test_opacity_nonAnimatedUpdate_continuesTheInFlightAnimation() throws {
@@ -2536,10 +2531,8 @@ class ModifierNodeTests: XCTestCase {
     let animations = layer.basicAnimations(forKeyPath: "opacity")
     expect(animations.count) == 1
     let glide = try animations.first.unwrap()
-    expect(try (glide.fromValue as? Float).unwrap()).to(beApproximatelyEqual(to: -0.4, within: 0.01))
-    expect(glide.duration).to(beApproximatelyEqual(to: 5, within: 0.05))
     expect(glide.timingFunction) == CAMediaTimingFunction(name: .easeOut)
-    expect(layer.opacity) == 1
+    try layer.expectOneFade(from: 0.6, to: 1, duration: 5)
   }
 
   #if canImport(AppKit)
@@ -2556,10 +2549,13 @@ class ModifierNodeTests: XCTestCase {
     let opacityBeforeReversal = renderer.renderedOpacity()
     try refresh(renderable, with: opacityItem(1), animationTiming: .linear(duration: 1))
 
-    // then: it turns around at the shown 0.6 and rises to 1
+    // then: it goes on from the shown 0.6, where the fade out and the fade in cancel out until the fade out lands, and
+    // rises to 1
     expect(opacityBeforeReversal).to(beApproximatelyEqual(to: 0.6, within: 0.01))
     expect(renderer.renderedOpacity()).to(beApproximatelyEqual(to: 0.6, within: 0.01))
     renderer.move(to: 11)
+    expect(renderer.renderedOpacity()).to(beApproximatelyEqual(to: 0.6, within: 0.01))
+    renderer.move(to: 11.25)
     expect(renderer.renderedOpacity()).to(beApproximatelyEqual(to: 0.8, within: 0.01))
     renderer.move(to: 11.5)
     expect(renderer.renderedOpacity()).to(beApproximatelyEqual(to: 1, within: 0.01))
@@ -2642,10 +2638,7 @@ class ModifierNodeTests: XCTestCase {
     // then: one animation to 0.9 replaces the keyframe animation, from the 0.2 that it shows, without an assertion
     expect(assertionMessage) == nil
     expect(layer.animation(forKey: "keyframes")) == nil
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try (animations.first?.fromValue as? Float).unwrap()).to(beApproximatelyEqual(to: -0.7, within: 1e-6))
-    expect(layer.opacity) == 0.9
+    try layer.expectOneFade(from: 0.2, to: 0.9, duration: 1)
   }
 
   func test_opacity_nonAnimatedUpdate_overAKeyframeAnimation_glidesFromTheOpacityItShows() throws {
@@ -2675,11 +2668,7 @@ class ModifierNodeTests: XCTestCase {
     // has left, without an assertion
     expect(assertionMessage) == nil
     expect(layer.animation(forKey: "keyframes")) == nil
-    let animations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(animations.count) == 1
-    expect(try (animations.first?.fromValue as? Float).unwrap()).to(beApproximatelyEqual(to: -0.7, within: 1e-6))
-    expect(animations.first?.duration) == 2
-    expect(layer.opacity) == 0.9
+    try layer.expectOneFade(from: 0.2, to: 0.9, duration: 2)
   }
 
   func test_shadow_pathProvider_readsTheShadowOpacityBeingSet() throws {
@@ -2772,7 +2761,9 @@ class ModifierNodeTests: XCTestCase {
     let animations = renderable.layer.basicAnimations(forKeyPath: "shadowOpacity")
     expect(animations.count) == 1
     let glide = try animations.first.unwrap()
-    expect(glide.toValue as? Float) == 0.2
+    expect(glide.isAdditive) == true
+    expect(try AdditiveValue(glide.fromValue.unwrap()).unwrap().components.x).to(beApproximatelyEqual(to: 0.1, within: 1e-6))
+    expect(try AdditiveValue(glide.toValue.unwrap()).unwrap().isZero) == true
     expect(glide.duration) == 10
     expect(glide.timingFunction) == CAMediaTimingFunction(name: .easeOut)
     expect(renderable.layer.shadowOpacity) == 0.2

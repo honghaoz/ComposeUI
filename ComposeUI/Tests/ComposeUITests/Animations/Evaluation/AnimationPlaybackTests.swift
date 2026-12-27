@@ -158,9 +158,8 @@ class AnimationPlaybackTests: XCTestCase {
       $0.speed = 0
     }, commitTime: 100)
 
-    // then: it's at its end from its begin on, by the time and by the time from the begin
+    // then: it's at its end from its begin on
     expect(playback.progress(at: 10)) == 1
-    expect(playback.progress(sinceBegin: 0)) == 1
   }
 
   func test_progress_atTheSettleTime() {
@@ -240,25 +239,6 @@ class AnimationPlaybackTests: XCTestCase {
     expect(playback.progress(at: 0)) == 0
     expect(playback.progress(at: 1)) == 0.5
     expect(playback.progress(at: 3)) == 1
-  }
-
-  func test_progressRate() {
-    func rate(at time: TimeInterval, _ configure: (CABasicAnimation) -> Void = { _ in }) -> Double {
-      let playback = AnimationPlayback(animation(configure), commitTime: 100)
-      return playback.progressRate(at: time, progress: playback.progress(at: time) ?? 0, samplingInterval: 0.1)
-    }
-
-    // then: it's the change per second, also when the animation began less than an interval ago
-    expect(rate(at: 11)).to(beApproximatelyEqual(to: 0.5, within: 1e-9))
-    expect(rate(at: 10.05)).to(beApproximatelyEqual(to: 0.5, within: 1e-9))
-    expect(rate(at: 10.5) { $0.speed = 2 }).to(beApproximatelyEqual(to: 1, within: 1e-9))
-
-    // then: an animation that hasn't begun, just began, has ended or repeats is at rest
-    expect(rate(at: 9)) == 0
-    expect(rate(at: 10)) == 0
-    expect(rate(at: 10 + 1e-7)) == 0
-    expect(rate(at: 13)) == 0
-    expect(rate(at: 11) { $0.repeatCount = 2 }) == 0
   }
 
   #if canImport(AppKit)

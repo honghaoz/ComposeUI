@@ -50,7 +50,14 @@ public extension CALayer {
   ///     landed.
   @_spi(Private)
   func animate(keyPath: String, to: some FloatingPoint, timing: AnimationTiming, updateAnimation: ((CABasicAnimation) -> Void)? = nil) {
-    guard !animateOverlapping(keyPath: keyPath, to: to, timing: timing, updateAnimation: updateAnimation) else {
+    animate(keyPath: keyPath, to: to, timing: timing, takesOver: false, updateAnimation: updateAnimation)
+  }
+
+  /// Animate the layer's value additively, see `animate(keyPath:to:timing:updateAnimation:)`.
+  ///
+  /// - Parameter takesOver: Whether the change takes over from the ones it overlaps, see `animateOverlapping`.
+  internal func animate(keyPath: String, to: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) {
+    guard !animateOverlapping(keyPath: keyPath, to: to, timing: timing, takesOver: takesOver, updateAnimation: updateAnimation) else {
       return
     }
     animate(
