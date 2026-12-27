@@ -40,9 +40,6 @@ extension CALayer {
   /// can be up to a run loop turn away from the clock's time in either direction, and a layer has no presentation layer
   /// before it is committed.
   ///
-  /// - Important: An animation added without a key isn't included, since Core Animation doesn't list it, see
-  ///   `animationSequence(forKeyPath:)`.
-  ///
   /// - Parameter keyPath: The key path.
   /// - Returns: The value.
   func shownValue(forKeyPath keyPath: String) -> Any? {

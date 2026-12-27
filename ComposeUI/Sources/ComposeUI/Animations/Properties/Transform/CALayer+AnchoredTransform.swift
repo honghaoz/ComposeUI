@@ -171,6 +171,9 @@ extension CALayer {
       setModelTransform(newTransform)
       return
     }
+    #if DEBUG && !COMPOSEUI_BENCHMARK
+    warnOfUnsupportedAnimation(ofKeyPath: "transform")
+    #endif
 
     let now = currentTime
     let anchoredAnimation = keys == nil ? nil : (animation(forKey: "transform") as? any AnchoredTransformAnimation).flatMap {
