@@ -151,7 +151,9 @@ extension CALayer {
       animation = changeAnimation
     }
 
+    #if DEBUG && !COMPOSEUI_BENCHMARK
     warnOfUnsupportedAnimation(ofKeyPath: keyPath)
+    #endif
     for key in keys {
       removeAnimation(forKey: key)
     }

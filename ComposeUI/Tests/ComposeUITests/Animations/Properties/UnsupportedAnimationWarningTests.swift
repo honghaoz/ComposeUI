@@ -130,6 +130,31 @@ class UnsupportedAnimationWarningTests: XCTestCase {
     }
   }
 
+  func test_retargetOpacity_overAnimationsThatItDoesNotReplace_warns() {
+    let group = CAAnimationGroup()
+    group.animations = [makeAnimation("opacity")]
+    group.duration = 10
+
+    let kept = makeAnimation("opacity")
+    kept.beginTime = 1
+    kept.duration = 1
+    kept.fillMode = .forwards
+    kept.isRemovedOnCompletion = false
+
+    for (name, animation) in [("group", group), ("ended and kept", kept)] {
+      // given: a layer with an app's animation that covers the opacity
+      warnings = []
+      let layer = CALayer()
+      layer.add(animation, forKey: "app")
+
+      // when: ComposeUI sets the opacity
+      layer.retargetOpacity(to: 0.5)
+
+      // then: it warns
+      expect(warnings.count, name) == 1
+    }
+  }
+
   func test_supportedAnimations_doNotWarn() {
     let additive = makeAnimation("position")
     additive.isAdditive = true

@@ -101,10 +101,11 @@ public struct RenderableUpdateContext: Equatable {
   /// A non-animated update doesn't stop in-flight animations, such as the ones an earlier animated update started. To
   /// continue an in-flight animation toward a new value, set the value with `CALayer.retarget(keyPath:to:)`.
   ///
-  /// - Important: An additive animation that you add yourself adds up with ComposeUI's. While ComposeUI changes a
-  ///   property of a layer, an animation of that property that isn't additive, or that has `isRemovedOnCompletion` off,
-  ///   isn't supported, and the layer can jump or keep an old value. Animate another layer or property instead. Debug
-  ///   builds print a warning when ComposeUI's animation meets one that isn't additive.
+  /// - Important: An additive animation that you add yourself is supported: ComposeUI's adds up with it, or takes over
+  ///   from the value it shows. While ComposeUI changes a property of a layer, an animation of that property that isn't
+  ///   additive, or that has `isRemovedOnCompletion` off, isn't supported, and the layer can jump or keep an old value.
+  ///   Animate another layer or property instead. Debug builds print a warning when ComposeUI's animation meets one that
+  ///   isn't additive.
   public let animationTiming: AnimationTiming?
 
   /// The `ComposeView` that contains the renderable.

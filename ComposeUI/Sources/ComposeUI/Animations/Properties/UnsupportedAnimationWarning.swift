@@ -28,25 +28,24 @@
 //  IN THE SOFTWARE.
 //
 
+#if DEBUG && !COMPOSEUI_BENCHMARK
+
 import QuartzCore
 
 extension CALayer {
 
-  /// In debug builds, warns when an animation that ComposeUI didn't add sets a property that ComposeUI changes, see
+  /// Warns when an animation that ComposeUI didn't add sets a property that ComposeUI changes, see
   /// `RenderableUpdateContext.animationTiming`.
   ///
-  /// `addWithOwnTiming(_:forKey:)` calls it, so only a change that first removes animations calls it itself.
+  /// `addWithOwnTiming(_:forKey:)` calls it, so only a change that first removes animations, or that can add
+  /// none, calls it itself.
   ///
   /// - Parameter keyPath: The key path that ComposeUI changes.
-  @inline(__always)
   func warnOfUnsupportedAnimation(ofKeyPath keyPath: String) {
-    #if DEBUG && !COMPOSEUI_BENCHMARK
     UnsupportedAnimationWarning.check(keyPath: keyPath, of: self)
-    #endif
   }
 }
 
-#if DEBUG && !COMPOSEUI_BENCHMARK
 enum UnsupportedAnimationWarning {
 
   /// The key of the value that marks an animation as ComposeUI's. The copy that a layer makes of the animation keeps it.
@@ -88,4 +87,5 @@ enum UnsupportedAnimationWarning {
     return (animation as? CAAnimationGroup)?.animations?.contains { sets(keyPath, $0) } ?? ((animation as? CAPropertyAnimation)?.isAdditive == false)
   }
 }
+
 #endif

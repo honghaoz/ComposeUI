@@ -88,7 +88,9 @@ public extension CALayer {
       setKeyPathValue(keyPath, value)
       return
     }
+    #if DEBUG && !COMPOSEUI_BENCHMARK
     warnOfUnsupportedAnimation(ofKeyPath: keyPath)
+    #endif
     let (inFlightAnimations, hasIndirectAnimations, endedKeptKeys, now) = animations
 
     // a kept animation that has ended would cover the new value

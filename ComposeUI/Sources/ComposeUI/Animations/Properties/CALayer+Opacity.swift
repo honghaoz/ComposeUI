@@ -76,7 +76,9 @@ public extension CALayer {
                               completion: (() -> Void)?,
                               replacing opacityAnimations: InlineFirstArray<(key: String, animation: CAPropertyAnimation)>)
   {
+    #if DEBUG && !COMPOSEUI_BENCHMARK
     warnOfUnsupportedAnimation(ofKeyPath: "opacity")
+    #endif
 
     let interrupted = interruptedOpacityState(of: opacityAnimations)
     for (key, _) in opacityAnimations {
@@ -126,6 +128,10 @@ public extension CALayer {
     guard opacity != value else {
       return
     }
+
+    #if DEBUG && !COMPOSEUI_BENCHMARK
+    warnOfUnsupportedAnimation(ofKeyPath: "opacity")
+    #endif
 
     // without opacity animations, the current time isn't read, since reading it converts the time through the layer tree
     let opacityAnimations = keyedPropertyAnimations(forKeyPath: "opacity")
