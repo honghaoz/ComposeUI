@@ -141,6 +141,8 @@ public struct ValueChanges {
   ///
   /// They hold the sum of the changes as it is, since Core Animation keeps the value that they give in the range.
   ///
+  /// At least one change must still be in flight.
+  ///
   /// - Parameter now: The layer's current time.
   /// - Returns: The keyframes' values, their times as fractions of the duration, and the duration.
   public func keyframes(at now: TimeInterval) -> (values: [Any], keyTimes: [NSNumber], duration: TimeInterval) {
