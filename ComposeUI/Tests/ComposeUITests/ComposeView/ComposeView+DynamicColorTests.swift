@@ -398,6 +398,7 @@ class ComposeView_DynamicColorTests: XCTestCase {
       // given: a view with its own theme, in a window with the other theme, whose node is being inserted
       let color = color
       var insertionCompletion: (() -> Void)?
+      defer { insertionCompletion = nil } // breaks the cycle with the transition
       var insertedColor: CGColor?
       let transition = RenderableTransition(
         insert: RenderableTransition.InsertTransition { renderable, context, completion in
@@ -436,6 +437,7 @@ class ComposeView_DynamicColorTests: XCTestCase {
       // given: a view with its own theme, in a window with the other theme, whose reusable node is being removed
       let color = color
       var removalCompletion: (() -> Void)?
+      defer { removalCompletion = nil } // breaks the cycle with the transition
       var removedColor: CGColor?
       var resetColor: CGColor?
       let transition = RenderableTransition(

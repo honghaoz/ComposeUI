@@ -228,6 +228,7 @@ class ComposeView_InPlaceReuseTests: XCTestCase {
     // given: a reusable view with a remove transition that finishes later, rendered for item a
     let pool = RecordingPool()
     var finishRemoval: (() -> Void)?
+    defer { finishRemoval = nil } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: nil,
       remove: RenderableTransition.RemoveTransition { _, _, completion in
@@ -266,6 +267,7 @@ class ComposeView_InPlaceReuseTests: XCTestCase {
     // that finishes the removal, which runs after the pass's insertions
     let pool = RecordingPool()
     var finishRemoval: (() -> Void)?
+    defer { finishRemoval = nil } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: nil,
       remove: RenderableTransition.RemoveTransition { _, _, completion in

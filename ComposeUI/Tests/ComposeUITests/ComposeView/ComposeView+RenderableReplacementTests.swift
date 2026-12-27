@@ -188,6 +188,7 @@ class ComposeView_RenderableReplacementTests: XCTestCase {
     // given: a compose view whose view node is being removed, with a transition that hasn't completed
     let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
     var removalCompletion: (() -> Void)?
+    defer { removalCompletion = nil } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: nil,
       remove: RenderableTransition.RemoveTransition { _, _, completion in

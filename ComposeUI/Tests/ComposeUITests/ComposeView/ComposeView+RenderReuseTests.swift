@@ -927,6 +927,7 @@ class ComposeView_RenderReuseTests: XCTestCase {
     contentView.renderablePool = pool
 
     var removalCompletion: (() -> Void)?
+    defer { removalCompletion = nil } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: RenderableTransition.InsertTransition { renderable, context, completion in
         renderable.setFrame(context.targetFrame)
@@ -971,6 +972,7 @@ class ComposeView_RenderReuseTests: XCTestCase {
     contentView.renderablePool = pool
 
     var removalCompletion: (() -> Void)?
+    defer { removalCompletion = nil } // breaks the cycle with the transition
     var removedLayer: CALayer?
     // a transition that leaves presentation residue (a faded-out opacity) as its final act, and supplies a
     // `resetForReuse` to undo it. The engine must invoke `resetForReuse` before pooling, without knowing what it does.
