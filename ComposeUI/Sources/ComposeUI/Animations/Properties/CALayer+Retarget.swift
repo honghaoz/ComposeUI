@@ -40,18 +40,22 @@ public extension CALayer {
   ///   in-flight animations, the value is set directly. An ended animation is skipped, as Core Animation removes it.
   /// - Additive animations of numbers, `CGSize` and `CGPoint` are folded into one additive ease-out from the value they
   ///   show, so later additive animations keep stacking on it. A running spring keeps going instead, so its momentum
-  ///   carries on, with the ease-out stacked on it. Stacked additive animations show their sum only for properties the
-  ///   render server doesn't clamp between animations, see `animate(keyPath:to:timing:)`.
+  ///   carries on, with the ease-out stacked on it. For `cornerRadius`, whose additive animations don't add up on screen,
+  ///   the spring and the ease-out play as one animation of the sum, see `animate(keyPath:to:timing:)`.
   /// - Other animations are replaced by one ease-out animation from the shown value. Note that additive animations of
   ///   `opacity` and `shadowOpacity` are replaced too, since the render server clamps them after each animation and
   ///   stacked animations wouldn't compose on screen.
   ///
-  /// A folded or replaced animation is removed, so its delegate is told it stopped before finishing. An animation that
-  /// changes the key path through another key path, such as a group or an animation of `position.x` for `position`, is
-  /// neither folded nor replaced, since it's there for the other key path, and keeps running.
+  /// A folded or replaced animation is removed, and so is a `cornerRadius` spring that plays on in the sum, so its
+  /// delegate is told it stopped before finishing. An animation that changes the key path through another key path, such
+  /// as a group or an animation of `position.x` for `position`, is neither folded nor replaced, since it's there for the
+  /// other key path, and keeps running.
+  ///
+  /// An animation with `isRemovedOnCompletion` off, such as one of a `UIViewPropertyAnimator`, is folded or replaced like
+  /// the others, and also removed when it has ended, since it would cover the new value. The animator no longer moves the
+  /// property then, but can still set its own value when it finishes reversed or after a pause.
   ///
   /// - Important: The value's type must match the key path's, or Core Animation crashes.
-  /// - Important: Animations kept with `isRemovedOnCompletion` off aren't supported.
   /// - Important: Animations added without a key aren't retargeted or accounted for, since Core Animation doesn't list
   ///   them.
   ///
@@ -109,7 +113,16 @@ public extension CALayer {
     // uses the basic easing curve for simplicity, no interrupted velocity to carry
     let timing = AnimationTiming.easeOut(duration: neverFinishes ? Animations.defaultAnimationDuration : remainingTime)
 
-    if let fold = additiveFold(of: inFlightAnimations, keyPath: keyPath, to: value, at: now) {
+    // the opacities, which Core Animation keeps in a range too, are replaced, as their animated updates replace them
+    let range = AnimatedValueRange(keyPath: keyPath)
+    if range == .positive, !hasIndirectAnimations {
+      let animations = inFlightAnimations.lazy.map { (key: $0.key, animation: $0.animation) }
+      if retargetOverlapping(keyPath: keyPath, to: value, timing: timing, animations: animations, at: now) {
+        return
+      }
+    }
+
+    if range == .any, let fold = additiveFold(of: inFlightAnimations, keyPath: keyPath, to: value, at: now) {
       for key in fold.keys {
         removeAnimation(forKey: key)
       }
@@ -174,11 +187,6 @@ public extension CALayer {
         hasIndirectAnimations = true
         continue
       }
-      ComposeUI.assert(
-        animation.isRemovedOnCompletion,
-        "animation \"\(key)\" of \"\(keyPath)\" is kept with isRemovedOnCompletion off, which isn't supported"
-      )
-
       if let remainingTime = animation.remainingTime(at: now) {
         inFlightAnimations.append(InFlightAnimation(key: key, animation: animation, remainingTime: remainingTime))
       } else if !animation.isRemovedOnCompletion {
@@ -195,9 +203,8 @@ public extension CALayer {
   /// on the new model value on its own. A spring scheduled to begin later is folded, since it has no momentum yet and
   /// holds its from value until it begins, which would pull the shown value away once the glide lands.
   ///
-  /// - Returns: The fold, or `nil` when the animations can't be folded: the render server clamps the key path after each
-  ///   animation, the values aren't numbers, sizes or points of one kind, or an animation isn't an additive basic
-  ///   animation whose value can be computed.
+  /// - Returns: The fold, or `nil` when the animations can't be folded: the values aren't numbers, sizes or points of one
+  ///   kind, or an animation isn't an additive basic animation whose value can be computed.
   private func additiveFold(of animations: InlineFirstArray<InFlightAnimation>,
                             keyPath: String,
                             to newValue: Any,
@@ -205,8 +212,7 @@ public extension CALayer {
   {
     // a key path the framework doesn't animate is read through KVC, so the model value is read only once the new value
     // can fold
-    guard AnimatedValueRange(keyPath: keyPath) != .unit,
-          let newValue = AdditiveValue(newValue),
+    guard let newValue = AdditiveValue(newValue),
           let currentValue = modelValue(forKeyPath: keyPath),
           let oldValue = AdditiveValue(currentValue),
           oldValue.isSameKind(as: newValue)

@@ -36,6 +36,15 @@ import ChouTiTest
 
 class AnimationCurveTests: XCTestCase {
 
+  func test_isSpring() {
+    // then: springs with any damping are springs, and timing functions aren't
+    for dampingRatio in [0, 0.5, 1, 2] {
+      expect(AnimationCurve(CABasicAnimation.makeAnimation(.spring(dampingRatio: dampingRatio, response: 0.5))).isSpring, "\(dampingRatio)") == true
+    }
+    expect(AnimationCurve(CABasicAnimation.makeAnimation(.linear(duration: 1))).isSpring) == false
+    expect(AnimationCurve(CABasicAnimation.makeAnimation(.easeOut(duration: 1))).isSpring) == false
+  }
+
   func test_init_readsTheAnimationOnce() {
     // given: the curve of an ease in animation of two seconds
     let animation = CABasicAnimation(keyPath: "opacity")

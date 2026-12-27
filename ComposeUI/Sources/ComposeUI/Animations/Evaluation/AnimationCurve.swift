@@ -60,6 +60,19 @@ public struct AnimationCurve {
   /// The animation's duration.
   let duration: TimeInterval
 
+  /// Whether the curve is a spring's.
+  var isSpring: Bool {
+    switch shape {
+    case .linear,
+         .cubicBezier:
+      return false
+    case .underdampedSpring,
+         .criticallyDampedSpring,
+         .overdampedSpring:
+      return true
+    }
+  }
+
   private let shape: Shape
 
   /// The timing function of a spring animation, or `nil` when it has none, or a linear one.

@@ -103,7 +103,7 @@ class CALayer_RetargetTests: XCTestCase {
     expect(animation.duration) == 2
   }
 
-  func test_retarget_endedAnimationKeptOnCompletion_assertsAndIsRemoved() {
+  func test_retarget_endedAnimationKeptOnCompletion_isRemoved() {
     // given: a layer with a kept corner radius animation that ended, holding its end value with a forwards fill
     let layer = CALayer()
     let keptAnimation = CABasicAnimation(keyPath: "cornerRadius")
@@ -115,22 +115,67 @@ class CALayer_RetargetTests: XCTestCase {
     keptAnimation.fillMode = .forwards
     layer.add(keptAnimation, forKey: "kept")
 
-    var assertionMessages: [String] = []
-    Assert.setTestAssertionFailureHandler { message, _, _, _ in
-      assertionMessages.append(message)
-    }
-    defer {
-      Assert.resetTestAssertionFailureHandler()
-    }
-
     // when: retargeting the corner radius to 5
     layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
 
-    // then: it asserts, and removes the kept animation so the new value shows
-    expect(assertionMessages) == ["animation \"kept\" of \"cornerRadius\" is kept with isRemovedOnCompletion off, which isn't supported"]
+    // then: the kept animation is removed, so the new value shows
     expect(layer.animationKeys()) == nil
     expect(layer.cornerRadius) == 5
   }
+
+  #if canImport(UIKit)
+  func test_retarget_duringAPropertyAnimator_glidesFromTheShownValue() throws {
+    // given: a hosted view whose corner radius a property animator animates from 0 to 20, which keeps its animation
+    let testWindow = TestWindow()
+    let view = UIView(frame: CGRect(x: 0, y: 0, width: 50, height: 50))
+    testWindow.addSubview(view)
+    CATransaction.flush()
+    let animator = UIViewPropertyAnimator(duration: 20, curve: .linear) {
+      view.layer.cornerRadius = 20
+    }
+    animator.startAnimation()
+    defer {
+      animator.stopAnimation(true)
+    }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+    let layer = view.layer
+    expect(try layer.propertyAnimations(forKeyPath: "cornerRadius").first.unwrap().isRemovedOnCompletion) == false
+
+    // when: retargeting the corner radius to 5
+    let shownBefore = try (layer.shownValue(forKeyPath: "cornerRadius") as? CGFloat).unwrap()
+    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+
+    // then: one glide to 5 from the shown value replaces the animator's animation
+    let animations = layer.propertyAnimations(forKeyPath: "cornerRadius")
+    expect(animations.count) == 1
+    expect(try animations.first.unwrap().isRemovedOnCompletion) == true
+    expect(layer.cornerRadius) == 5
+    let shownAfter = try (layer.shownValue(forKeyPath: "cornerRadius") as? CGFloat).unwrap()
+    expect(shownAfter).to(beApproximatelyEqual(to: shownBefore, within: 0.5))
+  }
+
+  func test_retarget_duringAPropertyAnimator_keepsTheNewValueWhenTheAnimatorCompletes() {
+    // given: a hosted view whose corner radius a property animator starts to animate from 0 to 20
+    let testWindow = TestWindow()
+    let view = UIView(frame: CGRect(x: 0, y: 0, width: 50, height: 50))
+    testWindow.addSubview(view)
+    CATransaction.flush()
+    var endPosition: UIViewAnimatingPosition?
+    let animator = UIViewPropertyAnimator(duration: 0.2, curve: .linear) {
+      view.layer.cornerRadius = 20
+    }
+    animator.addCompletion { endPosition = $0 }
+    animator.startAnimation()
+
+    // when: retargeting the corner radius to 5
+    view.layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+
+    // then: the animator still completes at its end, and the new value stays
+    expect(endPosition).toEventually(beEqual(to: .end))
+    expect(view.layer.cornerRadius) == 5
+    expect(view.layer.animationKeys()).toEventually(beNil())
+  }
+  #endif
 
   func test_retarget_unchangedValue_leavesKeptAnimationsAlone() {
     for isEnded in [false, true] {
@@ -151,26 +196,17 @@ class CALayer_RetargetTests: XCTestCase {
       }
       layer.add(keptAnimation, forKey: "kept")
 
-      var assertionMessages: [String] = []
-      Assert.setTestAssertionFailureHandler { message, _, _, _ in
-        assertionMessages.append(message)
-      }
-      defer {
-        Assert.resetTestAssertionFailureHandler()
-      }
-
       // when: retargeting the corner radius to the value the model has
       layer.retarget(keyPath: "cornerRadius", to: CGFloat(20))
 
-      // then: there is nothing to change, so the kept animation is left alone without asserting
-      expect(assertionMessages, scenario) == []
+      // then: there is nothing to change, so the kept animation is left alone
       expect(layer.animationKeys(), scenario) == ["kept"]
       expect(layer.cornerRadius, scenario) == 20
     }
   }
 
   func test_retarget_additiveSpringThatNeverSettles_keepsBouncingAroundTheNewValue() throws {
-    // given: a hosted layer on a paused timeline, whose corner radius springs additively to 20 without damping, so it
+    // given: a hosted layer on a paused timeline, whose border width springs additively to 20 without damping, so it
     // bounces between 0 and 40 every half second forever, 0.3s in. the timeline is paused at a time that isn't zero, as a
     // zero begin time means an unset one
     let testWindow = TestWindow()
@@ -183,26 +219,26 @@ class CALayer_RetargetTests: XCTestCase {
     timeline.addSublayer(layer)
     CATransaction.flush()
 
-    layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .spring(dampingRatio: 0, response: 0.5))
+    layer.animate(keyPath: "borderWidth", to: CGFloat(20), timing: .spring(dampingRatio: 0, response: 0.5))
     CATransaction.flush()
-    let beginTime = try layer.animation(forKey: "cornerRadius").unwrap().beginTime
-    func shownRadius(at time: TimeInterval) throws -> CGFloat {
+    let beginTime = try layer.animation(forKey: "borderWidth").unwrap().beginTime
+    func shownWidth(at time: TimeInterval) throws -> CGFloat {
       timeline.timeOffset = beginTime + time
       CATransaction.flush()
-      return try layer.presentation().unwrap().cornerRadius
+      return try layer.presentation().unwrap().borderWidth
     }
-    _ = try shownRadius(at: 0.3)
+    _ = try shownWidth(at: 0.3)
 
-    // when: retargeting the corner radius to 5
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width to 5
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
     CATransaction.flush()
 
     // then: the glide to 5 takes the default duration instead of forever, and the spring keeps bouncing, now around 5:
     // at 5 where its own offset is zero, and 20 away at its turning points
-    expect(try shownRadius(at: 0.625)).to(beApproximatelyEqual(to: 5, within: 1e-4))
-    expect(try shownRadius(at: 10.125)).to(beApproximatelyEqual(to: 5, within: 1e-4))
-    expect(try shownRadius(at: 10.25)).to(beApproximatelyEqual(to: 25, within: 1e-4))
-    expect(try shownRadius(at: 10.5)).to(beApproximatelyEqual(to: -15, within: 1e-4))
+    expect(try shownWidth(at: 0.625)).to(beApproximatelyEqual(to: 5, within: 1e-4))
+    expect(try shownWidth(at: 10.125)).to(beApproximatelyEqual(to: 5, within: 1e-4))
+    expect(try shownWidth(at: 10.25)).to(beApproximatelyEqual(to: 25, within: 1e-4))
+    expect(try shownWidth(at: 10.5)).to(beApproximatelyEqual(to: -15, within: 1e-4))
   }
 
   func test_retarget_nonAdditiveSpringThatNeverSettles_easesToTheNewValue() throws {
@@ -316,27 +352,27 @@ class CALayer_RetargetTests: XCTestCase {
   }
 
   func test_retarget_endedAnimation_isSkippedNextToAReplacedOne() throws {
-    // given: a layer whose corner radius has an ended animation, still on the layer as nothing has committed since, and
+    // given: a layer whose border width has an ended animation, still on the layer as nothing has committed since, and
     // a non-additive one in flight
     let layer = CALayer()
-    let endedAnimation = CABasicAnimation(keyPath: "cornerRadius")
+    let endedAnimation = CABasicAnimation(keyPath: "borderWidth")
     endedAnimation.fromValue = CGFloat(0)
     endedAnimation.toValue = CGFloat(20)
     endedAnimation.duration = 10
     endedAnimation.beginTime = layer.currentTime - 20
     layer.add(endedAnimation, forKey: "ended")
-    layer.animate(keyPath: "cornerRadius", timing: .linear(duration: 10), from: { _ in CGFloat(0) }, to: { _ in CGFloat(20) })
+    layer.animate(keyPath: "borderWidth", timing: .linear(duration: 10), from: { _ in CGFloat(0) }, to: { _ in CGFloat(20) })
 
-    // when: retargeting the corner radius to 5
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width to 5
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
 
     // then: the in-flight animation is replaced by one heading to 5, and the ended one is left for Core Animation to
     // remove
-    expect(Set(layer.animationKeys() ?? [])) == ["ended", "cornerRadius"]
-    let animation = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+    expect(Set(layer.animationKeys() ?? [])) == ["ended", "borderWidth"]
+    let animation = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
     expect(animation.isAdditive) == false
     expect(animation.toValue as? CGFloat) == 5
-    expect(layer.cornerRadius) == 5
+    expect(layer.borderWidth) == 5
   }
 
   func test_retarget_endedAnimation_isSkippedNextToAnInFlightOne() {
@@ -814,20 +850,20 @@ class CALayer_RetargetTests: XCTestCase {
   // MARK: - Retarget, additive animations in flight
 
   func test_retarget_additiveAnimationInFlight_number_foldsIntoOneGlideFromTheShownValue() throws {
-    // given: a layer whose corner radius is animating additively from 0 to 20, which hasn't begun, so it shows 0
+    // given: a layer whose border width is animating additively from 0 to 20, which hasn't begun, so it shows 0
     let layer = CALayer()
-    layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .linear(duration: 10))
-    expect(layer.cornerRadius) == 20
-    expect(layer.animationKeys()) == ["cornerRadius"]
+    layer.animate(keyPath: "borderWidth", to: CGFloat(20), timing: .linear(duration: 10))
+    expect(layer.borderWidth) == 20
+    expect(layer.animationKeys()) == ["borderWidth"]
 
-    // when: retargeting the corner radius to 5
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width to 5
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
 
-    // then: the model has the new value, and the animation is replaced by one additive ease-out from the shown radius,
+    // then: the model has the new value, and the animation is replaced by one additive ease-out from the shown width,
     // 5 below the new one, over the animation's remaining time, beginning at the current time
-    expect(layer.cornerRadius) == 5
-    expect(layer.animationKeys()) == ["cornerRadius"]
-    let glide = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+    expect(layer.borderWidth) == 5
+    expect(layer.animationKeys()) == ["borderWidth"]
+    let glide = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
     expect(glide.isAdditive) == true
     expect(glide.fromValue as? CGFloat) == -5
     expect(glide.toValue as? CGFloat) == 0
@@ -903,10 +939,10 @@ class CALayer_RetargetTests: XCTestCase {
   }
 
   func test_retarget_additiveAnimationInFlight_committedAnimation_foldsTheValueItAddsNow() throws {
-    // given: a layer whose corner radius has animated additively from 0 to 20 for 3 of 10 seconds, so it shows 6
+    // given: a layer whose border width has animated additively from 0 to 20 for 3 of 10 seconds, so it shows 6
     let layer = CALayer()
-    layer.cornerRadius = 20
-    let inFlightAnimation = CABasicAnimation(keyPath: "cornerRadius")
+    layer.borderWidth = 20
+    let inFlightAnimation = CABasicAnimation(keyPath: "borderWidth")
     inFlightAnimation.fromValue = CGFloat(-20)
     inFlightAnimation.toValue = CGFloat(0)
     inFlightAnimation.isAdditive = true
@@ -915,28 +951,28 @@ class CALayer_RetargetTests: XCTestCase {
     inFlightAnimation.beginTime = layer.currentTime - 3
     layer.add(inFlightAnimation, forKey: "in-flight")
 
-    // when: retargeting the corner radius to 5
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width to 5
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
     let retargetTime = layer.currentTime
 
-    // then: the animation is replaced by a glide from the shown radius, 1 above the new one, so the layer still shows 6,
+    // then: the animation is replaced by a glide from the shown width, 1 above the new one, so the layer still shows 6,
     // and the glide lands when the animation would have, 7 seconds later
-    expect(layer.animationKeys()) == ["cornerRadius"]
-    let glide = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+    expect(layer.animationKeys()) == ["borderWidth"]
+    let glide = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
     expect(try (glide.fromValue as? CGFloat).unwrap()).to(beApproximatelyEqual(to: 1, within: 0.01))
     expect(glide.toValue as? CGFloat) == 0
     expect(glide.duration).to(beApproximatelyEqual(to: inFlightAnimation.beginTime + 10 - retargetTime, within: 0.01))
     expect(glide.timingFunction) == CAMediaTimingFunction(name: .easeOut)
-    expect(try layer.predictedValue(forKeyPath: "cornerRadius", at: retargetTime, scalar: numberScalar))
+    expect(try layer.predictedValue(forKeyPath: "borderWidth", at: retargetTime, scalar: numberScalar))
       .to(beApproximatelyEqual(to: 6, within: 0.01))
   }
 
   func test_retarget_additiveAnimationInFlight_scheduledWithBackwardsFill_foldsTheOffsetItHolds() throws {
-    // given: a layer whose corner radius has an additive animation scheduled a second ahead, holding its offset of -20
+    // given: a layer whose border width has an additive animation scheduled a second ahead, holding its offset of -20
     // until then with a backwards fill, so it shows 0
     let layer = CALayer()
-    layer.cornerRadius = 20
-    let inFlightAnimation = CABasicAnimation(keyPath: "cornerRadius")
+    layer.borderWidth = 20
+    let inFlightAnimation = CABasicAnimation(keyPath: "borderWidth")
     inFlightAnimation.fromValue = CGFloat(-20)
     inFlightAnimation.toValue = CGFloat(0)
     inFlightAnimation.isAdditive = true
@@ -945,26 +981,26 @@ class CALayer_RetargetTests: XCTestCase {
     inFlightAnimation.fillMode = .backwards
     layer.add(inFlightAnimation, forKey: "in-flight")
 
-    // when: retargeting the corner radius to 5
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width to 5
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
     let retargetTime = layer.currentTime
 
-    // then: the glide starts from the shown radius, 5 below the new one, and lands when the scheduled animation would
+    // then: the glide starts from the shown width, 5 below the new one, and lands when the scheduled animation would
     // have, after its delay and duration
-    expect(layer.animationKeys()) == ["cornerRadius"]
-    let glide = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+    expect(layer.animationKeys()) == ["borderWidth"]
+    let glide = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
     expect(glide.fromValue as? CGFloat) == -5
     expect(glide.duration).to(beApproximatelyEqual(to: inFlightAnimation.beginTime + 10 - retargetTime, within: 0.01))
   }
 
   func test_retarget_additiveAnimationsInFlight_foldIntoOneGlide() throws {
-    // given: a layer whose corner radius has two additive animations in flight on different timelines, pulling opposite
+    // given: a layer whose border width has two additive animations in flight on different timelines, pulling opposite
     // ways: one half way through -20 to 0 over 10 seconds, adding -10, and one a quarter through 8 to 0 over 4 seconds,
     // adding 6. the layer shows 20 - 10 + 6 = 16
     let layer = CALayer()
-    layer.cornerRadius = 20
+    layer.borderWidth = 20
     for (offset, duration, elapsed) in [(CGFloat(-20), 10.0, 5.0), (CGFloat(8), 4.0, 1.0)] {
-      let inFlightAnimation = CABasicAnimation(keyPath: "cornerRadius")
+      let inFlightAnimation = CABasicAnimation(keyPath: "borderWidth")
       inFlightAnimation.fromValue = offset
       inFlightAnimation.toValue = CGFloat(0)
       inFlightAnimation.isAdditive = true
@@ -973,74 +1009,74 @@ class CALayer_RetargetTests: XCTestCase {
       layer.add(inFlightAnimation, forKey: "in-flight-\(offset)")
     }
 
-    // when: retargeting the corner radius to 5
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width to 5
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
 
-    // then: both animations are folded into one glide from the shown radius, 11 above the new one, over the longer
+    // then: both animations are folded into one glide from the shown width, 11 above the new one, over the longer
     // remaining time
-    expect(layer.animationKeys()) == ["cornerRadius"]
-    let glide = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+    expect(layer.animationKeys()) == ["borderWidth"]
+    let glide = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
     expect(try (glide.fromValue as? CGFloat).unwrap()).to(beApproximatelyEqual(to: 11, within: 0.01))
     expect(glide.duration).to(beApproximatelyEqual(to: 5, within: 0.01))
-    expect(layer.cornerRadius) == 5
+    expect(layer.borderWidth) == 5
   }
 
   func test_retarget_additiveAnimationInFlight_repeatedly_keepsOneGlide() throws {
-    // given: a layer whose corner radius is animating additively from 0 to 20, which hasn't begun
+    // given: a layer whose border width is animating additively from 0 to 20, which hasn't begun
     let layer = CALayer()
-    layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .linear(duration: 10))
+    layer.animate(keyPath: "borderWidth", to: CGFloat(20), timing: .linear(duration: 10))
 
-    // when: retargeting the corner radius to a new value ten times while the animation is in flight
-    for radius in [5, 12, 3, 18, 7, 1, 14, 9, 16, 2] {
-      let shownBefore = try layer.predictedValue(forKeyPath: "cornerRadius", at: layer.currentTime, scalar: numberScalar)
-      layer.retarget(keyPath: "cornerRadius", to: CGFloat(radius))
+    // when: retargeting the border width to a new value ten times while the animation is in flight
+    for width in [5, 12, 3, 18, 7, 1, 14, 9, 16, 2] {
+      let shownBefore = try layer.predictedValue(forKeyPath: "borderWidth", at: layer.currentTime, scalar: numberScalar)
+      layer.retarget(keyPath: "borderWidth", to: CGFloat(width))
 
-      // then: the earlier glide is folded into the new one, so one glide is all there is, and the shown radius is unchanged
-      expect(layer.animationKeys()) == ["cornerRadius"]
-      expect(try layer.predictedValue(forKeyPath: "cornerRadius", at: layer.currentTime, scalar: numberScalar))
+      // then: the earlier glide is folded into the new one, so one glide is all there is, and the shown width is unchanged
+      expect(layer.animationKeys()) == ["borderWidth"]
+      expect(try layer.predictedValue(forKeyPath: "borderWidth", at: layer.currentTime, scalar: numberScalar))
         .to(beApproximatelyEqual(to: shownBefore, within: 1e-9))
     }
 
     // then: nothing has begun, so the glide starts from the radius shown all along, 0, 2 below the last value
-    let glide = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+    let glide = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
     expect(glide.fromValue as? CGFloat) == -2
     expect(glide.duration) == 10
-    expect(layer.cornerRadius) == 2
+    expect(layer.borderWidth) == 2
   }
 
   func test_retarget_additiveAnimationInFlight_toTheShownValue_setsItDirectly() throws {
-    // given: a layer whose corner radius is animating additively from 0 to 20, which hasn't begun, so it shows 0
+    // given: a layer whose border width is animating additively from 0 to 20, which hasn't begun, so it shows 0
     let layer = CALayer()
-    layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .linear(duration: 10))
+    layer.animate(keyPath: "borderWidth", to: CGFloat(20), timing: .linear(duration: 10))
 
-    // when: retargeting the corner radius back to 0
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(0))
+    // when: retargeting the border width back to 0
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(0))
 
     // then: the layer already shows the new value, so the animation is removed and nothing glides
     expect(layer.animationKeys()) == nil
-    expect(layer.cornerRadius) == 0
+    expect(layer.borderWidth) == 0
   }
 
   func test_retarget_additiveSpringAnimationInFlight_keepsItAndGlidesTheJump() throws {
-    // given: a layer whose corner radius is springing additively to 20, with a delegate on the spring
+    // given: a layer whose border width is springing additively to 20, with a delegate on the spring
     let layer = CALayer()
     let delegate = AnimationDelegate()
-    layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .spring(dampingRatio: 0.5, response: 0.5)) { $0.delegate = delegate }
-    let spring = try (layer.animation(forKey: "cornerRadius") as? CASpringAnimation).unwrap()
+    layer.animate(keyPath: "borderWidth", to: CGFloat(20), timing: .spring(dampingRatio: 0.5, response: 0.5)) { $0.delegate = delegate }
+    let spring = try (layer.animation(forKey: "borderWidth") as? CASpringAnimation).unwrap()
 
-    // when: retargeting the corner radius to 5
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width to 5
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
 
     // then: the spring keeps going as it is, delegate included, so its momentum carries on and it lands on the new model
     // value on its own. a glide stacked on it covers the jump the model change would show, 20 - 5, over its remaining time
-    expect(layer.cornerRadius) == 5
-    expect(layer.animationKeys()) == ["cornerRadius", "cornerRadius-1"]
-    let keptSpring = try (layer.animation(forKey: "cornerRadius") as? CASpringAnimation).unwrap()
+    expect(layer.borderWidth) == 5
+    expect(layer.animationKeys()) == ["borderWidth", "borderWidth-1"]
+    let keptSpring = try (layer.animation(forKey: "borderWidth") as? CASpringAnimation).unwrap()
     expect(keptSpring.fromValue as? CGFloat) == -20
     expect(keptSpring.damping) == spring.damping
     expect(keptSpring.delegate) === delegate
 
-    let glide = try (layer.animation(forKey: "cornerRadius-1") as? CABasicAnimation).unwrap()
+    let glide = try (layer.animation(forKey: "borderWidth-1") as? CABasicAnimation).unwrap()
     expect(glide is CASpringAnimation) == false
     expect(glide.isAdditive) == true
     expect(glide.fromValue as? CGFloat) == 15
@@ -1051,32 +1087,32 @@ class CALayer_RetargetTests: XCTestCase {
   }
 
   func test_retarget_additiveSpringAnimationInFlight_notLandingOnTheModel_isFolded() throws {
-    // given: a layer whose corner radius has an additive spring from -20 to 2, which ends 2 above the model value
+    // given: a layer whose border width has an additive spring from -20 to 2, which ends 2 above the model value
     let layer = CALayer()
-    layer.cornerRadius = 20
-    let spring = CASpringAnimation(keyPath: "cornerRadius")
+    layer.borderWidth = 20
+    let spring = CASpringAnimation(keyPath: "borderWidth")
     spring.fromValue = CGFloat(-20)
     spring.toValue = CGFloat(2)
     spring.isAdditive = true
     spring.duration = 10
     layer.add(spring, forKey: "spring")
 
-    // when: retargeting the corner radius to 5
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width to 5
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
 
     // then: the spring wouldn't land on the new model value on its own, so it is folded like any other animation, into a
-    // glide from the shown radius, 0, 5 below the new one
-    expect(layer.animationKeys()) == ["cornerRadius"]
-    let glide = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+    // glide from the shown width, 0, 5 below the new one
+    expect(layer.animationKeys()) == ["borderWidth"]
+    let glide = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
     expect(glide is CASpringAnimation) == false
     expect(glide.fromValue as? CGFloat) == -5
   }
 
   func test_retarget_additiveSpringAnimationInFlight_repeatedly_keepsTheSpringAndOneGlide() throws {
-    // given: a layer whose corner radius is springing additively to 20 on a lightly damped spring
+    // given: a layer whose border width is springing additively to 20 on a lightly damped spring
     let layer = CALayer()
-    layer.cornerRadius = 20
-    let spring = CASpringAnimation(keyPath: "cornerRadius")
+    layer.borderWidth = 20
+    let spring = CASpringAnimation(keyPath: "borderWidth")
     spring.fromValue = CGFloat(-20)
     spring.toValue = CGFloat(0)
     spring.isAdditive = true
@@ -1087,26 +1123,26 @@ class CALayer_RetargetTests: XCTestCase {
     spring.beginTime = layer.currentTime - 0.14
     layer.add(spring, forKey: "spring")
 
-    // when: retargeting the corner radius 60 times while the spring swings, back and forth between 12 and 16, as a
+    // when: retargeting the border width 60 times while the spring swings, back and forth between 12 and 16, as a
     // non-animated update every frame would
     for step in 1 ... 60 {
-      layer.retarget(keyPath: "cornerRadius", to: CGFloat(step.isMultiple(of: 2) ? 12 : 16))
+      layer.retarget(keyPath: "borderWidth", to: CGFloat(step.isMultiple(of: 2) ? 12 : 16))
 
       // then: the spring and one glide are all there is, each glide folded into the next
-      expect(Set(layer.animationKeys() ?? []), "\(step)") == ["spring", "cornerRadius"]
+      expect(Set(layer.animationKeys() ?? []), "\(step)") == ["spring", "borderWidth"]
     }
   }
 
   func test_retarget_pausedAdditiveAnimationInFlight_foldsItIntoARunningGlide() throws {
-    // given: layers whose corner radius has a paused additive animation, a basic one or a spring, frozen at its offset
+    // given: layers whose border width has a paused additive animation, a basic one or a spring, frozen at its offset
     // of -20, so it shows 0
     let kinds: [(String, () -> CABasicAnimation)] = [
-      ("basic", { CABasicAnimation(keyPath: "cornerRadius") }),
-      ("spring", { CASpringAnimation(keyPath: "cornerRadius") }),
+      ("basic", { CABasicAnimation(keyPath: "borderWidth") }),
+      ("spring", { CASpringAnimation(keyPath: "borderWidth") }),
     ]
     for (kind, makeAnimation) in kinds {
       let layer = CALayer()
-      layer.cornerRadius = 20
+      layer.borderWidth = 20
       let pausedAnimation = makeAnimation()
       pausedAnimation.fromValue = CGFloat(-20)
       pausedAnimation.toValue = CGFloat(0)
@@ -1115,55 +1151,55 @@ class CALayer_RetargetTests: XCTestCase {
       pausedAnimation.speed = 0
       layer.add(pausedAnimation, forKey: "paused")
 
-      // when: retargeting the corner radius to 5
-      layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+      // when: retargeting the border width to 5
+      layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
 
       // then: the paused animation is folded like any other, as a paused non-additive one is replaced, and a paused
-      // spring has no momentum to keep: a running glide starts from the shown radius, 5 below the new one, and lands on
+      // spring has no momentum to keep: a running glide starts from the shown width, 5 below the new one, and lands on
       // it over the paused animation's duration
-      expect(layer.animationKeys(), kind) == ["cornerRadius"]
-      let glide = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+      expect(layer.animationKeys(), kind) == ["borderWidth"]
+      let glide = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
       expect(glide is CASpringAnimation, kind) == false
       expect(glide.speed, kind) == 1
       expect(glide.fromValue as? CGFloat, kind) == -5
       expect(glide.toValue as? CGFloat, kind) == 0
       expect(glide.duration, kind) == 10
-      expect(layer.cornerRadius, kind) == 5
+      expect(layer.borderWidth, kind) == 5
     }
   }
 
   func test_retarget_additiveAnimationInFlight_unevaluableShape_replaces() throws {
     // given: additive animations whose value at a time can't be computed
     let shapes: [(String, (CALayer) -> CAPropertyAnimation)] = [
-      ("keyframe", { _ in CAKeyframeAnimation(keyPath: "cornerRadius") }),
+      ("keyframe", { _ in CAKeyframeAnimation(keyPath: "borderWidth") }),
       ("by value", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.byValue = CGFloat(-20)
         return animation
       }),
       ("repeat count", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         animation.toValue = CGFloat(0)
         animation.repeatCount = 2
         return animation
       }),
       ("repeat duration", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         animation.toValue = CGFloat(0)
         animation.repeatDuration = 20
         return animation
       }),
       ("autoreverses", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         animation.toValue = CGFloat(0)
         animation.autoreverses = true
         return animation
       }),
       ("time offset", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         animation.toValue = CGFloat(0)
         animation.timeOffset = 1
@@ -1171,37 +1207,37 @@ class CALayer_RetargetTests: XCTestCase {
       }),
       ("spring with a repeat count", { _ in
         // a running spring that lands on the model value is kept, but only when its timing can be evaluated
-        let animation = CASpringAnimation(keyPath: "cornerRadius")
+        let animation = CASpringAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         animation.toValue = CGFloat(0)
         animation.repeatCount = 2
         return animation
       }),
       ("scheduled without a backwards fill", { layer in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         animation.toValue = CGFloat(0)
         animation.beginTime = layer.currentTime + 1
         return animation
       }),
       ("no from value", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.toValue = CGFloat(0)
         return animation
       }),
       ("from value of another kind", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGSize(width: -20, height: 0)
         animation.toValue = CGFloat(0)
         return animation
       }),
       ("no to value", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         return animation
       }),
       ("to value of another kind", { _ in
-        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         animation.toValue = CGSize.zero
         return animation
@@ -1210,37 +1246,37 @@ class CALayer_RetargetTests: XCTestCase {
 
     for (shape, makeAnimation) in shapes {
       let layer = CALayer()
-      layer.cornerRadius = 20
+      layer.borderWidth = 20
       let inFlightAnimation = makeAnimation(layer)
       inFlightAnimation.isAdditive = true
       inFlightAnimation.duration = 10
       layer.add(inFlightAnimation, forKey: "in-flight")
 
-      // when: retargeting the corner radius to 5
-      layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+      // when: retargeting the border width to 5
+      layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
 
       // then: the value the animation shows can't be computed to glide from, so it is replaced by one non-additive
       // animation from the shown value to the new one, as a mix with non-additive animations is
-      expect(layer.animationKeys(), shape) == ["cornerRadius"]
-      let animation = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+      expect(layer.animationKeys(), shape) == ["borderWidth"]
+      let animation = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
       expect(animation.isAdditive, shape) == false
       expect(animation.toValue as? CGFloat, shape) == 5
       expect(animation.timingFunction, shape) == CAMediaTimingFunction(name: .easeOut)
-      expect(layer.cornerRadius, shape) == 5
+      expect(layer.borderWidth, shape) == 5
     }
   }
 
   func test_retarget_additiveAnimationInFlight_toSameValue_isKept() throws {
-    // given: a layer whose corner radius is animating additively to 20
+    // given: a layer whose border width is animating additively to 20
     let layer = CALayer()
-    layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .linear(duration: 10))
+    layer.animate(keyPath: "borderWidth", to: CGFloat(20), timing: .linear(duration: 10))
 
-    // when: retargeting the corner radius to the value the animation lands on
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(20))
+    // when: retargeting the border width to the value the animation lands on
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(20))
 
     // then: the animation already lands on the value, so it is left as it is
-    expect(layer.animationKeys()) == ["cornerRadius"]
-    expect(layer.cornerRadius) == 20
+    expect(layer.animationKeys()) == ["borderWidth"]
+    expect(layer.borderWidth) == 20
   }
 
   func test_retarget_additiveAnimationInFlight_unsupportedKind_replaces() throws {
@@ -1315,27 +1351,27 @@ class CALayer_RetargetTests: XCTestCase {
   }
 
   func test_retarget_mixedAnimationsInFlight_replaces() throws {
-    // given: a layer whose corner radius has an additive and a non-additive animation in flight
+    // given: a layer whose border width has an additive and a non-additive animation in flight
     let layer = CALayer()
-    layer.cornerRadius = 20
-    let additiveAnimation = CABasicAnimation(keyPath: "cornerRadius")
+    layer.borderWidth = 20
+    let additiveAnimation = CABasicAnimation(keyPath: "borderWidth")
     additiveAnimation.duration = 10
     additiveAnimation.isAdditive = true
     layer.add(additiveAnimation, forKey: "additive")
-    let replacingAnimation = CABasicAnimation(keyPath: "cornerRadius")
+    let replacingAnimation = CABasicAnimation(keyPath: "borderWidth")
     replacingAnimation.duration = 3
     layer.add(replacingAnimation, forKey: "replacing")
 
-    // when: retargeting the corner radius
-    layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+    // when: retargeting the border width
+    layer.retarget(keyPath: "borderWidth", to: CGFloat(5))
 
     // then: the mix is replaced by a single non-additive animation to the new value over the longest remaining time
-    expect(layer.animationKeys()) == ["cornerRadius"]
-    let animation = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+    expect(layer.animationKeys()) == ["borderWidth"]
+    let animation = try (layer.animation(forKey: "borderWidth") as? CABasicAnimation).unwrap()
     expect(animation.isAdditive) == false
     expect(animation.toValue as? CGFloat) == 5
     expect(animation.duration) == 10
-    expect(layer.cornerRadius) == 5
+    expect(layer.borderWidth) == 5
   }
 
   func test_retarget_hosted_additiveAnimationInFlight_showsNoJump() throws {

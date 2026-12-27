@@ -17,7 +17,7 @@
 - Fixed a jump when a ComposeUI animation starts while an animation that the app added itself, without a begin time, covers an earlier one. ([#378](https://github.com/honghaoz/ComposeUI/pull/378))
 - Fixed animations taking the timing function of the surrounding `CATransaction` or `NSAnimationContext` group instead of their own. ([#386](https://github.com/honghaoz/ComposeUI/pull/386))
 - An animated refresh continues smoothly from more kinds of running animations, such as repeating, grouped and delayed ones. ([#379](https://github.com/honghaoz/ComposeUI/pull/379), [#380](https://github.com/honghaoz/ComposeUI/pull/380))
-- Fixed a jump of the corner radius when an animated change to a smaller one interrupts another. ([#388](https://github.com/honghaoz/ComposeUI/pull/388))
+- Fixed a jump of the corner radius when a change, animated or not, interrupts an earlier one. ([#388](https://github.com/honghaoz/ComposeUI/pull/388), [#392](https://github.com/honghaoz/ComposeUI/pull/392))
 
 ### Performance
 

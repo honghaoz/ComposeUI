@@ -118,6 +118,15 @@ public struct AnimationPlayback {
     settleTime = speed == 0 ? beginTime : beginTime + runningTime
   }
 
+  /// Whether the animation shows nothing from a time on. Core Animation removes such an animation, but it can stay on its
+  /// layer until a commit.
+  ///
+  /// - Parameter time: The time, in the layer's time space.
+  /// - Returns: `false` for an animation that still shows, or will.
+  func isOver(at time: TimeInterval) -> Bool {
+    settleTime <= time && progress(at: time) == nil
+  }
+
   /// The animation's progress from its first value (0) to its last (1) at a time, see `AnimationCurve`.
   ///
   /// - Parameter time: The time, in the layer's time space.

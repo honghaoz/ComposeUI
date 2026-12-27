@@ -64,9 +64,7 @@ struct ValueChanges {
   init?(_ animations: some Sequence<KeyPathAnimation>, modelValue: AdditiveValue, at now: TimeInterval) {
     changes = []
     for keyPathAnimation in animations.inBeginOrder(at: now) {
-      let playback = AnimationPlayback(keyPathAnimation.animation, commitTime: now)
-      if playback.settleTime <= now, playback.progress(at: now) == nil {
-        // the animation has ended, and is on the layer only until Core Animation removes it
+      if AnimationPlayback(keyPathAnimation.animation, commitTime: now).isOver(at: now) {
         continue
       }
       guard let animation = keyPathAnimation.directAnimation, let shown = ValueChanges(animation, modelValue: modelValue, at: now) else {
@@ -103,6 +101,24 @@ struct ValueChanges {
       return nil
     }
     changes.removeAll { $0.timing.remainingTime(at: now) == nil }
+  }
+
+  /// Folds the changes, besides the running springs, which keep going so that their momentum carries on.
+  ///
+  /// - Parameters:
+  ///   - now: The layer's current time.
+  ///   - zero: The zero of the property's kind of value.
+  /// - Returns: The sum of what the folded changes have left.
+  mutating func foldAllButRunningSprings(at now: TimeInterval, zero: AdditiveValue) -> AdditiveValue {
+    var offset = zero
+    changes.removeAll { change in
+      if change.timing.curve.isSpring, change.timing.beginTime <= now {
+        return false
+      }
+      offset += change.offset.scaled(by: change.timing.remainingFactor(at: 0, now: now))
+      return true
+    }
+    return offset
   }
 
   /// The additive keyframes that show the changes, from now until every change has landed.
@@ -156,7 +172,12 @@ private extension ValueChanges.Change {
     guard time >= beginTime - ChangeTiming.timeTolerance else {
       return beginTime
     }
-    let spacing = max(Constants.keyframeSpacing, (landingTime - max(beginTime, 0)) / Constants.maxKeyframeCount)
+    // the spacing only doubles, so that the keyframes of long changes fall on each other's times too
+    let shortestSpacing = max(Constants.keyframeSpacing, (landingTime - max(beginTime, 0)) / Constants.maxKeyframeCount)
+    var spacing = Constants.keyframeSpacing
+    while spacing < shortestSpacing {
+      spacing *= 2
+    }
     let index = (time / spacing + Constants.indexTolerance).rounded(.down) + 1
     return min(index * spacing, landingTime)
   }

@@ -327,6 +327,208 @@ class CALayer_ValueChangesTests: XCTestCase {
     expect(stops).toEventually(beEqual(to: ["fade out", "fade in"]))
   }
 
+  // MARK: - Retargeting
+
+  func test_retarget_duringASpring_playsTheSpringAndTheGlideAsOne() throws {
+    try AnimationClock.sharingTime(at: 1000) {
+      // given: a corner radius of 2 that springs to 20
+      let layer = layer(keyPath: "cornerRadius", value: 2)
+      layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .spring(dampingRatio: 0.5, response: 0.5))
+      let spring = try (layer.animation(forKey: "cornerRadius") as? CASpringAnimation).unwrap()
+      let shown = try value(of: layer, keyPath: "cornerRadius", at: 1000.2)
+
+      try AnimationClock.sharingTime(at: 1000.2) {
+        // when: retargeting it to 5
+        layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+
+        // then: one animation adds an ease-out of the 15 that the model value jumps by to the spring
+        expect(layer.cornerRadius) == 5
+        expect(layer.animationKeys()) == ["cornerRadius"]
+        let animation = try (layer.animation(forKey: "cornerRadius") as? ValueChangesAnimation).unwrap()
+        let changes = animation.changes.changes
+        expect(changes.map(\.offset.components.x)) == [-18, 15]
+        expect(changes.map(\.timing.beginTime)) == [1000, 1000.2]
+        expect(changes.map(\.timing.curve.isSpring)) == [true, false]
+        expect(changes[1].timing.curve.progress(atFraction: 0.3)) == AnimationCurve(timingFunction: CAMediaTimingFunction(name: .easeOut)).progress(atFraction: 0.3)
+
+        // then: the radius goes on from the one shown, and lands on 5 when the spring would have landed
+        expect(try value(of: layer, keyPath: "cornerRadius", at: 1000.2)).to(beApproximatelyEqual(to: shown, within: 1e-6))
+        expect(animation.duration).to(beApproximatelyEqual(to: spring.duration - 0.2, within: 1e-9))
+        expect(try value(of: layer, keyPath: "cornerRadius", at: 1000 + spring.duration)).to(beApproximatelyEqual(to: 5, within: 1e-6))
+      }
+    }
+  }
+
+  func test_retarget_duringASpring_repeatedly_keepsTheSpringAndOneGlide() throws {
+    // given: a corner radius that springs from 0 to 20 while a slower change from 20 to 10 goes on
+    let layer = layer(keyPath: "cornerRadius", value: 0)
+    AnimationClock.sharingTime(at: 1000) {
+      layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .spring(dampingRatio: 0.2, response: 0.5))
+      layer.animate(keyPath: "cornerRadius", to: CGFloat(10), timing: .linear(duration: 2))
+    }
+
+    // when: retargeting it every frame, back and forth between 12 and 16
+    for step in 1 ... 60 {
+      let now = 1000 + Double(step) / 120
+      let shown = try value(of: layer, keyPath: "cornerRadius", at: now)
+      AnimationClock.sharingTime(at: now) {
+        layer.retarget(keyPath: "cornerRadius", to: CGFloat(step.isMultiple(of: 2) ? 12 : 16))
+      }
+
+      // then: the spring and one glide are left, without a jump
+      let animation = try (layer.animation(forKey: "cornerRadius") as? ValueChangesAnimation).unwrap()
+      expect(animation.changes.changes.map(\.timing.curve.isSpring), "\(step)") == [true, false]
+      expect(try value(of: layer, keyPath: "cornerRadius", at: now), "\(step)").to(beApproximatelyEqual(to: shown, within: 1e-6))
+    }
+  }
+
+  func test_retarget_withoutASpring_playsOneGlide() throws {
+    let timings: [(name: String, timing: AnimationTiming)] = [
+      ("ease", .easeInEaseOut(duration: 1)),
+      ("spring that waits to begin", .spring(dampingRatio: 0.5, response: 0.5, delay: 1)),
+    ]
+    for (name, timing) in timings {
+      // given: a corner radius of 2 that animates to 20 without the momentum of a spring
+      let layer = layer(keyPath: "cornerRadius", value: 2)
+      AnimationClock.sharingTime(at: 1000) {
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: timing)
+      }
+      let shown = try value(of: layer, keyPath: "cornerRadius", at: 1000.25)
+
+      // when: retargeting it to 5
+      AnimationClock.sharingTime(at: 1000.25) {
+        layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+      }
+
+      // then: the change folds into one additive ease-out from the shown radius
+      expect(layer.animationKeys(), name) == ["cornerRadius"]
+      let glide = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+      expect(glide.isAdditive, name) == true
+      expect(glide is CASpringAnimation, name) == false
+      expect(glide.timingFunction, name) == CAMediaTimingFunction(name: .easeOut)
+      expect(try value(of: layer, keyPath: "cornerRadius", at: 1000.25), name).to(beApproximatelyEqual(to: shown, within: 1e-6))
+    }
+  }
+
+  func test_retarget_toTheShownValue_setsItDirectly() {
+    AnimationClock.sharingTime(at: 1000) {
+      // given: a corner radius of 0 with an animation to 20 that has just begun
+      let layer = layer(keyPath: "cornerRadius", value: 0)
+      layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .linear(duration: 1))
+
+      // when: retargeting it to 0
+      layer.retarget(keyPath: "cornerRadius", to: CGFloat(0))
+
+      // then: nothing is left to animate
+      expect(layer.animationKeys()) == nil
+      expect(layer.cornerRadius) == 0
+    }
+  }
+
+  func test_retarget_overAnimationsThatCannotBeAddedUp_replacesThemFromTheShownValue() throws {
+    let fade = CABasicAnimation(keyPath: "cornerRadius")
+    fade.fromValue = 4.0
+    fade.toValue = 8.0
+    let group = CAAnimationGroup()
+    group.animations = [fade]
+    group.duration = 1
+    group.beginTime = 1000.1
+    let cases: [(name: String, timing: AnimationTiming, group: CAAnimationGroup?, duration: TimeInterval)] = [
+      ("spring that never settles", .spring(dampingRatio: 0, response: 0.5), nil, Animations.defaultAnimationDuration),
+      ("group", .spring(dampingRatio: 0.5, response: 0.5, duration: 2), group, 1.8),
+    ]
+    for (name, timing, group, duration) in cases {
+      // given: a corner radius of 2 that a spring moves, and maybe a group
+      let layer = layer(keyPath: "cornerRadius", value: 2)
+      AnimationClock.sharingTime(at: 1000) {
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: timing)
+      }
+      if let group {
+        layer.add(group, forKey: "group")
+      }
+      let shown = try value(of: layer, keyPath: "cornerRadius", at: 1000.2)
+
+      // when: retargeting it to 5
+      AnimationClock.sharingTime(at: 1000.2) {
+        layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+      }
+
+      // then: one ease-out from the shown radius covers what's left on the layer
+      expect(layer.animationKeys(), name) == (group == nil ? [] : ["group"]) + ["cornerRadius"]
+      let animation = try (layer.animation(forKey: "cornerRadius") as? CABasicAnimation).unwrap()
+      expect(animation.isAdditive, name) == false
+      expect(animation.duration, name).to(beApproximatelyEqual(to: duration, within: 1e-9))
+      expect(try value(of: layer, keyPath: "cornerRadius", at: 1000.2), name).to(beApproximatelyEqual(to: shown, within: 1e-6))
+    }
+  }
+
+  func test_retarget_nextToARepeatingAnimation_keepsIt() throws {
+    let timings: [(name: String, timing: AnimationTiming)] = [
+      ("ease", .linear(duration: 1)),
+      ("spring", .spring(dampingRatio: 0.5, response: 0.5)),
+    ]
+    for (name, timing) in timings {
+      // given: a corner radius that animates from 20 to 30, with an app's own additive pulse that repeats
+      let layer = layer(keyPath: "cornerRadius", value: 20)
+      AnimationClock.sharingTime(at: 1000) {
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(30), timing: timing)
+      }
+      let pulse = CABasicAnimation(keyPath: "cornerRadius")
+      pulse.fromValue = 0.0
+      pulse.toValue = 10.0
+      pulse.isAdditive = true
+      pulse.duration = 0.1
+      pulse.autoreverses = true
+      pulse.repeatCount = .infinity
+      pulse.beginTime = 1000.05
+      layer.add(pulse, forKey: "pulse")
+      let shown = try value(of: layer, keyPath: "cornerRadius", at: 1000.32)
+
+      // when: retargeting it to 25, after the pulse's first cycle
+      AnimationClock.sharingTime(at: 1000.32) {
+        layer.retarget(keyPath: "cornerRadius", to: CGFloat(25))
+      }
+
+      // then: the pulse keeps running, and the radius goes on from the one shown
+      expect(layer.animation(forKey: "pulse"), name) != nil
+      expect(try value(of: layer, keyPath: "cornerRadius", at: 1000.32), name).to(beApproximatelyEqual(to: shown, within: 1e-6))
+    }
+  }
+
+  func test_replacingAnimations_leavesAnEndedOneToCoreAnimation() {
+    let replacements: [(name: String, replace: (CALayer) -> Void)] = [
+      ("animate", { $0.animate(keyPath: "cornerRadius", to: CGFloat(3), timing: .linear(duration: 100)) }),
+      ("retarget", { $0.retarget(keyPath: "cornerRadius", to: CGFloat(3)) }),
+    ]
+    for (name, replace) in replacements {
+      // given: a hosted layer with an animation that has ended since the last commit, and one in flight
+      let testWindow = TestWindow()
+      let layer = CALayer()
+      testWindow.layer.addSublayer(layer)
+      CATransaction.flush()
+      var stops: [String] = []
+      func addAnimation(_ key: String, beginTime: TimeInterval, duration: TimeInterval) {
+        let animation = CABasicAnimation(keyPath: "cornerRadius")
+        animation.fromValue = 1.0
+        animation.beginTime = beginTime
+        animation.duration = duration
+        animation.delegate = AnimationDelegate(animationDidStop: { _, finished in
+          stops.append("\(key) \(finished ? "finished" : "stopped")")
+        })
+        layer.add(animation, forKey: key)
+      }
+      addAnimation("ended", beginTime: layer.currentTime - 2, duration: 1)
+      addAnimation("in flight", beginTime: layer.currentTime, duration: 100)
+
+      // when: replacing them
+      replace(layer)
+
+      // then: only the one in flight is removed, and the ended one's delegate is told that it finished
+      expect(layer.animationKeys()?.sorted(), name) == ["cornerRadius", "ended"]
+      expect(stops.sorted(), name).toEventually(beEqual(to: ["ended finished", "in flight stopped"]))
+    }
+  }
+
   // MARK: - Next to Other Functions
 
   func test_retarget_duringOverlappingChanges_glidesFromTheShownValue() throws {
@@ -557,6 +759,74 @@ class CALayer_ValueChangesTests: XCTestCase {
     expect(renderer.renderedOpacity(x: 0, y: 0)).to(beApproximatelyEqual(to: expectedCorner, within: 0.01))
     renderer.move(to: 11.5)
     expect(renderer.renderedOpacity(x: 0, y: 0)).to(beApproximatelyEqual(to: 1, within: 0.01))
+  }
+
+  func test_render_cornerRadiusSpringReversedEarly() throws {
+    // the numbers are the ones of https://github.com/honghaoz/ComposeUI/issues/77
+    let spring = AnimationTiming.spring(dampingRatio: 0.5, response: 0.5)
+    for curve in [CALayerCornerCurve.circular, .continuous] {
+      let radius = try radiusReader(curve: curve)
+      for isAnimated in [true, false] {
+        let name = "\(curve.rawValue), \(isAnimated ? "animated" : "not animated")"
+
+        // given: a corner radius that springs from 2 to 20, 0.08 seconds in, too early for the sum of additive
+        // animations to stay above 0
+        let renderer = try PausedLayerRenderer(time: 10, size: 100)
+        let layer = renderer.layer
+        layer.cornerCurve = curve
+        set(layer, "cornerRadius", 2)
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: spring)
+        renderer.move(to: 10.08)
+        let radiusBefore = radius(renderer)
+        expect(radiusBefore, name).to(beBetween(7, and: 9))
+
+        // when: changing it to 5
+        if isAnimated {
+          layer.animate(keyPath: "cornerRadius", to: CGFloat(5), timing: spring)
+        } else {
+          layer.retarget(keyPath: "cornerRadius", to: CGFloat(5))
+        }
+
+        // then: the drawn radius goes on from where it was
+        expect(radius(renderer), name).to(beApproximatelyEqual(to: radiusBefore, within: 0.1))
+
+        // when: animating it to 8 a moment later
+        renderer.move(to: 10.12)
+        let radiusBeforeNext = radius(renderer)
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(8), timing: spring)
+
+        // then: the drawn radius goes on again, without a jump in the frames after, and lands on 8
+        expect(radius(renderer), name).to(beApproximatelyEqual(to: radiusBeforeNext, within: 0.1))
+        var previousRadius = radiusBeforeNext
+        for frame in 1 ... 60 {
+          renderer.move(to: 10.12 + Double(frame) / 120)
+          let nextRadius = radius(renderer)
+          expect(abs(nextRadius - previousRadius), "\(name), frame \(frame)") < 1.5
+          previousRadius = nextRadius
+        }
+        renderer.move(to: 13)
+        expect(radius(renderer), name).to(beApproximatelyEqual(to: 8, within: 0.1))
+      }
+    }
+  }
+
+  /// Makes a function that tells the corner radius that a renderer of 100 by 100 pixels draws, from the area that
+  /// layers with a set radius draw.
+  private func radiusReader(curve: CALayerCornerCurve) throws -> (PausedLayerRenderer) -> Double {
+    let reference = try PausedLayerRenderer(time: 10, size: 100)
+    reference.layer.cornerCurve = curve
+    let areas = stride(from: 0.0, through: 30, by: 0.5).map { radius in
+      set(reference.layer, "cornerRadius", radius)
+      return (radius: radius, area: reference.renderedArea())
+    }
+    return { renderer in
+      let area = renderer.renderedArea()
+      guard let index = areas.firstIndex(where: { $0.area <= area }), index > 0 else {
+        return area >= areas[0].area ? 0 : .infinity
+      }
+      let (larger, smaller) = (areas[index - 1], areas[index])
+      return larger.radius + (smaller.radius - larger.radius) * (larger.area - area) / (larger.area - smaller.area)
+    }
   }
 
   /// Expects the opacities that a renderer draws at times.

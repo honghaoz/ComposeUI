@@ -44,9 +44,10 @@ public extension CALayer {
   ///   - keyPath: The key path to animate.
   ///   - to: The value to animate to.
   ///   - timing: The animation timing.
-  ///   - updateAnimation: An optional closure to update the animation. The keyframe animation of changes that overlap
-  ///     takes only the timing and the delegate from it. A later change replaces that animation, so its delegate is told
-  ///     that it stopped before the change has landed.
+  ///   - updateAnimation: An optional closure to update the animation. It can't set a duration of zero or turn off
+  ///     `isRemovedOnCompletion`. The keyframe animation of changes that overlap takes only the timing and the delegate
+  ///     from it. A later change replaces that animation, so its delegate is told that it stopped before the change has
+  ///     landed.
   @_spi(Private)
   func animate(keyPath: String, to: some FloatingPoint, timing: AnimationTiming, updateAnimation: ((CABasicAnimation) -> Void)? = nil) {
     guard !animateOverlapping(keyPath: keyPath, to: to, timing: timing, updateAnimation: updateAnimation) else {
@@ -174,7 +175,8 @@ public extension CALayer {
   ///     window.
   ///   - to: The value to animate to. Evaluated before the model value is set.
   ///   - model: The model value to set. If `nil`, the `to` value will be used.
-  ///   - updateAnimation: An optional closure to update the animation.
+  ///   - updateAnimation: An optional closure to update the animation. It can't set a duration of zero or turn off
+  ///     `isRemovedOnCompletion`.
   @_spi(Private)
   func animate<T>(key: String? = nil,
                   keyPath: String,
@@ -201,6 +203,9 @@ public extension CALayer {
     animation.beginTime = CAAnimation.addedBeginTime(at: currentTime, delay: timing.delay)
 
     updateAnimation?(animation)
+    #if DEBUG
+    animation.assertUpdateIsSupported()
+    #endif
 
     // a nil `T` boxes as `NSNull` when `T` is an optional type, which Core Animation also treats as unresolved
     let isFromValueUnresolved = animation.fromValue == nil || animation.fromValue is NSNull
@@ -255,3 +260,15 @@ public extension CALayer {
     return value
   }
 }
+
+#if DEBUG
+extension CABasicAnimation {
+
+  /// Asserts that the animation, once a caller's `updateAnimation` closure has updated it, still has a duration and is
+  /// removed at its end.
+  func assertUpdateIsSupported() {
+    ComposeUI.assert(duration > 0, "updateAnimation can't set a duration of \(duration), use a timing with a zero duration to set the value at once")
+    ComposeUI.assert(isRemovedOnCompletion, "updateAnimation can't turn off isRemovedOnCompletion, the layer keeps the value it's animated to without it")
+  }
+}
+#endif

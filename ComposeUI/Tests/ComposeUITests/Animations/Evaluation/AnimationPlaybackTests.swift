@@ -36,6 +36,31 @@ import ChouTiTest
 
 class AnimationPlaybackTests: XCTestCase {
 
+  func test_isOver() {
+    // given: an animation from 10 to 11 with updates to it
+    func isOver(at time: TimeInterval, _ update: (CABasicAnimation) -> Void = { _ in }) -> Bool {
+      let animation = CABasicAnimation(keyPath: "opacity")
+      animation.beginTime = 10
+      animation.duration = 1
+      update(animation)
+      return AnimationPlayback(animation, commitTime: 100).isOver(at: time)
+    }
+
+    // then: it's over once it has ended, not while it waits to begin without showing
+    expect(isOver(at: 9)) == false
+    expect(isOver(at: 10.5)) == false
+    expect(isOver(at: 11)) == true
+
+    // then: one that keeps showing its end isn't over, nor is one that repeats or is paused
+    let isKeptOver = isOver(at: 12) {
+      $0.isRemovedOnCompletion = false
+      $0.fillMode = .forwards
+    }
+    expect(isKeptOver) == false
+    expect(isOver(at: 12) { $0.repeatCount = .infinity }) == false
+    expect(isOver(at: 12) { $0.speed = 0 }) == false
+  }
+
   func test_beginTime() {
     // given: an animation with a begin time, one without, one that UIKit delays from the commit, and one that was
     // committed on a layer paused at zero
