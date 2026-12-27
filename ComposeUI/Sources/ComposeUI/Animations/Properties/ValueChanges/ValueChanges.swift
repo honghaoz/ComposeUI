@@ -32,25 +32,36 @@ import QuartzCore
 
 /// The additive changes in flight of a property that Core Animation keeps in a range after each animation, such as an
 /// opacity, so that additive animations of it don't add up on screen.
-struct ValueChanges {
+@_spi(Private)
+public struct ValueChanges {
 
   /// A change of the property.
-  struct Change {
+  public struct Change {
 
     /// The old value minus the new one.
-    let offset: AdditiveValue
+    public let offset: AdditiveValue
 
     /// The timing of the change.
-    let timing: ChangeTiming
+    public let timing: ChangeTiming
+
+    /// Creates a change.
+    ///
+    /// - Parameters:
+    ///   - offset: The old value minus the new one.
+    ///   - timing: The timing of the change.
+    public init(offset: AdditiveValue, timing: ChangeTiming) {
+      self.offset = offset
+      self.timing = timing
+    }
   }
 
   /// The changes.
-  private(set) var changes: [Change]
+  public private(set) var changes: [Change]
 
   /// Creates the changes.
   ///
   /// - Parameter changes: The changes, each of which finishes.
-  init(_ changes: [Change]) {
+  public init(_ changes: [Change]) {
     self.changes = changes
   }
 
@@ -79,7 +90,7 @@ struct ValueChanges {
   }
 
   /// Reads the changes that an animation shows, see `init(_:modelValue:at:)` for several animations.
-  init?(_ animation: CAPropertyAnimation, modelValue: AdditiveValue, at now: TimeInterval) {
+  public init?(_ animation: CAPropertyAnimation, modelValue: AdditiveValue, at now: TimeInterval) {
     let beginTime = animation.beginTime(committedAt: now)
     if let animation = animation as? ValueChangesAnimation {
       // an animation that begins at the commit moves its changes with it
@@ -130,9 +141,11 @@ struct ValueChanges {
   ///
   /// They hold the sum of the changes as it is, since Core Animation keeps the value that they give in the range.
   ///
+  /// At least one change must still be in flight.
+  ///
   /// - Parameter now: The layer's current time.
   /// - Returns: The keyframes' values, their times as fractions of the duration, and the duration.
-  func keyframes(at now: TimeInterval) -> (values: [Any], keyTimes: [NSNumber], duration: TimeInterval) {
+  public func keyframes(at now: TimeInterval) -> (values: [Any], keyTimes: [NSNumber], duration: TimeInterval) {
     let duration = changes.reduce(0) { max($0, $1.timing.remainingTime(at: now) ?? 0) }
     var values: [Any] = []
     var keyTimes: [NSNumber] = []

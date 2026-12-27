@@ -32,7 +32,7 @@ import CoreGraphics
 
 import ChouTiTest
 
-@testable import ComposeUI
+@_spi(Private) @testable import ComposeUI
 
 class AdditiveValueTests: XCTestCase {
 

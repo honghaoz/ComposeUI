@@ -34,7 +34,8 @@ import Foundation
 /// A value of a kind that animates additively, a number, `CGSize`, `CGPoint` or `CGRect`, as up to four components.
 ///
 /// A kind with fewer components leaves the last ones at zero, so the component-wise math is the same for every kind.
-struct AdditiveValue {
+@_spi(Private)
+public struct AdditiveValue {
 
   enum Kind {
     case number
@@ -51,7 +52,7 @@ struct AdditiveValue {
   /// Creates the value from a number, `CGSize`, `CGPoint` or `CGRect`, or an object that Core Animation boxes one in.
   ///
   /// - Returns: `nil` for a value of another kind.
-  init?(_ value: Any) {
+  public init?(_ value: Any) {
     if type(of: value) is AnyClass {
       self.init(object: value as AnyObject)
     } else if let size = value as? CGSize {
@@ -110,7 +111,7 @@ struct AdditiveValue {
   }
 
   /// The value as Core Animation boxes it.
-  var value: Any {
+  public var value: Any {
     switch kind {
     case .number:
       return components.x
@@ -124,12 +125,12 @@ struct AdditiveValue {
   }
 
   /// The zero of the value's kind.
-  var zero: AdditiveValue {
+  public var zero: AdditiveValue {
     AdditiveValue(kind: kind, components: .zero)
   }
 
   /// Whether every component is zero.
-  var isZero: Bool {
+  public var isZero: Bool {
     components == .zero
   }
 
@@ -138,21 +139,21 @@ struct AdditiveValue {
   }
 
   /// The value with every component multiplied by `factor`.
-  func scaled(by factor: Double) -> AdditiveValue {
+  public func scaled(by factor: Double) -> AdditiveValue {
     AdditiveValue(kind: kind, components: components * factor)
   }
 
   /// The component-wise sum of two values of the same kind.
-  static func + (lhs: AdditiveValue, rhs: AdditiveValue) -> AdditiveValue {
+  public static func + (lhs: AdditiveValue, rhs: AdditiveValue) -> AdditiveValue {
     AdditiveValue(kind: lhs.kind, components: lhs.components + rhs.components)
   }
 
-  static func += (lhs: inout AdditiveValue, rhs: AdditiveValue) {
+  public static func += (lhs: inout AdditiveValue, rhs: AdditiveValue) {
     lhs = lhs + rhs
   }
 
   /// The component-wise difference of two values of the same kind.
-  static func - (lhs: AdditiveValue, rhs: AdditiveValue) -> AdditiveValue {
+  public static func - (lhs: AdditiveValue, rhs: AdditiveValue) -> AdditiveValue {
     AdditiveValue(kind: lhs.kind, components: lhs.components - rhs.components)
   }
 }
