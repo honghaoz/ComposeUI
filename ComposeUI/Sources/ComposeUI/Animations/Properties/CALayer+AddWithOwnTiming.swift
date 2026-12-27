@@ -42,6 +42,12 @@ public extension CALayer {
   ///   - key: The key of the animation.
   @_spi(Private)
   func addWithOwnTiming(_ animation: CAAnimation, forKey key: String) {
+    #if DEBUG && !COMPOSEUI_BENCHMARK
+    animation.setValue(true, forKey: UnsupportedAnimationWarning.markKey)
+    if let keyPath = (animation as? CAPropertyAnimation)?.keyPath {
+      warnOfUnsupportedAnimation(ofKeyPath: keyPath)
+    }
+    #endif
     if let timingFunction = CATransaction.animationTimingFunction() {
       // set aside in the current transaction instead of in a nested one, as `CATransaction.disableAnimations(_:)` does
       CATransaction.setAnimationTimingFunction(nil)

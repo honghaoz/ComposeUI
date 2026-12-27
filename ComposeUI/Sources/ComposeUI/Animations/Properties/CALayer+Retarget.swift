@@ -47,17 +47,11 @@ public extension CALayer {
   ///   stacked animations wouldn't compose on screen.
   ///
   /// A folded or replaced animation is removed, and so is a `cornerRadius` spring that plays on in the sum, so its
-  /// delegate is told it stopped before finishing. An animation that changes the key path through another key path, such
-  /// as a group or an animation of `position.x` for `position`, is neither folded nor replaced, since it's there for the
-  /// other key path, and keeps running.
+  /// delegate is told it stopped before finishing.
   ///
-  /// An animation with `isRemovedOnCompletion` off, such as one of a `UIViewPropertyAnimator`, is folded or replaced like
-  /// the others, and also removed when it has ended, since it would cover the new value. The animator no longer moves the
-  /// property then, but can still set its own value when it finishes reversed or after a pause.
+  /// For animations that you add yourself, see `RenderableUpdateContext.animationTiming`.
   ///
   /// - Important: The value's type must match the key path's, or Core Animation crashes.
-  /// - Important: Animations added without a key aren't retargeted or accounted for, since Core Animation doesn't list
-  ///   them.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to set.
@@ -94,6 +88,7 @@ public extension CALayer {
       setKeyPathValue(keyPath, value)
       return
     }
+    warnOfUnsupportedAnimation(ofKeyPath: keyPath)
     let (inFlightAnimations, hasIndirectAnimations, endedKeptKeys, now) = animations
 
     // a kept animation that has ended would cover the new value

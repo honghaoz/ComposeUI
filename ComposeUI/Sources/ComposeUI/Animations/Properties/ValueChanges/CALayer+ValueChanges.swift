@@ -151,6 +151,7 @@ extension CALayer {
       animation = changeAnimation
     }
 
+    warnOfUnsupportedAnimation(ofKeyPath: keyPath)
     for key in keys {
       removeAnimation(forKey: key)
     }

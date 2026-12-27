@@ -76,6 +76,8 @@ public extension CALayer {
                               completion: (() -> Void)?,
                               replacing opacityAnimations: InlineFirstArray<(key: String, animation: CAPropertyAnimation)>)
   {
+    warnOfUnsupportedAnimation(ofKeyPath: "opacity")
+
     let interrupted = interruptedOpacityState(of: opacityAnimations)
     for (key, _) in opacityAnimations {
       removeAnimation(forKey: key)
