@@ -222,10 +222,7 @@ public extension CALayer {
 
     let rawKey = key ?? objectiveCKeyPath
     let animationKey = animation.isAdditive ? uniqueAnimationKey(key: rawKey) : rawKey
-    add(animation, forKey: animationKey)
-    #if DEBUG
-    WorkCounter.count(.animation)
-    #endif
+    addWithOwnTiming(animation, forKey: animationKey)
 
     setKeyPathValue(keyPath, CALayer.anyValue(model?(layer) ?? toValue))
   }

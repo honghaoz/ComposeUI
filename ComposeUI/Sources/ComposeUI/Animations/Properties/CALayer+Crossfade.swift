@@ -71,9 +71,6 @@ extension CALayer {
     transition.beginTime = CAAnimation.addedBeginTime(at: currentTime, delay: timing.delay)
 
     // Core Animation keeps a transition under its own key, whatever the key it's added with
-    add(transition, forKey: kCATransition)
-    #if DEBUG
-    WorkCounter.count(.animation)
-    #endif
+    addWithOwnTiming(transition, forKey: kCATransition)
   }
 }

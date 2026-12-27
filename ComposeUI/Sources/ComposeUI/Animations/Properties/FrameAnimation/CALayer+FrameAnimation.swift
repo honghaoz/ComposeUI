@@ -276,10 +276,7 @@ public extension CALayer {
     let replacement = animation.copy() as! any FrameAnimation // swiftlint:disable:this force_cast
     replacement.fromValue = offset
     replacement.part = part
-    add(replacement, forKey: key)
-    #if DEBUG
-    WorkCounter.count(.animation)
-    #endif
+    addWithOwnTiming(replacement, forKey: key)
   }
 
   /// Adds an additive frame animation from an offset to zero, without setting the model value.
@@ -311,10 +308,7 @@ public extension CALayer {
     animation.toValue = zero
     animation.isAdditive = true
     animation.beginTime = beginTime
-    add(animation, forKey: uniqueAnimationKey(key: objectiveCKeyPath))
-    #if DEBUG
-    WorkCounter.count(.animation)
-    #endif
+    addWithOwnTiming(animation, forKey: uniqueAnimationKey(key: objectiveCKeyPath))
   }
 }
 

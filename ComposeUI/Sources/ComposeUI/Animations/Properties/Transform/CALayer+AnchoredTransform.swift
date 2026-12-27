@@ -409,11 +409,7 @@ extension CALayer {
 
     // an animation of the transform in flight would show over the animation, or after it when it ends later
     removeAnimations(forKeyPath: "transform")
-    add(animation, forKey: "transform")
-
-    #if DEBUG
-    WorkCounter.count(.animation)
-    #endif
+    addWithOwnTiming(animation, forKey: "transform")
 
     setModelTransform(newTransform)
   }
@@ -476,10 +472,7 @@ extension CALayer {
 
     // an animation of the transform in flight would show over the keyframes, or after them when it ends later
     removeAnimations(forKeyPath: "transform")
-    add(animation, forKey: "transform")
-    #if DEBUG
-    WorkCounter.count(.animation)
-    #endif
+    addWithOwnTiming(animation, forKey: "transform")
     setModelTransform(newTransform)
   }
 

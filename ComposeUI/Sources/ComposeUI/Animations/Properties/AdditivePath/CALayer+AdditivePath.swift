@@ -316,10 +316,7 @@ private extension CALayer {
     }
 
     animation.setValue(PathChangesBox(changes, recordedAtForCommit: animation.beginTime == 0 ? now : nil), forKey: PathChangesBox.key)
-    add(animation, forKey: objectiveCKeyPath)
-    #if DEBUG
-    WorkCounter.count(.animation)
-    #endif
+    addWithOwnTiming(animation, forKey: objectiveCKeyPath)
     setKeyPathValue(keyPath, path)
   }
 
