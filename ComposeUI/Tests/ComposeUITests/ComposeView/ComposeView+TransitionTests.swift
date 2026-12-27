@@ -878,6 +878,7 @@ class ComposeView_TransitionTests: XCTestCase {
     // reset changes a sublayer
     let window = TestWindow()
     let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    contentView.renderablePool = RenderablePool()
     window.contentView().addSubview(contentView)
     var removalCompletion: (() -> Void)?
     defer { removalCompletion = nil } // breaks the cycle with the transition
