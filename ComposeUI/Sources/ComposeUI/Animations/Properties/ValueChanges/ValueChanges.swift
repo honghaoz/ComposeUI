@@ -44,14 +44,22 @@ public struct ValueChanges {
     /// The timing of the change.
     public let timing: ChangeTiming
 
+    /// Whether the changes before this one land with it, instead of going on for longer.
+    let endsOthers: Bool
+
     /// Creates a change.
     ///
     /// - Parameters:
     ///   - offset: The old value minus the new one.
     ///   - timing: The timing of the change.
     public init(offset: AdditiveValue, timing: ChangeTiming) {
+      self.init(offset: offset, timing: timing, endsOthers: false)
+    }
+
+    init(offset: AdditiveValue, timing: ChangeTiming, endsOthers: Bool) {
       self.offset = offset
       self.timing = timing
+      self.endsOthers = endsOthers
     }
   }
 
@@ -94,7 +102,16 @@ public struct ValueChanges {
     let beginTime = animation.beginTime(committedAt: now)
     if let animation = animation as? ValueChangesAnimation {
       // an animation that begins at the commit moves its changes with it
-      changes = animation.changes.changes.map { Change(offset: $0.offset, timing: $0.timing.delayed(by: beginTime - animation.recordedAt)) }
+      changes = animation.changes.changes.map {
+        Change(offset: $0.offset, timing: $0.timing.delayed(by: beginTime - animation.recordedAt), endsOthers: $0.endsOthers)
+      }
+      if animation.isMade(at: now) {
+        // the layer hasn't shown the animation yet, so a value that was set directly since then doesn't show either
+        redirectLast(by: animation.landingValue - modelValue)
+      }
+      if let index = changes.lastIndex(where: { $0.endsOthers && $0.timing.remainingTime(at: now) == nil }) {
+        changes.removeSubrange(...index)
+      }
     } else if let animation = animation as? CABasicAnimation {
       let timing = ChangeTiming(animation, beginTime: beginTime)
       guard animation.hasEvaluableTiming, timing.speed > 0, !timing.neverFinishes,
@@ -121,20 +138,60 @@ public struct ValueChanges {
   ///   - zero: The zero of the property's kind of value.
   /// - Returns: The sum of what the folded changes have left.
   mutating func foldAllButRunningSprings(at now: TimeInterval, zero: AdditiveValue) -> AdditiveValue {
+    fold(at: now, zero: zero) { !$0.timing.curve.isSpring || $0.timing.beginTime > now }
+  }
+
+  /// Folds the changes that haven't begun to move.
+  ///
+  /// - Parameters:
+  ///   - now: The layer's current time.
+  ///   - zero: The zero of the property's kind of value.
+  /// - Returns: The sum of the folded changes.
+  mutating func foldWaiting(at now: TimeInterval, zero: AdditiveValue) -> AdditiveValue {
+    fold(at: now, zero: zero) { $0.timing.beginTime >= now }
+  }
+
+  /// Folds changes.
+  private mutating func fold(at now: TimeInterval, zero: AdditiveValue, where isFolded: (Change) -> Bool) -> AdditiveValue {
     var offset = zero
-    changes.removeAll { change in
-      if change.timing.curve.isSpring, change.timing.beginTime <= now {
-        return false
+    // what the later changes leave of a change, and the part of it that's by the folded ones
+    var factor = 1.0
+    var foldedFactor = 1.0
+    for (index, change) in changes.enumerated().reversed() {
+      let factorOfOthers = change.factorOfOthers(at: 0, now: now)
+      if isFolded(change) {
+        offset += change.offset.scaled(by: change.timing.remainingFactor(at: 0, now: now) * factor)
+        changes.remove(at: index)
+        foldedFactor *= factorOfOthers
+      } else if foldedFactor != 1 {
+        changes[index] = Change(offset: change.offset.scaled(by: foldedFactor), timing: change.timing, endsOthers: change.endsOthers)
       }
-      offset += change.offset.scaled(by: change.timing.remainingFactor(at: 0, now: now))
-      return true
+      factor *= factorOfOthers
     }
     return offset
   }
 
+  /// Moves the value that the last change starts from, relative to the one that it lands on.
+  mutating func redirectLast(by offset: AdditiveValue) {
+    if let change = changes.popLast() {
+      changes.append(Change(offset: change.offset + offset, timing: change.timing, endsOthers: change.endsOthers))
+    }
+  }
+
   /// What the changes add at a time from now.
   func sum(at time: TimeInterval, now: TimeInterval, zero: AdditiveValue, beforeLanding: Bool = false) -> AdditiveValue {
-    changes.reduce(zero) { $0 + $1.offset.scaled(by: $1.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding)) }
+    changes.reduce(zero) { sum, change in
+      let others = change.endsOthers ? sum.scaled(by: change.factorOfOthers(at: time, now: now)) : sum
+      return others + change.offset.scaled(by: change.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding))
+    }
+  }
+
+  /// The time until every change has landed.
+  func remainingTime(at now: TimeInterval) -> TimeInterval {
+    changes.reduce(0) { remainingTime, change in
+      let changeRemainingTime = change.timing.remainingTime(at: now) ?? 0
+      return change.endsOthers ? changeRemainingTime : max(remainingTime, changeRemainingTime)
+    }
   }
 
   /// The additive keyframes that show the changes, from now until every change has landed.
@@ -146,7 +203,7 @@ public struct ValueChanges {
   /// - Parameter now: The layer's current time.
   /// - Returns: The keyframes' values, their times as fractions of the duration, and the duration.
   public func keyframes(at now: TimeInterval) -> (values: [Any], keyTimes: [NSNumber], duration: TimeInterval) {
-    let duration = changes.reduce(0) { max($0, $1.timing.remainingTime(at: now) ?? 0) }
+    let duration = remainingTime(at: now)
     var values: [Any] = []
     var keyTimes: [NSNumber] = []
     func addKeyframe(at time: TimeInterval, beforeLanding: Bool = false) {
@@ -170,6 +227,22 @@ public struct ValueChanges {
 }
 
 private extension ValueChanges.Change {
+
+  /// The part of the changes before it that shows at a time.
+  ///
+  /// - Parameters:
+  ///   - time: The time from now.
+  ///   - now: The layer's current time.
+  /// - Returns: One, or for a change that ends others, a smooth way from one when it begins to zero when it lands, which
+  ///   starts at rest, so that the others go on at their speed.
+  @inline(__always)
+  func factorOfOthers(at time: TimeInterval, now: TimeInterval) -> Double {
+    guard endsOthers else {
+      return 1
+    }
+    let progress = min(max((now - timing.beginTime + time) / (timing.endTime - timing.beginTime), 0), 1)
+    return 1 - progress * progress * (3 - 2 * progress)
+  }
 
   /// The time of the change's first keyframe after a time: when it begins, when it lands, or in between, a multiple of
   /// the time between its keyframes, which the changes share, so that many of them don't take many more keyframes.

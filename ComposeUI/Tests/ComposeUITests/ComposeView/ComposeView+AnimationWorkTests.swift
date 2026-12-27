@@ -71,7 +71,7 @@ class ComposeView_AnimationWorkTests: XCTestCase {
     expect(counts.animations) == 5 * Constants.rowCount
   }
 
-  func test_refresh_changedValuesWhileAnimating_addsAnimationsForTheColorsAndTheOpacity() {
+  func test_refresh_changedValuesWhileAnimating_addsAnimationsForTheColors() {
     // given: rows animating to other values for the 5 properties
     var isAlternate = false
     let view = makeRowsView(isAlternate: { isAlternate }, height: { Constants.rowHeight })
@@ -85,10 +85,9 @@ class ComposeView_AnimationWorkTests: XCTestCase {
       view.refresh(animated: false)
     }
 
-    // then: each row continues the animations of the 2 colors and the opacity toward the values, and sets the border
-    // width and the corner radius directly, since no time has passed and their additive animations fold into their
-    // start values
-    expect(counts.animations) == 3 * Constants.rowCount
+    // then: each row continues the animations of the 2 colors toward the values, and sets the other 3 directly, since no
+    // time has passed and their additive animations fold into their start values
+    expect(counts.animations) == 2 * Constants.rowCount
   }
 
   func test_animatedRefresh_changedHeight_addsPositionAndSizeAnimations() {

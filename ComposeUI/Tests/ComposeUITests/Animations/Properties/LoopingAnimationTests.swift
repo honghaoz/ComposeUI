@@ -376,8 +376,8 @@ class LoopingAnimationTests: XCTestCase {
     // when: fading it back in
     layer.animateOpacity(to: 1, timing: linear)
 
-    // then: it fades in from 0.4 with the loop on top, which goes on after the fade
-    for (time, opacity) in [(11, 0.4), (11.5, 0.7), (11.9, 0.94), (12, 0.6), (12.5, 0.8)] {
+    // then: it fades in from 0.4 with the loop on top, while the fade out lands, and the loop goes on after the fade
+    for (time, opacity) in [(11, 0.4), (11.5, 0.5), (11.9, 0.9), (12, 0.6), (12.5, 0.8)] {
       renderer.move(to: time)
       expect(renderer.renderedOpacity(), "\(time)").to(beApproximatelyEqual(to: opacity, within: 0.008))
     }

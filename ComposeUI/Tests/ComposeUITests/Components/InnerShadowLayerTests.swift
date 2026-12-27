@@ -446,9 +446,9 @@ final class InnerShadowLayerTests: XCTestCase {
     expect(maskLayer.frame) == referenceMask.frame
     expect(maskLayer.path) == referenceMaskPath
 
-    // then: the additive radius and offset animations are folded into one glide each, from the value shown to the new
-    // value, the non-additive color and opacity animations are replaced by ones towards the new values over their
-    // remaining time, the path glides too, and the other properties' animations are left alone
+    // then: the opacity, radius and offset animations are folded into one additive glide each, from the value shown to the
+    // new value, the color animation is replaced by one towards the new value over its remaining time, the path glides
+    // too, and the other properties' animations are left alone
     expect(Set(layer.animationKeys() ?? [])) == ["shadowColor", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowPath", "opacity", "position"]
 
     // no radius or offset animation has begun, so the radius shows 10 and the offset zero. the radius glide lands when
@@ -474,8 +474,9 @@ final class InnerShadowLayerTests: XCTestCase {
     expect(retargetedColorAnimation.toValue as! CGColor) == Color.green.cgColor // swiftlint:disable:this force_cast
 
     let retargetedOpacityAnimation = try (layer.animation(forKey: "shadowOpacity") as? CABasicAnimation).unwrap()
-    expect(retargetedOpacityAnimation.isAdditive) == false
-    expect(retargetedOpacityAnimation.toValue as? Float) == 0.6
+    expect(retargetedOpacityAnimation.isAdditive) == true
+    expect(try AdditiveValue(retargetedOpacityAnimation.fromValue.unwrap()).unwrap().components.x).to(beApproximatelyEqual(to: Double(red.opacity) - 0.6, within: 1e-6))
+    expect(try AdditiveValue(retargetedOpacityAnimation.toValue.unwrap()).unwrap().isZero) == true
     expect(retargetedOpacityAnimation.duration) == 10
     expect(retargetedOpacityAnimation.timingFunction) == CAMediaTimingFunction(name: .easeOut)
     expect(layer.animation(forKey: "opacity")?.duration) == 10

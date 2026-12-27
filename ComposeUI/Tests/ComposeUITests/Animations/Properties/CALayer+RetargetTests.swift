@@ -656,7 +656,8 @@ class CALayer_RetargetTests: XCTestCase {
     try expectExtendedSRGBComponents(of: colorValue(colorAnimation.fromValue), toBe: [0.75, 0, 0.25, 1])
     let opacityAnimation = try (layer.animation(forKey: "shadowOpacity") as? CABasicAnimation).unwrap()
     expect(opacityAnimation.beginTime) == 1000.5
-    expect(opacityAnimation.fromValue as? Float) == 0.25
+    expect(opacityAnimation.isAdditive) == true
+    expect(try AdditiveValue(opacityAnimation.fromValue.unwrap()).unwrap().components.x) == 0.25 - 0.5
   }
 
   func test_retarget_keyframeAnimationInFlight_startsFromTheValueItsKeyframesShow() throws {
@@ -1295,7 +1296,7 @@ class CALayer_RetargetTests: XCTestCase {
     expect(replacement.toValue as? CGRect) == CGRect(x: 0, y: 0, width: 200, height: 100)
   }
 
-  func test_retarget_additiveAnimationInFlight_clampedOpacity_replaces() throws {
+  func test_retarget_additiveAnimationInFlight_opacity_glides() throws {
     // given: layers whose opacity and shadow opacity are fading in additively, as an opacity transition does
     for keyPath in ["opacity", "shadowOpacity"] {
       let layer = CALayer()
@@ -1305,18 +1306,18 @@ class CALayer_RetargetTests: XCTestCase {
       inFlightAnimation.toValue = Float(0)
       inFlightAnimation.isAdditive = true
       inFlightAnimation.duration = 10
+      inFlightAnimation.beginTime = layer.currentTime - 5
       layer.add(inFlightAnimation, forKey: "fade")
 
       // when: retargeting the opacity back to zero
       layer.retarget(keyPath: keyPath, to: Float(0))
 
-      // then: the render server clamps the opacity after each animation, so an additive glide stacked with other
-      // animations wouldn't compose on screen: the fade is replaced by one non-additive animation to zero instead
+      // then: one additive glide from the shown opacity replaces the fade, landing when it would have
       expect(layer.animationKeys(), keyPath) == [keyPath]
       let animation = try (layer.animation(forKey: keyPath) as? CABasicAnimation).unwrap()
-      expect(animation.isAdditive, keyPath) == false
-      expect(animation.toValue as? Float, keyPath) == 0
-      expect(animation.duration, keyPath) == 10
+      expect(animation.isAdditive, keyPath) == true
+      expect(try AdditiveValue(animation.fromValue.unwrap()).unwrap().components.x, keyPath).to(beApproximatelyEqual(to: 0.5, within: 0.01))
+      expect(animation.duration, keyPath).to(beApproximatelyEqual(to: 5, within: 0.05))
       expect(layer.value(forKeyPath: keyPath) as? Float, keyPath) == 0
     }
   }

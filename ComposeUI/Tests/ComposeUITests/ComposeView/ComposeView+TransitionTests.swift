@@ -805,23 +805,12 @@ class ComposeView_TransitionTests: XCTestCase {
     layer.add(halfwayAnimation, forKey: removeAnimationKey)
 
     // the insert transition takes over the in-flight state.
-    // the retargeting insert samples the halfway rendered opacity (model 0 plus in-flight contribution 0.5), sets the
-    // model to 1 and continues from 0.5 with a single additive animation (from ≈ -0.5 to 0).
-    // if the revival had reset the model opacity to 1 before the insert transition ran, the sampled state
-    // would clamp to 1 and the animation would start from 0, a visual jump to full opacity.
+    // if the revival had reset the opacity to 1 before the insert transition ran, the layer would jump to full opacity.
     contentView.setContent(content: makeContent)
     contentView.refresh(animated: true)
 
-    // then: the model opacity is restored with a single additive insert animation continuing from the halfway state
-    expect(layer.opacity) == 1
-
-    let opacityAnimations = layer.basicAnimations(forKeyPath: "opacity")
-    expect(opacityAnimations.count) == 1
-
-    let insertAnimation = try unwrap(opacityAnimations.first)
-    expect(insertAnimation.isAdditive) == true
-    expect(try unwrap(insertAnimation.fromValue as? Float)).to(beApproximatelyEqual(to: -0.5, within: 0.05))
-    expect(insertAnimation.toValue as? Float) == 0
+    // then: one animation fades it in from the halfway state
+    try layer.expectOneFade(from: 0.5, to: 1, duration: 10)
 
     expect(contentView.test.removingRenderableMap.count) == 0
   }

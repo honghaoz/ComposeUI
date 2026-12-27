@@ -108,7 +108,7 @@ public struct AnimatedValue {
   public func value(at time: TimeInterval) -> Value {
     var state = AnimatedState(modelValue: modelValue, geometryPart: geometryPart, range: range)
     for effect in effects {
-      guard effect.apply(to: &state, at: time, rateSamplingInterval: nil) else {
+      guard effect.apply(to: &state, at: time) else {
         return .unevaluable
       }
     }
@@ -127,62 +127,16 @@ public struct AnimatedValue {
   ///   - commitTime: The time of the commit.
   /// - Returns: The value.
   static func value(keyPath: String, modelValue: Any?, keyPathAnimations: some Sequence<KeyPathAnimation>, at commitTime: TimeInterval) -> Value {
-    guard let state = state(keyPath: keyPath, modelValue: modelValue, keyPathAnimations: keyPathAnimations, at: commitTime, rateSamplingInterval: nil) else {
-      return .unevaluable
-    }
-    return .value(state.value)
-  }
-
-  /// The number at the time of the commit, for a key path of a number that isn't a part of `position` or `bounds`, and
-  /// its rate of change per second.
-  ///
-  /// The rate is composed as the number is, from each animation's own rate: an additive animation's rate adds to the
-  /// rate below it, another animation's rate replaces it, and a number held at a bound of its range is at rest. Only a
-  /// basic animation that is in flight has a rate: the change of its progress over the interval back from the time, or
-  /// since the animation began when that's later, which is the animation's own motion and nothing else. An animation that
-  /// holds its start or its end is at rest, and so is one that began less than the shortest interval ago, see
-  /// `AnimationPlayback.progressRate(at:progress:samplingInterval:)`. A keyframe animation has no rate, since its rate
-  /// changes at each keyframe, which a change over an interval gets wrong around every one, and neither does an animation
-  /// that repeats, whose progress jumps at each repeat.
-  ///
-  /// - Parameters:
-  ///   - keyPath: The key path.
-  ///   - modelValue: The key path's value without animations.
-  ///   - keyPathAnimations: The animations that change the key path, see `CALayer.animationSequence(forKeyPath:)`.
-  ///   - commitTime: The time of the commit.
-  ///   - rateSamplingInterval: The interval back from the time that an animation's rate is measured over.
-  /// - Returns: The number and its rate, or `nil` when it can't be evaluated or isn't a number.
-  static func number(keyPath: String,
-                     modelValue: Any?,
-                     keyPathAnimations: some Sequence<KeyPathAnimation>,
-                     at commitTime: TimeInterval,
-                     rateSamplingInterval: TimeInterval) -> (value: Double, rate: Double)?
-  {
-    guard let state = state(keyPath: keyPath, modelValue: modelValue, keyPathAnimations: keyPathAnimations, at: commitTime, rateSamplingInterval: rateSamplingInterval),
-          let number = state.current?.numbers, number.kind == .number
-    else {
-      return nil
-    }
-    return (number.components.x, state.rate)
-  }
-
-  /// What the key path shows at the time of the commit, or `nil` when it can't be evaluated.
-  private static func state(keyPath: String,
-                            modelValue: Any?,
-                            keyPathAnimations: some Sequence<KeyPathAnimation>,
-                            at commitTime: TimeInterval,
-                            rateSamplingInterval: TimeInterval?) -> AnimatedState?
-  {
     let geometryPart = GeometryPart(keyPath: keyPath)
     var state = AnimatedState(modelValue: modelValue, geometryPart: geometryPart, range: AnimatedValueRange(keyPath: keyPath))
     for animation in keyPathAnimations.inBeginOrder(at: commitTime) {
       let playback = AnimationPlayback(animation.animation, commitTime: commitTime)
       let effect = AnimationEffect(animation, playback: playback, keyPath: keyPath, geometryPart: geometryPart)
-      guard effect.apply(to: &state, at: commitTime, rateSamplingInterval: rateSamplingInterval) else {
-        return nil
+      guard effect.apply(to: &state, at: commitTime) else {
+        return .unevaluable
       }
     }
-    return state
+    return .value(state.value)
   }
 }
 
@@ -382,9 +336,6 @@ private struct AnimatedState {
   /// The value that the animations so far show, `nil` while none shows.
   private var shown: Operand?
 
-  /// The rate of change of a number, per second.
-  private(set) var rate: Double = 0
-
   init(modelValue: Any?, geometryPart: GeometryPart?, range: AnimatedValueRange) {
     self.modelValue = modelValue
     self.geometryPart = geometryPart
@@ -426,9 +377,8 @@ private struct AnimatedState {
   ///   - value: The animation's value.
   ///   - part: The part of `position` or `bounds` that the animation changes, if any.
   ///   - isAdditive: Whether the value adds to the value so far.
-  ///   - rate: The rate of change of the animation's value.
   /// - Returns: Whether the value can be composed.
-  mutating func show(_ value: Operand, part: GeometryPart?, isAdditive: Bool, rate: Double) -> Bool {
+  mutating func show(_ value: Operand, part: GeometryPart?, isAdditive: Bool) -> Bool {
     guard var numbers = value.numbers else {
       shown = value
       return !isAdditive && range == .any
@@ -443,14 +393,10 @@ private struct AnimatedState {
       }
       if isAdditive {
         numbers += base
-        self.rate += rate
       }
       if let part {
         numbers = AdditiveValue(kind: numbers.kind, components: base.components.replacing(with: numbers.components, where: part.mask))
       }
-    }
-    if !isAdditive {
-      self.rate = rate
     }
 
     switch range {
@@ -465,20 +411,10 @@ private struct AnimatedState {
     return true
   }
 
-  /// Keeps a number in a range. A number that is past a bound, or at it with a rate that takes it past, is held at the
-  /// bound, at rest.
-  private mutating func hold(_ number: AdditiveValue, in range: ClosedRange<Double>) -> AdditiveValue {
-    let value = number.components.x
-    let bound: Double
-    if value < range.lowerBound || (value == range.lowerBound && rate < 0) {
-      bound = range.lowerBound
-    } else if value > range.upperBound || (value == range.upperBound && rate > 0) {
-      bound = range.upperBound
-    } else {
-      return number
-    }
-    rate = 0
-    return AdditiveValue(kind: .number, components: SIMD4(bound, 0, 0, 0))
+  /// Keeps a number in a range.
+  private func hold(_ number: AdditiveValue, in range: ClosedRange<Double>) -> AdditiveValue {
+    let value = min(max(number.components.x, range.lowerBound), range.upperBound)
+    return AdditiveValue(kind: .number, components: SIMD4(value, 0, 0, 0))
   }
 }
 
@@ -582,15 +518,14 @@ private struct AnimationEffect {
   /// - Parameters:
   ///   - state: What the key path shows with the animations before this one.
   ///   - time: The time, in the layer's time space, or in the group's time for an animation in a group.
-  ///   - rateSamplingInterval: The interval that the rate is measured over, or `nil` to leave the rate at zero.
   /// - Returns: Whether the animation can be evaluated.
-  func apply(to state: inout AnimatedState, at time: TimeInterval, rateSamplingInterval: TimeInterval?) -> Bool {
+  func apply(to state: inout AnimatedState, at time: TimeInterval) -> Bool {
     switch values {
     case .group(let effects):
       guard let groupTime = playback.groupTime(at: time) else {
         return true
       }
-      return effects.allSatisfy { $0.apply(to: &state, at: groupTime, rateSamplingInterval: nil) }
+      return effects.allSatisfy { $0.apply(to: &state, at: groupTime) }
     case .basic(let from, let to, let by):
       guard let progress = playback.progress(at: time) else {
         return true
@@ -600,11 +535,7 @@ private struct AnimationEffect {
       else {
         return false
       }
-      var progressRate = 0.0
-      if let rateSamplingInterval {
-        progressRate = playback.progressRate(at: time, progress: progress, samplingInterval: rateSamplingInterval)
-      }
-      return show(from: from, to: to, progress: progress, progressRate: progressRate, in: &state)
+      return show(from: from, to: to, progress: progress, in: &state)
     case .keyframes(let keyframes):
       guard let progress = playback.progress(at: time), !keyframes.values.isEmpty else {
         return true
@@ -615,26 +546,26 @@ private struct AnimationEffect {
       else {
         return false
       }
-      return show(from: from, to: to, progress: interval.progress, progressRate: 0, in: &state)
+      return show(from: from, to: to, progress: interval.progress, in: &state)
     case .unevaluable:
       return playback.progress(at: time) == nil
     }
   }
 
   /// Shows a value a progress of the way from one value to another.
-  private func show(from: Operand, to: Operand, progress: Double, progressRate: Double, in state: inout AnimatedState) -> Bool {
+  private func show(from: Operand, to: Operand, progress: Double, in state: inout AnimatedState) -> Bool {
     switch (from, to) {
     case (.numbers(let from), .numbers(let to)):
       guard from.isSameKind(as: to) else {
         return false
       }
       let change = to - from
-      return state.show(.numbers(from + change.scaled(by: progress)), part: part, isAdditive: isAdditive, rate: change.components.x * progressRate)
+      return state.show(.numbers(from + change.scaled(by: progress)), part: part, isAdditive: isAdditive)
     case (.object(let from), .object(let to)):
       guard let value = AnimationInterpolation.value(from: from, to: to, progress: progress) else {
         return false
       }
-      return state.show(.object(value as AnyObject), part: part, isAdditive: isAdditive, rate: 0)
+      return state.show(.object(value as AnyObject), part: part, isAdditive: isAdditive)
     default:
       return false
     }

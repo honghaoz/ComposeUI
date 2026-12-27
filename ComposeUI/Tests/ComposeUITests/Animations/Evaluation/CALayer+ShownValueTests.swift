@@ -295,6 +295,23 @@ class CALayer_ShownValueTests: XCTestCase {
     expect(layer.shownValue(forKeyPath: "shadowOffset", at: 1001) as? CGSize) == CGSize(width: 5, height: 10)
   }
 
+  #if canImport(UIKit)
+  func test_shownValue_fadeOfUIKitThatIsNotCommitted_isAtItsStart() throws {
+    for delay in [0, 0.5] {
+      // given: a view that UIKit fades out, which gives the animation only a from value
+      let view = UIView()
+      UIView.animate(withDuration: 1, delay: delay) {
+        view.alpha = 0
+      }
+      let animation = try (view.layer.animation(forKey: "opacity") as? CABasicAnimation).unwrap()
+      expect(animation.toValue == nil, "\(delay)") == true
+
+      // then: it still shows
+      expect(view.layer.shownValue(forKeyPath: "opacity") as? Float, "\(delay)") == 1
+    }
+  }
+  #endif
+
   #if canImport(AppKit)
   func test_shownValue_withoutAToValue_matchesWhatRenders() throws {
     let cases: [(name: String, animations: [CABasicAnimation])] = [

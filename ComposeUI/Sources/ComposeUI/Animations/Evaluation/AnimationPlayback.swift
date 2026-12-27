@@ -133,20 +133,8 @@ public struct AnimationPlayback {
   /// - Returns: The progress, or `nil` while the animation doesn't show: before it begins or after it ends, without a
   ///   fill.
   public func progress(at time: TimeInterval) -> Double? {
-    progress(sinceBegin: time - beginTime, hasEnded: hasEnded(at: time))
-  }
-
-  /// The animation's progress at a time from its begin, see `progress(at:)`.
-  ///
-  /// A time from the begin is exact, unlike one in the layer's time space, which rounds at the magnitude of a media time.
-  ///
-  /// - Parameter elapsed: The time since the animation began, negative before it begins.
-  /// - Returns: The progress, or `nil` while the animation doesn't show.
-  func progress(sinceBegin elapsed: TimeInterval) -> Double? {
-    progress(sinceBegin: elapsed, hasEnded: elapsed >= runningTime)
-  }
-
-  private func progress(sinceBegin elapsed: TimeInterval, hasEnded: Bool) -> Double? {
+    let elapsed = time - beginTime
+    let hasEnded = hasEnded(at: time)
     guard hasEnded ? showsAfterEnd : elapsed >= 0 || showsBeforeBegin else {
       return nil
     }
@@ -173,30 +161,6 @@ public struct AnimationPlayback {
     }
     let isReversed = autoreverses && cycle.truncatingRemainder(dividingBy: 2) != 0
     return curve.progress(atFraction: isReversed ? 1 - fraction : fraction)
-  }
-
-  /// The rate of the progress at a time: its change over an interval back from the time, or since the animation began
-  /// when that's later.
-  ///
-  /// - Parameters:
-  ///   - time: The time, in the layer's time space.
-  ///   - progress: The progress at the time.
-  ///   - samplingInterval: The interval, in seconds.
-  /// - Returns: The rate per second, or zero for an animation that isn't in flight, that began less than the shortest
-  ///   interval ago, see `Constants`, or that doesn't play once, whose progress jumps at each repeat.
-  func progressRate(at time: TimeInterval, progress: Double, samplingInterval: TimeInterval) -> Double {
-    guard playsOnce, time < settleTime else {
-      return 0
-    }
-    // the interval doesn't reach back before the animation began, when it held its start or didn't show, which isn't its
-    // motion. an animation that hasn't begun has no interval, and one that waits for the commit begins at the time, so
-    // both are at rest
-    let elapsed = time - beginTime
-    let interval = min(samplingInterval, elapsed)
-    guard interval >= Constants.minimumRateSamplingInterval, let earlierProgress = self.progress(sinceBegin: elapsed - interval) else {
-      return 0
-    }
-    return (progress - earlierProgress) / interval
   }
 
   /// The time that a group's animations show at a time, from the group's start. It goes past the group's ends where its
@@ -234,12 +198,6 @@ public struct AnimationPlayback {
     static let backwardsFillMode = CAMediaTimingFillMode.backwards as AnyObject
     static let forwardsFillMode = CAMediaTimingFillMode.forwards as AnyObject
     static let bothFillMode = CAMediaTimingFillMode.both as AnyObject
-
-    /// The shortest time since an animation began that the rate of its progress is measured over. A microsecond is
-    /// hundreds of times the resolution of a media time or more, so the time is told from a rounding error, and less
-    /// than a thousandth of a frame, so an animation that began more recently has barely moved, and counts as at its
-    /// start.
-    static let minimumRateSamplingInterval: TimeInterval = 1e-6
 
     /// The time from the last that a group shows of its animations to its end, too short to be seen.
     static let groupEndTolerance: TimeInterval = 1e-6

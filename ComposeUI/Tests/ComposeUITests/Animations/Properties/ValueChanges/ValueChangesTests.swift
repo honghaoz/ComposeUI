@@ -155,7 +155,79 @@ class ValueChangesTests: XCTestCase {
     expect(ValueChanges([additive, .direct(repeating)], modelValue: number(1), at: 100) == nil) == true
   }
 
+  func test_init_ofAnAnimationMadeNow_leavesOutAValueSetSince() throws {
+    // given: an animation of a change to 0.8, made at 100
+    let animation = ValueChangesAnimation(ValueChanges([change(-0.3, beginTime: 100)]), ofKeyPath: "opacity", landingValue: number(0.8), at: 100)
+
+    for (now, offset) in [(100, 0.3), (100.5, -0.3)] {
+      // when: reading its changes over a model value of 0.2, at once and later
+      let changes = try ValueChanges(animation, modelValue: number(0.2), at: now).unwrap()
+
+      // then: the change still starts from 0.5 at once, and it moves along with the model value once the layer showed it
+      expect(changes.changes[0].offset.components.x, "\(now)").to(beApproximatelyEqual(to: offset, within: 1e-9))
+    }
+  }
+
+  func test_init_withALandedChangeThatEndedOthers_dropsThemToo() throws {
+    // given: an animation of a long change, a short one that ends it, and one after them
+    let ending = change(1, beginTime: 100, endsOthers: true)
+    let changes = ValueChanges([change(-1, beginTime: 99, duration: 10), ending, change(-1, beginTime: 100.5, duration: 2)])
+    let animation = ValueChangesAnimation(changes, ofKeyPath: "opacity", landingValue: number(1), at: 100.5)
+
+    // then: they're all there until the short one lands, and then only the last one
+    expect(try ValueChanges(animation, modelValue: number(1), at: 100.9).unwrap().changes.count) == 3
+    expect(try ValueChanges(animation, modelValue: number(1), at: 101.1).unwrap().changes.map(\.timing.beginTime)) == [100.5]
+  }
+
+  // MARK: - Changes That End Others
+
+  func test_sum_changeThatEndsOthers_takesThemAlong() {
+    // given: a change of 10 seconds, halfway, and one of a second that begins now and ends it
+    let ending = change(0.5, beginTime: 100, endsOthers: true)
+    let changes = ValueChanges([change(-1, beginTime: 95, duration: 10), ending])
+
+    // then: they last as long as the short one, and the long one goes on at its speed at first, then goes away smoothly
+    expect(changes.remainingTime(at: 100)) == 1
+    let sum = { changes.sum(at: $0, now: 100, zero: self.number(0)).components.x }
+    expect(sum(0)) == 0
+    expect((sum(0.001) - sum(0)) / 0.001).to(beApproximatelyEqual(to: 0.1 - 0.5, within: 0.01))
+    expect(sum(0.5)).to(beApproximatelyEqual(to: 0.25 - 0.45 / 2, within: 1e-9))
+    expect(sum(1)) == 0
+  }
+
   // MARK: - Folding
+
+  func test_foldWaiting() {
+    // given: a running change, one that begins now and one that begins later
+    var changes = ValueChanges([change(-1, beginTime: 99.5), change(0.3, beginTime: 100), change(0.2, beginTime: 101)])
+
+    // when: folding the ones that haven't begun to move
+    let offset = changes.foldWaiting(at: 100, zero: number(0))
+
+    // then: the running one is left, and the others give all of theirs
+    expect(changes.changes.map(\.offset.components.x)) == [-1]
+    expect(offset.components.x).to(beApproximatelyEqual(to: 0.5, within: 1e-9))
+  }
+
+  func test_fold_changeThatEndsOthers_keepsWhatShows() {
+    // given: a linear change, a spring that ends it, halfway, and a linear change after them
+    let spring = AnimationTiming.spring(dampingRatio: 1, response: 0.5, duration: 1)
+    let linear = change(-1, beginTime: 95, duration: 10)
+    let ending = ValueChanges.Change(offset: number(0.5), timing: ChangeTiming(spring, at: 99.5), endsOthers: true)
+    let last = change(-0.2, beginTime: 99.75)
+
+    for original in [[linear, ending, last], [ValueChanges.Change(offset: number(-1), timing: ChangeTiming(spring, at: 99.9)), change(0.5, beginTime: 99.5, endsOthers: true), last]] {
+      var changes = ValueChanges(original)
+      let sum = changes.sum(at: 0, now: 100, zero: number(0)).components.x
+
+      // when: folding all but the spring, before it or as the one that ends the others
+      let offset = changes.foldAllButRunningSprings(at: 100, zero: number(0)).components.x
+
+      // then: the fold and the spring show the same as before
+      expect(changes.changes.count) == 1
+      expect(offset + changes.sum(at: 0, now: 100, zero: number(0)).components.x).to(beApproximatelyEqual(to: sum, within: 1e-9))
+    }
+  }
 
   func test_foldAllButRunningSprings() {
     // given: a linear change a quarter through, a running spring and a spring that waits to begin
@@ -317,8 +389,8 @@ class ValueChangesTests: XCTestCase {
   }
 
   /// A linear change of a number.
-  private func change(_ offset: Double, beginTime: TimeInterval, duration: TimeInterval = 1) -> ValueChanges.Change {
-    ValueChanges.Change(offset: number(offset), timing: ChangeTiming(.linear(duration: duration), at: beginTime))
+  private func change(_ offset: Double, beginTime: TimeInterval, duration: TimeInterval = 1, endsOthers: Bool = false) -> ValueChanges.Change {
+    ValueChanges.Change(offset: number(offset), timing: ChangeTiming(.linear(duration: duration), at: beginTime), endsOthers: endsOthers)
   }
 
   /// A linear animation of the opacity over a second.
