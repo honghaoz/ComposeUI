@@ -1631,8 +1631,12 @@ open class ComposeView: BaseScrollView {
           // instead of creating a new renderable.
           // the cancel path (re-insertion during a remove transition) does not run this block, so a revived renderable is never pooled.
           if let reuseKey, let renderablePool {
-            removeTransition?.resetForReuse(renderable: oldRenderable)
-            oldRenderableItem.performResetForReuse(oldRenderable)
+            // implicit animations are back on when a removal transition completes, and one that the reset starts would go on
+            // in the next use
+            CATransaction.disableAnimationsIfNeeded {
+              removeTransition?.resetForReuse(renderable: oldRenderable)
+              oldRenderableItem.performResetForReuse(oldRenderable)
+            }
 
             // a renderable may have in-flight animations, must clear them here to avoid leaking into the next reuse.
             // animations in sublayers should be cleared by the node's `resetForReuse` block.

@@ -40,6 +40,8 @@ class ComposeView_TransitionTests: XCTestCase {
 
     var insertionCompletion: (() -> Void)?
     var removalCompletion: (() -> Void)?
+    defer { insertionCompletion = nil } // breaks the cycle with the transition
+    defer { removalCompletion = nil } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: RenderableTransition.InsertTransition { renderable, context, completion in
         renderable.setFrame(context.targetFrame)
@@ -126,6 +128,8 @@ class ComposeView_TransitionTests: XCTestCase {
 
     var insertionCompletion: (() -> Void)?
     var removalCompletion: (() -> Void)?
+    defer { insertionCompletion = nil } // breaks the cycle with the transition
+    defer { removalCompletion = nil } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: RenderableTransition.InsertTransition { renderable, context, completion in
         renderable.setFrame(context.targetFrame)
@@ -171,6 +175,7 @@ class ComposeView_TransitionTests: XCTestCase {
     let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
 
     var insertionCompletion: (() -> Void)?
+    defer { insertionCompletion = nil } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: RenderableTransition.InsertTransition { renderable, context, completion in
         renderable.setFrame(context.targetFrame)
@@ -215,6 +220,7 @@ class ComposeView_TransitionTests: XCTestCase {
     let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
 
     var insertionCompletions: [() -> Void] = []
+    defer { insertionCompletions = [] } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: RenderableTransition.InsertTransition { renderable, context, completion in
         renderable.setFrame(context.targetFrame)
@@ -830,6 +836,7 @@ class ComposeView_TransitionTests: XCTestCase {
     let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
 
     var removalCompletion: (() -> Void)?
+    defer { removalCompletion = nil } // breaks the cycle with the transition
     let transition = RenderableTransition(
       insert: RenderableTransition.InsertTransition { renderable, context, completion in
         renderable.setFrame(context.targetFrame)
@@ -866,10 +873,69 @@ class ComposeView_TransitionTests: XCTestCase {
     removalCompletion?()
   }
 
+  func test_removeTransition_resetsForReuseWithoutImplicitAnimations() throws {
+    // given: a view on screen whose reusable node is being removed. its remove callback animates another layer, and
+    // the resets of the node and its transition change a sublayer
+    let window = TestWindow()
+    let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    contentView.renderablePool = RenderablePool()
+    window.contentView().addSubview(contentView)
+    var removalCompletion: (() -> Void)?
+    defer { removalCompletion = nil } // breaks the cycle with the transition
+    let sublayer = CALayer()
+    let transition = RenderableTransition(
+      insert: nil,
+      remove: RenderableTransition.RemoveTransition(
+        animate: { _, _, completion in removalCompletion = completion },
+        resetForReuse: { _ in sublayer.borderWidth = 2 }
+      )
+    )
+    var otherLayer: CALayer?
+    var showsNode = true
+    contentView.setContent {
+      ColorNode(.red).onUpdate { renderable, _ in otherLayer = renderable.layer }
+      if showsNode {
+        ColorNode(.blue)
+          .transition(transition)
+          .onInsert { renderable, _ in renderable.layer.addSublayer(sublayer) }
+          .onRemove { _, _ in
+            // without a duration, the animation takes the transaction's, which is zero with implicit animations off
+            let animation = CABasicAnimation(keyPath: "shadowRadius")
+            animation.fromValue = 1
+            otherLayer?.add(animation, forKey: "shadow")
+          }
+          .onResetForReuse { _ in sublayer.cornerRadius = 3 }
+      }
+    }
+    contentView.refresh(animated: false)
+    RunLoop.main.run(until: Date())
+    showsNode = false
+    contentView.refresh(animated: true)
+    let animationDuration = CATransaction.animationDuration()
+    expect(CATransaction.disableActions()) == false
+    expect(animationDuration) > 0
+
+    // when: the transition completes
+    try removalCompletion.unwrap()()
+
+    // then: the resets' changes are set at once
+    expect(sublayer.cornerRadius) == 3
+    expect(sublayer.borderWidth) == 2
+    expect(sublayer.animationKeys()) == nil
+
+    // then: the remove callback's animation plays
+    expect(otherLayer?.animationKeys()) == ["shadow"]
+
+    // then: implicit animations are back on
+    expect(CATransaction.disableActions()) == false
+    expect(CATransaction.animationDuration()) == animationDuration
+  }
+
   func test_insertTransition_viewReleasedBeforeItCompletes_callsOnInsert() throws {
     // given: a compose view whose node is being inserted, with a transition that hasn't completed
     weak var weakContentView: ComposeView?
     var insertionCompletion: (() -> Void)?
+    defer { insertionCompletion = nil } // breaks the cycle with the transition
     var didInsertCount = 0
     let transition = RenderableTransition(
       insert: RenderableTransition.InsertTransition { renderable, context, completion in
@@ -908,6 +974,7 @@ class ComposeView_TransitionTests: XCTestCase {
     // given: a compose view whose node is being removed, with a transition that hasn't completed
     weak var weakContentView: ComposeView?
     var removalCompletion: (() -> Void)?
+    defer { removalCompletion = nil } // breaks the cycle with the transition
     var didRemoveCount = 0
     let transition = RenderableTransition(
       insert: nil,
