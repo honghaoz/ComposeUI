@@ -22,6 +22,7 @@
 ### Performance
 
 - On macOS, labels with a themed text color or shadow draw in a layer of their own and ahead of time, as other labels do, instead of through AppKit. ([#336](https://github.com/honghaoz/ComposeUI/pull/336))
+- A node that measures SwiftUI content without keeping it, such as a list that measures all of its rows, releases it right away instead of at the next refresh. ([#394](https://github.com/honghaoz/ComposeUI/pull/394))
 
 ## [0.0.6](https://github.com/honghaoz/ComposeUI/releases/tag/0.0.6) (2026-11-18)
 

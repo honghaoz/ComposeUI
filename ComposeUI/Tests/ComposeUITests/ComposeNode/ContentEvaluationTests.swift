@@ -142,34 +142,283 @@ class ContentEvaluationTests: XCTestCase {
     expect(providerCalls) == 2
   }
 
-  func test_lazyValue_retainsProviderButNotEvaluation() {
-    // given: an ordinary object whose lifetime is independent of core animation transactions
+  func test_lazyValue_retainsContentClosureButNotProviderOrEvaluation() {
+    // given: ordinary objects whose lifetimes are independent of core animation transactions
     weak var weakEvaluation: ContentEvaluation?
-    weak var weakProvider: ContentEvaluation.Provider<NSObject>?
-    weak var weakValue: NSObject?
-    var retainedValue: ContentEvaluation.LazyValue<NSObject>?
+    weak var weakProvider: ContentEvaluation.Provider<ContentObject>?
+    weak var weakCapturedObject: NSObject?
+    weak var weakValue: ContentObject?
+    var retainedValue: ContentEvaluation.LazyValue<ContentObject>?
     do {
       let evaluation = ContentEvaluation()
-      let provider = ContentEvaluation.Provider { NSObject() }
+      let capturedObject = NSObject()
+      let provider = ContentEvaluation.Provider { ContentObject(holding: capturedObject) }
       weakEvaluation = evaluation
       weakProvider = provider
+      weakCapturedObject = capturedObject
 
-      // when: only the selected lazy value is retained
+      // when: only the selected lazy value is retained, before it's resolved
       retainedValue = evaluation.lazyValue(for: provider)
-      weakValue = retainedValue?.value
     }
 
-    // then: the value preserves its provider and result without retaining the evaluation
+    // then: the value keeps the content closure without retaining the provider or the evaluation
     expect(weakEvaluation) == nil
-    expect(weakProvider) != nil
+    expect(weakProvider) == nil
+    expect(weakCapturedObject) != nil
+
+    // when: the value is resolved after the provider is released
+    weakValue = retainedValue?.value
+
+    // then: it makes its content once
     expect(weakValue) != nil
     expect(retainedValue?.value) === weakValue
 
     // when: the last lazy-value reference is released
     retainedValue = nil
 
-    // then: the provider and resolved result are released together
-    expect(weakProvider) == nil
+    // then: the content closure and the resolved result are released together
+    expect(weakCapturedObject) == nil
     expect(weakValue) == nil
+  }
+
+  func test_evaluation_keepsValueWhileProviderLives() {
+    // given: an evaluation with the values of two providers, of which one is resolved
+    let evaluation = ContentEvaluation()
+    var providerCalls = 0
+    var resolvedProvider: ContentEvaluation.Provider<ContentObject>? = ContentEvaluation.Provider {
+      providerCalls += 1
+      return ContentObject()
+    }
+    var unresolvedProvider: ContentEvaluation.Provider<ContentObject>? = ContentEvaluation.Provider { ContentObject() }
+    weak var weakResolvedValue = resolvedProvider.map { evaluation.lazyValue(for: $0) }
+    weak var weakUnresolvedValue = unresolvedProvider.map { evaluation.lazyValue(for: $0) }
+    weak var weakContent = weakResolvedValue?.value
+
+    // then: the evaluation keeps the values that nothing else uses
+    expect(weakResolvedValue) != nil
+    expect(weakUnresolvedValue) != nil
+    expect(weakContent) != nil
+    expect(resolvedProvider.map { evaluation.lazyValue(for: $0).value }) === weakContent
+    expect(providerCalls) == 1
+
+    // when: the first provider is released
+    resolvedProvider = nil
+
+    // then: the evaluation drops its value and keeps the other one
+    expect(weakResolvedValue) == nil
+    expect(weakContent) == nil
+    expect(weakUnresolvedValue) != nil
+
+    // when: the other provider is released
+    unresolvedProvider = nil
+
+    // then: the evaluation drops the value that was never resolved too
+    expect(weakUnresolvedValue) == nil
+  }
+
+  func test_evaluation_releasesValueWithItselfWhileProviderLives() {
+    // given: a provider with a resolved value in an evaluation
+    let provider = ContentEvaluation.Provider { ContentObject() }
+    var evaluation: ContentEvaluation? = ContentEvaluation()
+    weak var weakContent = evaluation?.lazyValue(for: provider).value
+    expect(weakContent) != nil
+
+    // when: the evaluation is released
+    evaluation = nil
+
+    // then: the provider doesn't keep the value
+    expect(weakContent) == nil
+  }
+
+  func test_providerRelease_dropsValuesOfEveryEvaluation() {
+    // given: a provider with values in three evaluations, one of which ended
+    var provider: ContentEvaluation.Provider<ContentObject>? = ContentEvaluation.Provider { ContentObject() }
+    let first = ContentEvaluation()
+    var ended: ContentEvaluation? = ContentEvaluation()
+    let last = ContentEvaluation()
+    weak var weakFirstContent = provider.map { first.lazyValue(for: $0).value }
+    weak var weakEndedContent = provider.flatMap { ended?.lazyValue(for: $0).value }
+    weak var weakLastContent = provider.map { last.lazyValue(for: $0).value }
+    ended = nil
+    expect(weakFirstContent) != nil
+    expect(weakEndedContent) == nil
+    expect(weakLastContent) != nil
+
+    // when: the provider is released
+    provider = nil
+
+    // then: both live evaluations drop their value
+    expect(weakFirstContent) == nil
+    expect(weakLastContent) == nil
+  }
+
+  #if DEBUG
+  func test_provider_usedByManyEvaluations_forgetsEndedEvaluations() {
+    // given: a provider with a value in an evaluation that stays
+    let provider = ContentEvaluation.Provider { ContentObject() }
+    let evaluation = ContentEvaluation()
+    let content = evaluation.lazyValue(for: provider).value
+
+    // when: the provider is used in many evaluations that end, as a preconstructed node is across refreshes
+    for _ in 0 ..< 100 {
+      _ = ContentEvaluation().lazyValue(for: provider)
+    }
+
+    // then: it refers to the live evaluation and the last one that ended, instead of one more for each
+    expect(provider.keptValueCount) == 2
+    expect(evaluation.lazyValue(for: provider).value) === content
+  }
+  #endif
+
+  func test_providerRelease_releasesNestedProvidersOfTheSameEvaluation() {
+    // given: content that makes other providers of the same evaluation, two levels deep, and holds the only references
+    // to them. a provider that the content closure captures would be released after the drop, with the closure
+    let evaluation = ContentEvaluation()
+    weak var weakMiddleContent: ContentObject?
+    weak var weakInnerContent: ContentObject?
+    var outer: ContentEvaluation.Provider<ContentObject>? = ContentEvaluation.Provider {
+      let middle = ContentEvaluation.Provider {
+        let inner = ContentEvaluation.Provider { ContentObject() }
+        weakInnerContent = evaluation.lazyValue(for: inner).value
+        return ContentObject(holding: inner)
+      }
+      weakMiddleContent = evaluation.lazyValue(for: middle).value
+      return ContentObject(holding: middle)
+    }
+    weak var weakOuterContent = outer.map { evaluation.lazyValue(for: $0).value }
+    expect(weakOuterContent) != nil
+    expect(weakMiddleContent) != nil
+    expect(weakInnerContent) != nil
+
+    // when: the outer provider is released, so that dropping its value releases the other providers
+    outer = nil
+
+    // then: the evaluation drops every value, without overlapping accesses to its map
+    expect(weakOuterContent) == nil
+    expect(weakMiddleContent) == nil
+    expect(weakInnerContent) == nil
+  }
+
+  func test_providerRelease_offTheMainThread_dropsValueOnTheMainThread() {
+    // given: an evaluation with a value whose provider only another thread holds
+    let evaluation = ContentEvaluation()
+    var isReleasedOnMainThread: Bool?
+    let provider = ProviderBox(ContentEvaluation.Provider {
+      ContentObject(onDeinit: { isReleasedOnMainThread = Thread.isMain })
+    })
+    provider.withProvider { _ = evaluation.lazyValue(for: $0).value }
+
+    // when: the provider is released on another thread
+    onNewThread {
+      provider.release()
+    }
+
+    // then: the value isn't released on that thread
+    expect(isReleasedOnMainThread) == nil
+
+    // then: the main thread releases it
+    expect(isReleasedOnMainThread).toEventually(beEqual(to: true))
+  }
+
+  func test_providerRelease_offTheMainThread_doesNotRetainEvaluation() {
+    // given: an evaluation with a value, whose provider is released on another thread
+    var evaluation: ContentEvaluation? = ContentEvaluation()
+    weak var weakEvaluation = evaluation
+    var isReleasedOnMainThread: Bool?
+    let provider = ProviderBox(ContentEvaluation.Provider {
+      ContentObject(onDeinit: { isReleasedOnMainThread = Thread.isMain })
+    })
+    provider.withProvider { _ = evaluation?.lazyValue(for: $0).value }
+    onNewThread {
+      provider.release()
+    }
+
+    // when: the evaluation is released before the main queue drops the value
+    evaluation = nil
+
+    // then: the pending drop doesn't keep the evaluation or its value
+    expect(weakEvaluation) == nil
+    expect(isReleasedOnMainThread) == true
+  }
+
+  func test_pendingDrop_keepsValuesOfNewProviders() throws {
+    // given: an evaluation whose providers are released on another thread, each followed by a new provider, which can
+    // get the memory address of a released one
+    let evaluation = ContentEvaluation()
+    var addresses = Set<ObjectIdentifier>()
+    var hasReusedAddress = false
+    var providers: [(provider: ContentEvaluation.Provider<ContentObject>, content: ContentObject)] = []
+    for _ in 0 ..< 200 {
+      let released = ProviderBox(ContentEvaluation.Provider { ContentObject() })
+      released.withProvider {
+        _ = evaluation.lazyValue(for: $0).value
+        addresses.insert(ObjectIdentifier($0))
+      }
+      onNewThread {
+        released.release()
+      }
+
+      let provider = ContentEvaluation.Provider { ContentObject() }
+      hasReusedAddress = hasReusedAddress || addresses.contains(ObjectIdentifier(provider))
+
+      // when: the evaluation makes the new provider's value while the released one's is still to be dropped
+      let content = evaluation.lazyValue(for: provider).value
+      providers.append((provider, content))
+    }
+
+    // then: every new provider has content of its own
+    expect(Set(providers.map { ObjectIdentifier($0.content) }).count) == 200
+
+    // when: the main queue drops the values of the released providers
+    let expectation = XCTestExpectation(description: "the main queue drops the values")
+    DispatchQueue.main.async {
+      expectation.fulfill()
+    }
+    wait(for: [expectation], timeout: 10)
+
+    // then: the new providers keep theirs
+    expect(providers.allSatisfy { evaluation.lazyValue(for: $0.provider).value === $0.content }) == true
+
+    if !hasReusedAddress {
+      try skip("the allocator reused no address, as with Address Sanitizer, so the checks above didn't cover it")
+    }
+  }
+}
+
+/// Content that holds an object, and tells when it's released.
+private final class ContentObject {
+
+  private let object: AnyObject?
+  private let onDeinit: (() -> Void)?
+
+  init(holding object: AnyObject? = nil, onDeinit: (() -> Void)? = nil) {
+    self.object = object
+    self.onDeinit = onDeinit
+  }
+
+  deinit {
+    onDeinit?()
+  }
+}
+
+/// Holds the only reference to a provider, so that a test can release it on another thread.
+private final class ProviderBox {
+
+  private var provider: ContentEvaluation.Provider<ContentObject>?
+
+  init(_ provider: ContentEvaluation.Provider<ContentObject>) {
+    self.provider = provider
+  }
+
+  /// Runs a block with the provider, if it isn't released.
+  func withProvider(_ block: (ContentEvaluation.Provider<ContentObject>) -> Void) {
+    if let provider {
+      block(provider)
+    }
+  }
+
+  /// Releases the provider on the current thread.
+  func release() {
+    provider = nil
   }
 }

@@ -691,6 +691,215 @@ class SwiftUIViewNode_ContentEvaluationTests: XCTestCase {
     expect(weakHost).toEventually(beNil())
     expect(weakProbe).toEventually(beNil())
   }
+
+  func test_measuredAndDroppedNodes_releaseTheirContentAfterRefresh() {
+    // given: a node that measures many SwiftUI rows, each of which captures an object, and keeps none of them
+    let probes = Probes()
+    var measuredHeight: CGFloat = 0
+    let contentView = ComposeView {
+      MeasuringNode { containerSize, context in
+        measuredHeight = 0
+        for _ in 0 ..< 1000 {
+          var row = SwiftUIViewNode { [probe = probes.make()] in
+            _ = probe
+            return SwiftUI.Color.red.frame(width: 80, height: 50)
+          }
+          .fixedSize()
+          _ = row.layout(containerSize: containerSize, context: context)
+          measuredHeight += row.size.height
+        }
+      }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+
+    // when: refreshing the view
+    contentView.refresh(animated: false)
+
+    // then: the rows were measured, and nothing keeps their content until the next refresh
+    expect(measuredHeight) == 50000
+    expect(probes.aliveCount) == 0
+  }
+
+  func test_measuredAndDroppedContainers_releaseTheirContentAfterRefresh() {
+    // given: a node that measures SwiftUI content in a nested compose view and in a button, and keeps neither
+    let probes = Probes()
+    var measuredSizes: [CGSize] = []
+    let contentView = ComposeView {
+      MeasuringNode { containerSize, context in
+        var nestedView = ComposeViewNode {
+          SwiftUIViewNode { [probe = probes.make()] in
+            _ = probe
+            return SwiftUI.Color.red.frame(width: 80, height: 50)
+          }
+          .fixedSize()
+        }
+        _ = nestedView.layout(containerSize: containerSize, context: context)
+
+        var button = ButtonNode { [probe = probes.make()] _ in
+          SwiftUIViewNode {
+            _ = probe
+            return SwiftUI.Color.red.frame(width: 60, height: 40)
+          }
+          .fixedSize()
+        } onTap: {}
+        _ = button.layout(containerSize: containerSize, context: context)
+
+        measuredSizes = [nestedView.size, button.size]
+      }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+
+    // when: refreshing the view
+    contentView.refresh(animated: false)
+
+    // then: both were measured, and nothing keeps their content until the next refresh
+    expect(measuredSizes) == [CGSize(width: 80, height: 50), CGSize(width: 60, height: 40)]
+    expect(probes.aliveCount) == 0
+  }
+
+  func test_measuredCopy_sharesContentWithTheOriginal() throws {
+    // given: a node whose copy is measured and dropped, as a stack measures a child, before the node itself renders
+    var suppliedWidth: CGFloat = 80
+    var providerCalls = 0
+    var renderedView: MutableSwiftUIHostingView?
+    var measuredSize: CGSize = .zero
+    let contentView = ComposeView {
+      let node = SwiftUIViewNode {
+        providerCalls += 1
+        return SwiftUI.Color.red.frame(width: suppliedWidth, height: 50)
+      }
+      .fixedSize()
+
+      VStack {
+        MeasuringNode { containerSize, context in
+          var copy = node
+          _ = copy.layout(containerSize: containerSize, context: context)
+          measuredSize = copy.size
+          suppliedWidth = 140
+        }
+        .frame(width: .flexible, height: 10)
+
+        node.onUpdate { renderable, _ in
+          renderedView = renderable.view as? MutableSwiftUIHostingView
+        }
+      }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+
+    // when: refreshing the view, with the external data changing after the copy is measured
+    contentView.refresh(animated: false)
+
+    // then: the node shows the content that its copy measured
+    let view = try renderedView.unwrap()
+    expect(measuredSize) == CGSize(width: 80, height: 50)
+    expect(view.bounds.size) == CGSize(width: 80, height: 50)
+    expect(view.content.sizeThatFits(contentView.bounds.size)) == CGSize(width: 80, height: 50)
+    expect(providerCalls) == 1
+  }
+
+  func test_keptItem_keepsItsContentWithoutTheNode() throws {
+    // given: an item of a node that's measured, rendered and dropped
+    let probes = Probes()
+    var suppliedWidth: CGFloat = 80
+    var providerCalls = 0
+    let evaluation = ContentEvaluation()
+    var items: [RenderableItem] = []
+    do {
+      var node = SwiftUIViewNode { [probe = probes.make()] in
+        _ = probe
+        providerCalls += 1
+        return SwiftUI.Color.red.frame(width: suppliedWidth, height: 50)
+      }
+      .fixedSize()
+      _ = node.layout(containerSize: CGSize(width: 200, height: 100), context: ComposeNodeLayoutContext(scaleFactor: 1, contentEvaluation: evaluation))
+      node.render(visibleBounds: CGRect(x: 0, y: 0, width: 200, height: 100), into: &items)
+    }
+    suppliedWidth = 140
+
+    // when: the item updates its view after the node is gone
+    try autoreleasepool {
+      let item = try items.first.unwrap()
+      let renderable = item.make(RenderableMakeContext(initialFrame: item.frame, contentView: nil))
+      item.update(
+        renderable,
+        RenderableUpdateContext(
+          updateType: .insert,
+          oldFrame: item.frame,
+          newFrame: item.frame,
+          previousRenderBounds: nil,
+          renderBounds: item.frame,
+          animationTiming: nil,
+          contentView: nil,
+          contentEvaluation: evaluation,
+          animationDecision: .disabled
+        )
+      )
+
+      // then: the view shows the content that the node measured
+      let view = try (renderable.view as? MutableSwiftUIHostingView).unwrap()
+      expect(view.content.sizeThatFits(CGSize(width: 200, height: 100))) == CGSize(width: 80, height: 50)
+      expect(providerCalls) == 1
+      expect(probes.aliveCount) == 1
+    }
+
+    // when: the item is released
+    items = []
+
+    // then: its content is released, while the evaluation lives
+    withExtendedLifetime(evaluation) {
+      expect(probes.aliveCount).toEventually(beEqual(to: 0))
+    }
+  }
+}
+
+/// A flexible node that only measures other nodes in its layout.
+private struct MeasuringNode: ComposeNode {
+
+  private let measure: (CGSize, ComposeNodeLayoutContext) -> Void
+
+  init(measure: @escaping (CGSize, ComposeNodeLayoutContext) -> Void) {
+    self.measure = measure
+  }
+
+  var id: ComposeNodeId = .custom("measuring")
+
+  private(set) var size: CGSize = .zero
+
+  mutating func layout(containerSize: CGSize, context: ComposeNodeLayoutContext) -> ComposeNodeSizing {
+    measure(containerSize, context)
+    size = containerSize
+    return ComposeNodeSizing(width: .flexible, height: .flexible, dependence: [.width, .height])
+  }
+
+  func render(visibleBounds: CGRect, into items: inout [RenderableItem]) {}
+}
+
+/// Makes objects for content to capture, and counts the ones that are alive.
+private final class Probes {
+
+  /// The number of objects made that are alive.
+  private(set) var aliveCount = 0
+
+  /// Makes an object that only its user keeps.
+  func make() -> AnyObject {
+    aliveCount += 1
+    return Probe { [self] in
+      aliveCount -= 1
+    }
+  }
+
+  private final class Probe {
+
+    private let onDeinit: () -> Void
+
+    init(onDeinit: @escaping () -> Void) {
+      self.onDeinit = onDeinit
+    }
+
+    deinit {
+      onDeinit()
+    }
+  }
 }
 
 /// A node that's a class, so that its copies share the child that its layout changes.
