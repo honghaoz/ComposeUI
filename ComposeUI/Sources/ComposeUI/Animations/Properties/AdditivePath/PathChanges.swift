@@ -56,21 +56,20 @@ struct PathChanges {
     /// isn't kept, see `beginTime`.
     let animation: CABasicAnimation
 
-    /// The curve of the change's timing.
-    let curve: AnimationCurve
+    /// The timing of the change, whose begin time is never zero, see `record(from:to:resize:timing:at:)`.
+    let timing: ChangeTiming
 
-    /// The speed of the change's timing.
-    let speed: TimeInterval
-
-    /// The time the change begins, in the layer's time space, never zero, see `record(from:to:resize:timing:at:)`.
-    let beginTime: TimeInterval
+    /// The time the change begins, in the layer's time space.
+    var beginTime: TimeInterval {
+      timing.beginTime
+    }
 
     /// The time the change has left, see `CAAnimation.remainingTime(at:)`.
     ///
     /// - Parameter now: The layer's current time.
     /// - Returns: The remaining time, or `nil` when the change has landed.
     func remainingTime(at now: TimeInterval) -> TimeInterval? {
-      CAAnimation.remainingTime(beginTime: beginTime, duration: curve.duration, speed: speed, at: now)
+      timing.remainingTime(at: now)
     }
 
     /// The part of the offset left when the change lands.
@@ -79,10 +78,10 @@ struct PathChanges {
     /// from it to zero when it lands. A change of an infinite duration never lands, so it has no jump.
     var landingFactor: CGFloat {
       // the curve's end is at an infinite time, where a spring's progress is undefined, so there is no jump to key
-      guard curve.duration.isFinite else {
+      guard timing.curve.duration.isFinite else {
         return 0
       }
-      return CGFloat(1 - curve.progress(atFraction: 1))
+      return CGFloat(1 - timing.curve.progress(atFraction: 1))
     }
 
     /// The part of the offset left at a time.
@@ -105,7 +104,7 @@ struct PathChanges {
         return beforeLanding && time <= remainingTime + Constants.timeTolerance ? landingFactor : 0
       }
 
-      return CGFloat(1 - curve.progress(forElapsedTime: (now - beginTime + time) * speed))
+      return CGFloat(1 - timing.progress(sinceBegin: now - timing.beginTime + time))
     }
 
     /// The parts of the offset at a point, by cause.
@@ -147,9 +146,7 @@ struct PathChanges {
         widthOffset: keepsWidth ? widthOffset : nil,
         heightOffset: keepsHeight ? heightOffset : nil,
         animation: animation,
-        curve: curve,
-        speed: speed,
-        beginTime: beginTime
+        timing: timing
       )
     }
   }
@@ -209,9 +206,7 @@ struct PathChanges {
         widthOffset: change.widthOffset,
         heightOffset: change.heightOffset,
         animation: change.animation,
-        curve: change.curve,
-        speed: change.speed,
-        beginTime: change.beginTime + delay
+        timing: change.timing.delayed(by: delay)
       )
     }
   }
@@ -291,9 +286,7 @@ struct PathChanges {
         widthOffset: widthOffset,
         heightOffset: heightOffset,
         animation: animation,
-        curve: AnimationCurve(animation),
-        speed: TimeInterval(animation.speed),
-        beginTime: CAAnimation.beginTime(at: now, delay: timing.delay)
+        timing: ChangeTiming(animation, beginTime: CAAnimation.beginTime(at: now, delay: timing.delay))
       )
     )
   }
@@ -575,8 +568,8 @@ struct PathChanges {
     var meetsShapeChange = false
 
     init(_ change: Change, at now: TimeInterval) {
-      neverFinishes = CAAnimation.neverFinishes(duration: change.curve.duration)
-      let isRunningSpring = change.animation is CASpringAnimation && !neverFinishes && change.speed > 0 && change.beginTime <= now
+      neverFinishes = change.timing.neverFinishes
+      let isRunningSpring = change.animation is CASpringAnimation && !neverFinishes && change.timing.speed > 0 && change.beginTime <= now
       remainingFactor = isRunningSpring ? nil : change.remainingFactor(at: 0, now: now)
       remainingTime = change.remainingTime(at: now) ?? 0
 
@@ -644,7 +637,7 @@ struct PathChanges {
   /// - Returns: The keyframes, from now. A keyframe where every change has landed is the path itself.
   func keyframes(adding path: CGPath, points: PathPoints, at now: TimeInterval) -> Keyframes {
     ComposeUI.assert(
-      !changes.contains(where: { CAAnimation.neverFinishes(duration: $0.curve.duration) }),
+      !changes.contains(where: \.timing.neverFinishes),
       "a path change that never finishes can't overlap others"
     )
 
