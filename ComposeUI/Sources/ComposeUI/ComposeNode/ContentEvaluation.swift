@@ -125,25 +125,24 @@ final class ContentEvaluation {
   /// - Parameter provider: The provider shared by node copies that should use the same content.
   /// - Returns: The existing or newly created lazy value, which this evaluation keeps while the provider lives.
   func lazyValue<Value>(for provider: Provider<Value>) -> LazyValue<Value> {
-    // a preconstructed node's provider gets a kept value in each refresh, so the ones of ended evaluations are left out
-    var keptValues = InlineFirstArray<KeptValue>()
-    for keptValue in provider.keptValues {
-      guard let evaluation = keptValue.evaluationReference.evaluation else {
-        continue
-      }
-      if evaluation === self, let value = values[keptValue.key] as? LazyValue<Value> {
-        return value
-      } else {
+    if let keptValue = provider.keptValues.first(where: { $0.evaluationReference === weakReference }),
+       let value = values[keptValue.key] as? LazyValue<Value>
+    {
+      return value
+    } else {
+      // a preconstructed node's provider gets a kept value in each refresh, so the ones of ended evaluations are left out
+      var keptValues = InlineFirstArray<KeptValue>()
+      for keptValue in provider.keptValues where keptValue.evaluationReference.evaluation != nil {
         keptValues.append(keptValue)
       }
-    }
 
-    let value = LazyValue(provider: provider)
-    let key = ObjectIdentifier(value)
-    values[key] = value
-    keptValues.append(KeptValue(evaluationReference: weakReference, key: key))
-    provider.keptValues = keptValues
-    return value
+      let value = LazyValue(provider: provider)
+      let key = ObjectIdentifier(value)
+      values[key] = value
+      keptValues.append(KeptValue(evaluationReference: weakReference, key: key))
+      provider.keptValues = keptValues
+      return value
+    }
   }
 
   /// Drops the values that evaluations keep for a provider that's released.

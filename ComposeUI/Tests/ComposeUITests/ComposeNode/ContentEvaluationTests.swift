@@ -341,7 +341,7 @@ class ContentEvaluationTests: XCTestCase {
     expect(isReleasedOnMainThread) == true
   }
 
-  func test_pendingDrop_keepsValuesOfNewProviders() {
+  func test_pendingDrop_keepsValuesOfNewProviders() throws {
     // given: an evaluation whose providers are released on another thread, each followed by a new provider, which can
     // get the memory address of a released one
     let evaluation = ContentEvaluation()
@@ -367,7 +367,6 @@ class ContentEvaluationTests: XCTestCase {
     }
 
     // then: every new provider has content of its own
-    expect(hasReusedAddress) == true
     expect(Set(providers.map { ObjectIdentifier($0.content) }).count) == 200
 
     // when: the main queue drops the values of the released providers
@@ -379,6 +378,10 @@ class ContentEvaluationTests: XCTestCase {
 
     // then: the new providers keep theirs
     expect(providers.allSatisfy { evaluation.lazyValue(for: $0.provider).value === $0.content }) == true
+
+    if !hasReusedAddress {
+      try skip("the allocator reused no address, as with Address Sanitizer, so the checks above didn't cover it")
+    }
   }
 }
 
