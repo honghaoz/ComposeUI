@@ -33,12 +33,8 @@ import QuartzCore
 /// A change of a transform from one transform to another with a timing, which gives the transform at any time.
 struct TransformMotion {
 
-  /// The time the change begins, in the layer's time space.
-  let beginTime: TimeInterval
-
   private let interpolator: TransformInterpolator
-  private let curve: AnimationCurve
-  private let speed: Double
+  private let timing: ChangeTiming
 
   /// Creates a change that begins at a time, after the timing's delay.
   ///
@@ -47,23 +43,7 @@ struct TransformMotion {
   ///   - timing: The timing.
   ///   - time: The time the change is made at, in the layer's time space.
   init(interpolator: TransformInterpolator, timing: AnimationTiming, at time: TimeInterval) {
-    let beginTime = CAAnimation.beginTime(at: time, delay: timing.delay)
-    switch timing.timing {
-    case .timingFunction(let duration, let timingFunction) where duration > 0:
-      // making the timing's animation allocates, so the curve, the duration and the speed, which an animation keeps as a
-      // `Float`, come from the timing as `CABasicAnimation.makeAnimation(_:)` sets them
-      self.init(
-        interpolator: interpolator,
-        curve: AnimationCurve(timingFunction: timingFunction, duration: duration),
-        speed: Double(Float(timing.speed)),
-        beginTime: beginTime
-      )
-    case .timingFunction,
-         .spring:
-      // Core Animation gives a spring its duration, and a zero duration makes a snap, so the timing's animation has the
-      // curve, the duration and the speed that an animation of the transform would have
-      self.init(interpolator: interpolator, animation: CABasicAnimation.makeAnimation(timing), beginTime: beginTime)
-    }
+    self.init(interpolator: interpolator, timing: ChangeTiming(timing, at: time))
   }
 
   /// Creates the change that an animation of the transform shows.
@@ -73,14 +53,12 @@ struct TransformMotion {
   ///   - animation: The animation, whose curve, duration and speed the change has.
   ///   - beginTime: The time the change begins, in the layer's time space.
   init(interpolator: TransformInterpolator, animation: CABasicAnimation, beginTime: TimeInterval) {
-    self.init(interpolator: interpolator, curve: AnimationCurve(animation), speed: Double(animation.speed), beginTime: beginTime)
+    self.init(interpolator: interpolator, timing: ChangeTiming(animation, beginTime: beginTime))
   }
 
-  private init(interpolator: TransformInterpolator, curve: AnimationCurve, speed: Double, beginTime: TimeInterval) {
+  private init(interpolator: TransformInterpolator, timing: ChangeTiming) {
     self.interpolator = interpolator
-    self.curve = curve
-    self.speed = speed
-    self.beginTime = beginTime
+    self.timing = timing
   }
 
   /// The change, beginning later by a time.
@@ -88,12 +66,17 @@ struct TransformMotion {
   /// - Parameter delay: The time.
   /// - Returns: The change.
   func delayed(by delay: TimeInterval) -> TransformMotion {
-    TransformMotion(interpolator: interpolator, curve: curve, speed: speed, beginTime: beginTime + delay)
+    TransformMotion(interpolator: interpolator, timing: timing.delayed(by: delay))
+  }
+
+  /// The time the change begins, in the layer's time space.
+  var beginTime: TimeInterval {
+    timing.beginTime
   }
 
   /// The time the change ends, in the layer's time space.
   var endTime: TimeInterval {
-    beginTime + curve.duration / speed
+    timing.endTime
   }
 
   /// The transform the change ends at.
@@ -103,15 +86,15 @@ struct TransformMotion {
 
   /// Whether the change never ends, as a spring without damping doesn't.
   var neverFinishes: Bool {
-    CAAnimation.neverFinishes(duration: curve.duration)
+    timing.neverFinishes
   }
 
-  /// The change's progress at a time: 0 until it begins, 1 once it ends, and past 1 while a spring overshoots.
+  /// The change's progress at a time, see `ChangeTiming.progress(at:)`.
   ///
   /// - Parameter time: The time, in the layer's time space.
   /// - Returns: The progress.
   func progress(at time: TimeInterval) -> Double {
-    curve.progress(forElapsedTime: (time - beginTime) * speed)
+    timing.progress(at: time)
   }
 
   /// The transform at a time.

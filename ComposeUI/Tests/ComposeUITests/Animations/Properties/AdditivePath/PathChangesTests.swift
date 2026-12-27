@@ -51,8 +51,8 @@ class PathChangesTests: XCTestCase {
     expect(change.offset) == PathPoints(rect(inset: 0)).subtracting(PathPoints(rect(inset: 10)))
     expect(change.animation.duration) == 2
     expect(change.animation.timingFunction) == CAMediaTimingFunction(name: .easeIn)
-    expect(change.curve.duration) == 2
-    expect(change.speed) == 1
+    expect(change.timing.curve.duration) == 2
+    expect(change.timing.speed) == 1
     expect(change.beginTime) == 100
   }
 
@@ -120,7 +120,7 @@ class PathChangesTests: XCTestCase {
     let change = try changes.changes.first.unwrap()
     expect(change.animation.duration) > 0
     expect(change.animation.duration) < 1.0 / 60
-    expect(change.curve.duration) == change.animation.duration
+    expect(change.timing.curve.duration) == change.animation.duration
     expect(change.beginTime) == 101
   }
 
@@ -318,7 +318,7 @@ class PathChangesTests: XCTestCase {
     expect(widthGlide.offset) == PathPoints(rect(width: 125, height: 100)).subtracting(PathPoints(rect(width: 150, height: 100)))
     expect(widthGlide.widthOffset) == widthGlide.offset
     expect(widthGlide.heightOffset) == nil
-    expect(widthGlide.curve.duration) == 3
+    expect(widthGlide.timing.curve.duration) == 3
     expect(widthGlide.animation.timingFunction) == CAMediaTimingFunction(name: .easeOut)
     expect(widthGlide.beginTime) == 101
   }
@@ -349,7 +349,7 @@ class PathChangesTests: XCTestCase {
     expect(isPoints(shapeGlide.offset, closeTo: expectedOffset)) == true
     expect(shapeGlide.widthOffset) == nil
     expect(shapeGlide.heightOffset) == nil
-    expect(shapeGlide.curve.duration) == 3
+    expect(shapeGlide.timing.curve.duration) == 3
   }
 
   func test_retarget_resizeAndShapeChange_resize_keepsTheShapeChangeInACopy() throws {
@@ -375,7 +375,7 @@ class PathChangesTests: XCTestCase {
     let expectedOffset = PathPoints(roundedRect(width: 125, radius: 15)).subtracting(PathPoints(roundedRect(width: 150, radius: 15)))
     expect(isPoints(widthGlide.offset, closeTo: expectedOffset)) == true
     expect(widthGlide.widthOffset) == widthGlide.offset
-    expect(widthGlide.curve.duration) == 3
+    expect(widthGlide.timing.curve.duration) == 3
   }
 
   func test_retarget_shapeChangeOfOneEdge_keepsTheOtherEdgesChange() throws {
@@ -399,7 +399,7 @@ class PathChangesTests: XCTestCase {
     // 7 seconds
     let glide = try changes.changes.last.unwrap()
     expect(glide.offset) == PathPoints(rect(left: 10, right: 80)).subtracting(PathPoints(rect(left: 30, right: 80)))
-    expect(glide.curve.duration) == 1
+    expect(glide.timing.curve.duration) == 1
   }
 
   func test_retarget_shapeChangeOfOneEdge_foldsTheWholeChangeThatMovesIt() throws {
@@ -416,7 +416,7 @@ class PathChangesTests: XCTestCase {
     expect(changes.changes.count) == 1
     let glide = try changes.changes.first.unwrap()
     expect(glide.offset) == PathPoints(rect(left: 5, right: 95)).subtracting(PathPoints(rect(left: 30, right: 80)))
-    expect(glide.curve.duration) == 3
+    expect(glide.timing.curve.duration) == 3
   }
 
   func test_retarget_axesOfDifferentRemainingTimes_glideApart() throws {
@@ -435,11 +435,11 @@ class PathChangesTests: XCTestCase {
     let widthGlide = changes.changes[0]
     expect(widthGlide.offset) == PathPoints(rect(width: 150, height: 75)).subtracting(PathPoints(rect(width: 120, height: 75)))
     expect(widthGlide.widthOffset) == widthGlide.offset
-    expect(widthGlide.curve.duration) == 1
+    expect(widthGlide.timing.curve.duration) == 1
     let heightGlide = changes.changes[1]
     expect(heightGlide.offset) == PathPoints(rect(width: 120, height: 62.5)).subtracting(PathPoints(rect(width: 120, height: 75)))
     expect(heightGlide.heightOffset) == heightGlide.offset
-    expect(heightGlide.curve.duration) == 3
+    expect(heightGlide.timing.curve.duration) == 3
   }
 
   func test_retarget_axesLandingTogether_glideInOneChange() throws {
@@ -457,7 +457,7 @@ class PathChangesTests: XCTestCase {
     expect(glide.offset) == PathPoints(rect(width: 125, height: 62.5)).subtracting(PathPoints(rect(width: 150, height: 80)))
     expect(glide.widthOffset) == PathPoints(rect(width: 125, height: 80)).subtracting(PathPoints(rect(width: 150, height: 80)))
     expect(glide.heightOffset) == PathPoints(rect(width: 150, height: 62.5)).subtracting(PathPoints(rect(width: 150, height: 80)))
-    expect(glide.curve.duration) == 3
+    expect(glide.timing.curve.duration) == 3
   }
 
   func test_retarget_widthChange_keepsTheHeightsMotionAlongX() throws {
@@ -482,7 +482,7 @@ class PathChangesTests: XCTestCase {
     let widthGlide = changes.changes[1]
     expect(widthGlide.offset) == PathPoints(rightSquare(CGSize(width: 250, height: 400))).subtracting(PathPoints(rightSquare(CGSize(width: 300, height: 400))))
     expect(widthGlide.widthOffset) == widthGlide.offset
-    expect(widthGlide.curve.duration) == 1
+    expect(widthGlide.timing.curve.duration) == 1
   }
 
   func test_retarget_resizeCanceledByAShapeChange_glidesTheResize() throws {
@@ -500,7 +500,7 @@ class PathChangesTests: XCTestCase {
     let glide = try changes.changes.first.unwrap()
     expect(glide.offset) == PathPoints(rect(width: 250, height: 50)).subtracting(PathPoints(rect(width: 300, height: 50)))
     expect(glide.widthOffset) == glide.offset
-    expect(glide.curve.duration) == 1.5
+    expect(glide.timing.curve.duration) == 1.5
   }
 
   func test_retarget_changeThatNeverFinishes_foldsWhole() throws {
@@ -522,7 +522,7 @@ class PathChangesTests: XCTestCase {
     let shownHeight = 100 - 50 * remainingFactor
     let expectedOffset = PathPoints(rect(width: shownWidth, height: shownHeight)).subtracting(PathPoints(rect(width: 150, height: 100)))
     expect(isPoints(glide.offset, closeTo: expectedOffset)) == true
-    expect(glide.curve.duration) == Animations.defaultAnimationDuration
+    expect(glide.timing.curve.duration) == Animations.defaultAnimationDuration
   }
 
   func test_retarget_shapeChangeDuringResizeThatNeverFinishes_keepsTheResizeGoing() throws {
@@ -608,7 +608,7 @@ class PathChangesTests: XCTestCase {
     let expectedWidthOffset = PathPoints(roundedRect(width: 125, radius: 25)).subtracting(PathPoints(roundedRect(width: 150, radius: 25)))
     expect(try isPoints(glide.widthOffset.unwrap(), closeTo: expectedWidthOffset)) == true
     expect(glide.heightOffset) == nil
-    expect(glide.curve.duration) == 3
+    expect(glide.timing.curve.duration) == 3
   }
 
   func test_retarget_shapeGlideWithoutASizeGlide_isAChangeOfTheShape() throws {
@@ -628,7 +628,7 @@ class PathChangesTests: XCTestCase {
     expect(isPoints(glide.offset, closeTo: expectedOffset)) == true
     expect(glide.widthOffset) == nil
     expect(glide.heightOffset) == nil
-    expect(glide.curve.duration) == 3
+    expect(glide.timing.curve.duration) == 3
   }
 
   // MARK: - Remove Landed Changes
@@ -646,7 +646,7 @@ class PathChangesTests: XCTestCase {
 
     // then: the change of one second and the change of two seconds, which lands now, are removed, and the change of
     // three seconds and the delayed change are kept
-    expect(changes.changes.map(\.curve.duration)) == [3, 0.5]
+    expect(changes.changes.map(\.timing.curve.duration)) == [3, 0.5]
   }
 
   // MARK: - State
@@ -735,7 +735,7 @@ class PathChangesTests: XCTestCase {
     let change = try changes.changes.first.unwrap()
 
     // then: half of the offset is left after a quarter second, and none after half a second
-    expect(change.speed) == 2
+    expect(change.timing.speed) == 2
     expect(change.remainingFactor(at: 0.25, now: 100)) == 0.5
     expect(change.remainingFactor(at: 0.5, now: 100)) == 0
   }
@@ -783,7 +783,7 @@ class PathChangesTests: XCTestCase {
     // leaves at the end of its duration
     expect(changes.changes[0].landingFactor) == 0
     expect(changes.changes[1].landingFactor) == 0
-    expect(changes.changes[2].landingFactor) == CGFloat(1 - changes.changes[2].curve.progress(forElapsedTime: 0.1))
+    expect(changes.changes[2].landingFactor) == CGFloat(1 - changes.changes[2].timing.curve.progress(forElapsedTime: 0.1))
     expect(changes.changes[2].landingFactor) > 0.5
   }
 
@@ -793,7 +793,7 @@ class PathChangesTests: XCTestCase {
     let animation = CABasicAnimation.makeAnimation(.spring(dampingRatio: 0.5, response: 0.5))
     animation.duration = .infinity
     let offset = PathPoints(rect(inset: 0)).subtracting(PathPoints(rect(inset: 5)))
-    let change = PathChanges.Change(offset: offset, widthOffset: nil, heightOffset: nil, animation: animation, curve: AnimationCurve(animation), speed: 1, beginTime: 0)
+    let change = PathChanges.Change(offset: offset, widthOffset: nil, heightOffset: nil, animation: animation, timing: ChangeTiming(animation, beginTime: 0))
 
     // then: the spring never lands, so it has no jump, instead of the undefined progress at its infinite end
     expect(change.landingFactor) == 0
@@ -900,7 +900,7 @@ class PathChangesTests: XCTestCase {
     var changes = PathChanges()
     changes.record(from: rect(inset: 0), to: rect(inset: 10), timing: .linear(duration: 2), at: 100)
     changes.record(from: rect(inset: 10), to: rect(inset: 20), timing: .linear(duration: 0, delay: 0.508), at: 100)
-    let snapDuration = changes.changes[1].curve.duration
+    let snapDuration = changes.changes[1].timing.curve.duration
     let path = rect(inset: 20)
 
     // when: sampling the keyframes
@@ -922,7 +922,7 @@ class PathChangesTests: XCTestCase {
     var changes = PathChanges()
     changes.record(from: rect(inset: 0), to: rect(inset: 10), timing: .linear(duration: 2), at: 100)
     changes.record(from: rect(inset: 10), to: rect(inset: 20), timing: .linear(duration: 0, delay: 0.508, speed: 0.01), at: 100)
-    let snapDuration = changes.changes[1].curve.duration
+    let snapDuration = changes.changes[1].timing.curve.duration
     let path = rect(inset: 20)
 
     // when: sampling the keyframes
