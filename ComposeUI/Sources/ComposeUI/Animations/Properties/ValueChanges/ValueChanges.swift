@@ -138,7 +138,8 @@ public struct ValueChanges {
   ///   - zero: The zero of the property's kind of value.
   /// - Returns: The sum of what the folded changes have left.
   mutating func foldAllButRunningSprings(at now: TimeInterval, zero: AdditiveValue) -> AdditiveValue {
-    fold(at: now, zero: zero) { !$0.timing.curve.isSpring || $0.timing.beginTime > now }
+    // the springs that a folded change ends fold with it, or they would go on for longer
+    fold(at: now, zero: zero, foldsEndedChanges: true) { !$0.timing.curve.isSpring || $0.timing.beginTime > now }
   }
 
   /// Folds the changes that haven't begun to move.
@@ -148,11 +149,19 @@ public struct ValueChanges {
   ///   - zero: The zero of the property's kind of value.
   /// - Returns: The sum of the folded changes.
   mutating func foldWaiting(at now: TimeInterval, zero: AdditiveValue) -> AdditiveValue {
-    fold(at: now, zero: zero) { $0.timing.beginTime >= now }
+    // the change that takes their place ends the others instead
+    fold(at: now, zero: zero, foldsEndedChanges: false) { $0.timing.beginTime >= now }
   }
 
-  /// Folds changes, and with a running one that ends others, the others.
-  private mutating func fold(at now: TimeInterval, zero: AdditiveValue, where isFolded: (Change) -> Bool) -> AdditiveValue {
+  /// Folds changes.
+  ///
+  /// - Parameters:
+  ///   - now: The layer's current time.
+  ///   - zero: The zero of the property's kind of value.
+  ///   - foldsEndedChanges: Whether the changes that a folded one ends fold with it.
+  ///   - isFolded: Whether a change is folded.
+  /// - Returns: The sum of what the folded changes have left.
+  private mutating func fold(at now: TimeInterval, zero: AdditiveValue, foldsEndedChanges: Bool, where isFolded: (Change) -> Bool) -> AdditiveValue {
     var offset = zero
     // what the later changes leave of a change
     var factor = 1.0
@@ -162,7 +171,7 @@ public struct ValueChanges {
       if foldsOthers || isFolded(change) {
         offset += change.offset.scaled(by: remainingFactor * factor)
         changes.remove(at: index)
-        foldsOthers = foldsOthers || change.endsOthers && change.timing.beginTime < now
+        foldsOthers = foldsOthers || foldsEndedChanges && change.endsOthers
       }
       if change.endsOthers {
         factor *= remainingFactor
