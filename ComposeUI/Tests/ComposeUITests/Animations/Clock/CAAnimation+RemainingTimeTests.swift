@@ -110,6 +110,18 @@ class CAAnimation_RemainingTimeTests: XCTestCase {
     expect(animation.remainingTime(at: now)) == 2
   }
 
+  func test_remainingTime_animationThatNeverFinishes() {
+    // given: a spring without damping, at different speeds
+    let animation = CABasicAnimation.makeAnimation(.spring(dampingRatio: 0, response: 0.5))
+    animation.beginTime = 95
+    for speed: Float in [0, 1, 2] {
+      animation.speed = speed
+
+      // then: it has forever left
+      expect(animation.remainingTime(at: 100), "\(speed)") == .infinity
+    }
+  }
+
   func test_remainingTime_endedAnimation() {
     // given: an animation that ended a while ago
     let now: TimeInterval = 100

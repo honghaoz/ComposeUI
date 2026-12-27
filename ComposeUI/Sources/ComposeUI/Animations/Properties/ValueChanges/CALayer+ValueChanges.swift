@@ -52,19 +52,20 @@ extension CALayer {
     }
 
     let now = currentTime
-    let changes = ValueChanges(animations.lazy.map(\.animation), modelValue: oldValue, at: now)
-    guard changes?.changes.isEmpty != true else {
+    let changes = ValueChanges(animations.lazy.map(\.animation).filter { !$0.isLooping }, modelValue: oldValue, at: now)
+    let (keyedAnimations, hasLoops) = keyedPropertyAnimations(forKeyPath: keyPath)
+    guard changes?.changes.isEmpty != true || hasLoops else {
       return false
     }
 
     // Core Animation removes the ones that are over, and tells their delegates that they finished
-    let currentAnimations = keyedPropertyAnimations(forKeyPath: keyPath).lazy.filter { !AnimationPlayback($0.animation, commitTime: now).isOver(at: now) }
     replaceAnimations(
-      withKeys: currentAnimations.map(\.key),
+      withKeys: keyedAnimations.lazy.filter { !AnimationPlayback($0.animation, commitTime: now).isOver(at: now) }.map(\.key),
       ofKeyPath: keyPath,
       withChangeTo: value,
       from: oldValue - newValue,
       over: changes,
+      hasLoops: hasLoops,
       timing: timing,
       at: now,
       updateAnimation: updateAnimation
@@ -81,9 +82,10 @@ extension CALayer {
   ///   - value: The new value.
   ///   - timing: The timing of the glide.
   ///   - animations: The animations to replace, and their keys. Others of the key path keep running.
+  ///   - hasLoops: Whether additive animations of the key path loop, see `KeyPathAnimation.looping`.
   ///   - now: The layer's current time.
   /// - Returns: `false`, with the layer left alone, when the animations can't be added up.
-  func retargetOverlapping(keyPath: String, to value: Any, timing: AnimationTiming, animations: some Collection<(key: String, animation: CAPropertyAnimation)>, at now: TimeInterval) -> Bool {
+  func retargetOverlapping(keyPath: String, to value: Any, timing: AnimationTiming, animations: some Collection<(key: String, animation: CAPropertyAnimation)>, hasLoops: Bool, at now: TimeInterval) -> Bool {
     guard let oldValue = modelValue(forKeyPath: keyPath).flatMap({ AdditiveValue($0) }),
           let newValue = AdditiveValue(value),
           var changes = ValueChanges(animations.lazy.map { KeyPathAnimation.direct($0.animation) }, modelValue: oldValue, at: now)
@@ -92,14 +94,14 @@ extension CALayer {
     }
 
     let offset = oldValue - newValue + changes.foldAllButRunningSprings(at: now, zero: newValue.zero)
-    if offset.isZero, changes.changes.isEmpty {
+    if offset.isZero, changes.changes.isEmpty, !hasLoops {
       // the shown value already is the new value, so there is nothing to glide
       for (key, _) in animations {
         removeAnimation(forKey: key)
       }
       setKeyPathValue(keyPath, value)
     } else {
-      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, timing: timing, at: now)
+      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, hasLoops: hasLoops, timing: timing, at: now)
     }
     return true
   }
@@ -113,6 +115,7 @@ extension CALayer {
   ///   - offset: The value that the change starts from, minus the one it ends at.
   ///   - changes: The other changes. When `nil`, the animations can't be added up, so the change starts from the value
   ///     they show instead.
+  ///   - hasLoops: Whether additive animations of the key path loop, which the change starts on top of.
   ///   - timing: The timing of the change.
   ///   - now: The layer's current time.
   ///   - updateAnimation: A closure to update the animation of the change alone.
@@ -121,10 +124,17 @@ extension CALayer {
                                  withChangeTo value: Any,
                                  from offset: AdditiveValue,
                                  over changes: ValueChanges?,
+                                 hasLoops: Bool,
                                  timing: AnimationTiming,
                                  at now: TimeInterval,
                                  updateAnimation: ((CABasicAnimation) -> Void)? = nil)
   {
+    var (offset, changes) = (offset, changes)
+    if hasLoops, let offsetOverLoops = offsetOverLoops(forKeyPath: keyPath, to: value, at: now) {
+      offset = offsetOverLoops - (changes?.sum(at: 0, now: now, zero: offset.zero) ?? offset.zero)
+      changes = changes ?? ValueChanges([])
+    }
+
     let changeAnimation = CABasicAnimation.makeAnimation(timing)
     changeAnimation.keyPath = LayerKeyPath.objectiveC(keyPath)
     changeAnimation.fromValue = offset.value

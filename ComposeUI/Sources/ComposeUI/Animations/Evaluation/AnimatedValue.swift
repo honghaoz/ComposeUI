@@ -525,12 +525,13 @@ private struct AnimationEffect {
     } else if let animation = keyPathAnimation.animation as? CAPropertyAnimation {
       isAdditive = animation.isAdditive
       switch keyPathAnimation {
-      case .direct:
+      case .direct,
+           .looping:
         part = geometryPart
       case .indirect:
         part = animation.keyPath.flatMap { GeometryPart(keyPath: $0) }
       }
-      values = Self.values(of: animation, isDirect: keyPathAnimation.directAnimation != nil, part: part, playsOnce: playback.playsOnce)
+      values = Self.values(of: animation, isDirect: keyPathAnimation.directAnimation != nil || keyPathAnimation.isLooping, part: part, playsOnce: playback.playsOnce)
     } else {
       isAdditive = false
       part = nil

@@ -62,6 +62,47 @@ class KeyPathAnimationTests: XCTestCase {
     expect(waitingGroup.beginTime) == 0
   }
 
+  func test_init_animationThatLoops() {
+    func kind(keyPath: String = "opacity", isAdditive: Bool = true, _ update: (CABasicAnimation) -> Void) -> String? {
+      let animation = CABasicAnimation(keyPath: keyPath)
+      animation.duration = 2
+      animation.isAdditive = isAdditive
+      update(animation)
+      return KeyPathAnimation(animation, keyPath: keyPath).map { self.kind(of: $0) }
+    }
+
+    // then: an additive animation that repeats or reverses loops
+    expect(kind { $0.repeatCount = .infinity }) == "looping"
+    expect(kind { $0.repeatCount = 1.5 }) == "looping"
+    expect(kind { $0.repeatDuration = 3 }) == "looping"
+    expect(kind { $0.autoreverses = true }) == "looping"
+
+    // then: one that doesn't repeat isn't looping, whatever its timing
+    expect(kind { _ in }) == "direct"
+    expect(kind { $0.timeOffset = 1 }) == "direct"
+    expect(kind { $0.duration = .infinity }) == "direct"
+
+    // then: neither does one that isn't additive, nor one of a transform
+    expect(kind(isAdditive: false) { $0.repeatCount = .infinity }) == "direct"
+    expect(kind(keyPath: "transform") { $0.repeatCount = .infinity }) == "direct"
+  }
+
+  func test_resolvingPendingBegin_animationThatLoops() throws {
+    // given: a looping animation that waits for the commit
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.isAdditive = true
+    animation.repeatCount = .infinity
+
+    // when: resolving its begin at 10
+    let resolved = try KeyPathAnimation(animation, keyPath: "opacity").unwrap().resolvingPendingBegin(at: 10)
+
+    // then: it's a looping copy that begins then, and no change of the key path takes it over
+    expect(kind(of: resolved)) == "looping"
+    expect(resolved.animation.beginTime) == CAAnimation.beginTime(at: 10)
+    expect(resolved.directAnimation) == nil
+    expect(animation.beginTime) == 0
+  }
+
   func test_inBeginOrder() {
     // given: animations with their begin times, 0 for one that waits for the commit
     func order(_ beginTimes: [TimeInterval], at time: TimeInterval = 10) -> [Int] {
@@ -104,6 +145,8 @@ class KeyPathAnimationTests: XCTestCase {
       return "direct"
     case .indirect:
       return "indirect"
+    case .looping:
+      return "looping"
     }
   }
 }

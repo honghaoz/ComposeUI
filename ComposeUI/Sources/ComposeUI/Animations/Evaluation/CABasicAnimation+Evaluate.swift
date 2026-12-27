@@ -59,7 +59,12 @@ extension CAAnimation {
   /// Whether `CABasicAnimation.progress(forElapsedTime:)` evaluates the animation's timing: it has no `timeOffset`,
   /// `repeatCount`, `repeatDuration` or `autoreverses`.
   var hasEvaluableTiming: Bool {
-    timeOffset == 0 && repeatCount == 0 && repeatDuration == 0 && !autoreverses
+    timeOffset == 0 && !repeats
+  }
+
+  /// Whether the animation has a `repeatCount`, a `repeatDuration` or `autoreverses`.
+  var repeats: Bool {
+    repeatCount != 0 || repeatDuration != 0 || autoreverses
   }
 
   /// The time since the animation's `beginTime` at the given time, scaled by its `speed`, whatever its timing.

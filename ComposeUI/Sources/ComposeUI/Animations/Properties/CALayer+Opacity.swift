@@ -36,8 +36,9 @@ public extension CALayer {
   ///
   /// With opacity animations in flight, the new animation continues from the opacity the layer currently shows. The
   /// in-flight opacity animations are replaced, not stacked on, since the render server clamps opacity after each
-  /// animation, additive animations don't compose well. For a spring timing, it also continues with the current velocity.
-  /// A delayed animation holds the shown opacity until it starts.
+  /// animation, additive animations don't compose well. An additive one that repeats or reverses keeps running. For a
+  /// spring timing, it also continues with the current velocity. A delayed animation holds the shown opacity until it
+  /// starts.
   ///
   /// Without in-flight opacity animations, the new animation starts from `freshStartValue`.
   ///
@@ -69,18 +70,22 @@ public extension CALayer {
   ///   - timing: The animation timing.
   ///   - freshStartValue: The opacity to start from when nothing is in flight. `nil` starts from the model value.
   ///   - completion: Called when the animation finishes or is removed early.
-  ///   - opacityAnimations: The layer's opacity animations and their keys, see `keyedPropertyAnimations(forKeyPath:)`.
+  ///   - keyedAnimations: The layer's opacity animations and their keys, and whether others loop, which the new animation
+  ///     starts on top of, see `keyedPropertyAnimations(forKeyPath:)`.
   private func animateOpacity(to targetValue: Float,
                               timing: AnimationTiming,
                               freshStartValue: Float?,
                               completion: (() -> Void)?,
-                              replacing opacityAnimations: InlineFirstArray<(key: String, animation: CAPropertyAnimation)>)
+                              replacing keyedAnimations: KeyedPropertyAnimations)
   {
     #if DEBUG && !COMPOSEUI_BENCHMARK
     warnOfUnsupportedAnimation(ofKeyPath: "opacity")
     #endif
 
+    let (opacityAnimations, hasLoops) = keyedAnimations
     let interrupted = interruptedOpacityState(of: opacityAnimations)
+    let startsFresh = interrupted == nil && freshStartValue != nil
+    let offsetOverLoops = hasLoops && !startsFresh ? offsetOverLoops(forKeyPath: "opacity", to: targetValue, at: currentTime) : nil
     for (key, _) in opacityAnimations {
       removeAnimation(forKey: key)
     }
@@ -92,7 +97,7 @@ public extension CALayer {
     }
 
     let start = interrupted?.value ?? freshStartValue ?? opacity
-    let delta = start - targetValue
+    let delta = offsetOverLoops.map { Float($0.components.x) } ?? start - targetValue
 
     animate(
       keyPath: "opacity",
@@ -134,21 +139,19 @@ public extension CALayer {
     #endif
 
     // without opacity animations, the current time isn't read, since reading it converts the time through the layer tree
-    let opacityAnimations = keyedPropertyAnimations(forKeyPath: "opacity")
-    guard !opacityAnimations.isEmpty else {
+    let keyedAnimations = keyedPropertyAnimations(forKeyPath: "opacity")
+    guard !keyedAnimations.animations.isEmpty else {
       setKeyPathValue("opacity", value)
       return
     }
 
     let now = currentTime
     var remainingTime: TimeInterval?
-    var neverFinishes = false
-    for (_, animation) in opacityAnimations {
+    for (_, animation) in keyedAnimations.animations {
       guard let animationRemainingTime = animation.remainingTime(at: now) else {
         continue
       }
       remainingTime = max(remainingTime ?? 0, animationRemainingTime)
-      neverFinishes = neverFinishes || CAAnimation.neverFinishes(duration: animation.duration)
     }
 
     guard let remainingTime else {
@@ -159,10 +162,10 @@ public extension CALayer {
     // an animation that never finishes has no end to land with, so the glide takes the default duration
     animateOpacity(
       to: value,
-      timing: .easeOut(duration: neverFinishes ? Animations.defaultAnimationDuration : remainingTime),
+      timing: .easeOut(duration: remainingTime.isFinite ? remainingTime : Animations.defaultAnimationDuration),
       freshStartValue: nil,
       completion: nil,
-      replacing: opacityAnimations
+      replacing: keyedAnimations
     )
   }
 }
@@ -189,7 +192,7 @@ extension CALayer {
   /// - Returns: The opacity, clamped to [0, 1] after each animation like the render server does, and its rate, zero
   ///   where the opacity is held at a bound. `nil` when the layer has no opacity animation.
   func interruptedOpacityState() -> (value: Float, velocity: Double)? {
-    interruptedOpacityState(of: keyedPropertyAnimations(forKeyPath: "opacity"))
+    interruptedOpacityState(of: keyedPropertyAnimations(forKeyPath: "opacity").animations)
   }
 
   /// The opacity the given opacity animations show and its rate of change per second, see `interruptedOpacityState()`.

@@ -123,6 +123,24 @@ extension CALayer {
     return presentation()?.value(forKeyPath: keyPath)
   }
 
+  /// The offset that an additive animation to a new value starts from, so that the layer goes on from the value it shows
+  /// while its looping animations keep running, see `KeyPathAnimation.looping`, and the ones of other key paths.
+  ///
+  /// It's from what they show over the new value, not from the new value, so they aren't counted twice. That also leaves
+  /// no jump where Core Animation keeps the value in a range after a loop, which takes a part of the loop.
+  ///
+  /// - Returns: `nil` when the values can't be added up.
+  func offsetOverLoops(forKeyPath keyPath: String, to newValue: Any, at now: TimeInterval) -> AdditiveValue? {
+    guard let animations = animationSequence(forKeyPath: keyPath)?.lazy.map(\.animation),
+          let shown = shownValue(forKeyPath: keyPath, animations: animations, at: now).flatMap({ AdditiveValue($0) }),
+          case .value(let value?) = AnimatedValue.value(keyPath: keyPath, modelValue: newValue, keyPathAnimations: animations.filter { $0.directAnimation == nil }, at: now),
+          let landing = AdditiveValue(value), landing.kind != .rect
+    else {
+      return nil
+    }
+    return shown - landing
+  }
+
   /// The value as an object of a Core Foundation type, or `nil` for a value of another type or no value.
   private static func object(_ value: Any?, withTypeID typeID: CFTypeID) -> AnyObject? {
     guard let object = value.map({ $0 as AnyObject }), CFGetTypeID(object) == typeID else {

@@ -1177,40 +1177,11 @@ class CALayer_RetargetTests: XCTestCase {
         animation.byValue = CGFloat(-20)
         return animation
       }),
-      ("repeat count", { _ in
-        let animation = CABasicAnimation(keyPath: "borderWidth")
-        animation.fromValue = CGFloat(-20)
-        animation.toValue = CGFloat(0)
-        animation.repeatCount = 2
-        return animation
-      }),
-      ("repeat duration", { _ in
-        let animation = CABasicAnimation(keyPath: "borderWidth")
-        animation.fromValue = CGFloat(-20)
-        animation.toValue = CGFloat(0)
-        animation.repeatDuration = 20
-        return animation
-      }),
-      ("autoreverses", { _ in
-        let animation = CABasicAnimation(keyPath: "borderWidth")
-        animation.fromValue = CGFloat(-20)
-        animation.toValue = CGFloat(0)
-        animation.autoreverses = true
-        return animation
-      }),
       ("time offset", { _ in
         let animation = CABasicAnimation(keyPath: "borderWidth")
         animation.fromValue = CGFloat(-20)
         animation.toValue = CGFloat(0)
         animation.timeOffset = 1
-        return animation
-      }),
-      ("spring with a repeat count", { _ in
-        // a running spring that lands on the model value is kept, but only when its timing can be evaluated
-        let animation = CASpringAnimation(keyPath: "borderWidth")
-        animation.fromValue = CGFloat(-20)
-        animation.toValue = CGFloat(0)
-        animation.repeatCount = 2
         return animation
       }),
       ("scheduled without a backwards fill", { layer in

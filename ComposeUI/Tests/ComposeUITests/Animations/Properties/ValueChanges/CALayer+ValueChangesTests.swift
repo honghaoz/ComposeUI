@@ -810,6 +810,40 @@ class CALayer_ValueChangesTests: XCTestCase {
     }
   }
 
+  func test_render_cornerRadiusWithALoop() throws {
+    let radius = try radiusReader(curve: .circular)
+    for isInterrupted in [false, true] {
+      // given: a corner radius of 20 with an additive animation that loops from -6 to 0, and a change to it or not
+      let renderer = try PausedLayerRenderer(time: 10, size: 100)
+      let layer = renderer.layer
+      set(layer, "cornerRadius", 20)
+      let loop = CABasicAnimation(keyPath: "cornerRadius")
+      loop.fromValue = -6.0
+      loop.toValue = 0.0
+      loop.isAdditive = true
+      loop.duration = 1
+      loop.repeatCount = .infinity
+      loop.beginTime = 10
+      layer.add(loop, forKey: "loop")
+      renderer.move(to: 10.25)
+      if isInterrupted {
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(16), timing: .linear(duration: 1))
+      }
+      renderer.move(to: 10.5)
+      let radiusBefore = radius(renderer)
+      expect(radiusBefore, "\(isInterrupted)").to(beApproximatelyEqual(to: isInterrupted ? 16 : 17, within: 0.1))
+
+      // when: animating the radius to 2, which the loop takes below 0
+      layer.animate(keyPath: "cornerRadius", to: CGFloat(2), timing: .linear(duration: 1))
+
+      // then: the drawn radius goes on from where it was, and the loop shows over the new radius
+      expect(radius(renderer), "\(isInterrupted)").to(beApproximatelyEqual(to: radiusBefore, within: 0.1))
+      renderer.move(to: 11.95)
+      expect(radius(renderer), "\(isInterrupted)").to(beApproximatelyEqual(to: 1.7, within: 0.25))
+      expect(layer.animation(forKey: "loop"), "\(isInterrupted)") != nil
+    }
+  }
+
   /// Makes a function that tells the corner radius that a renderer of 100 by 100 pixels draws, from the area that
   /// layers with a set radius draw.
   private func radiusReader(curve: CALayerCornerCurve) throws -> (PausedLayerRenderer) -> Double {
