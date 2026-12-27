@@ -205,7 +205,7 @@ public extension CALayer {
   {
     // a key path the framework doesn't animate is read through KVC, so the model value is read only once the new value
     // can fold
-    guard !Constants.clampedKeyPaths.contains(keyPath),
+    guard AnimatedValueRange(keyPath: keyPath) != .unit,
           let newValue = AdditiveValue(newValue),
           let currentValue = modelValue(forKeyPath: keyPath),
           let oldValue = AdditiveValue(currentValue),
@@ -231,7 +231,7 @@ public extension CALayer {
       guard let animation = inFlightAnimation.animation as? CABasicAnimation,
             animation.isAdditive,
             let elapsed = animation.elapsedTime(at: now),
-            let (from, to) = animation.additiveValues(ofKind: oldValue, at: now)
+            let (from, to) = animation.additiveValues(over: oldValue, at: now)
       else {
         return nil
       }
@@ -244,15 +244,6 @@ public extension CALayer {
       keys.append(inFlightAnimation.key)
     }
     return (keys, offset)
-  }
-
-  // MARK: - Constants
-
-  private enum Constants {
-
-    /// The key paths the render server clamps to [0, 1] after each animation, so the sum of their additive animations
-    /// isn't what shows, see `animate(keyPath:to:timing:)`.
-    static let clampedKeyPaths: Set<String> = ["opacity", "shadowOpacity"]
   }
 }
 
@@ -269,21 +260,21 @@ private struct InFlightAnimation {
   let remainingTime: TimeInterval
 }
 
-private extension CABasicAnimation {
+extension CABasicAnimation {
 
-  /// The animation's from and to values, when both are of `kind` and the value the animation shows at `now`
-  /// interpolates them, otherwise `nil`. The timing, which gives the progress to interpolate by, is checked by
-  /// `elapsedTime(at:)`.
+  /// The animation's from and to values, when both are of the model value's kind and the value the animation shows at
+  /// `now` interpolates them, otherwise `nil`. The timing, which gives the progress to interpolate by, is checked by
+  /// `elapsedTime(at:)`. An animation that isn't additive ends at the model value when it has no to value.
   ///
   /// A by value isn't evaluated, and a scheduled animation without a backwards fill doesn't show its from value until
   /// it begins.
-  func additiveValues(ofKind kind: AdditiveValue, at now: TimeInterval) -> (from: AdditiveValue, to: AdditiveValue)? {
+  func additiveValues(over modelValue: AdditiveValue, at now: TimeInterval) -> (from: AdditiveValue, to: AdditiveValue)? {
     guard byValue == nil,
           beginTime <= now || fillMode == .backwards || fillMode == .both,
           let from = fromValue.flatMap({ AdditiveValue($0) }),
-          from.isSameKind(as: kind),
-          let to = toValue.flatMap({ AdditiveValue($0) }),
-          to.isSameKind(as: kind)
+          from.isSameKind(as: modelValue),
+          let to = toValue.map({ AdditiveValue($0) }) ?? (isAdditive ? nil : modelValue),
+          to.isSameKind(as: modelValue)
     else {
       return nil
     }

@@ -36,32 +36,22 @@ public extension CALayer {
   ///
   /// - Important: You must make sure the value type matches the key path type. Otherwise, a crash will occur.
   ///
-  /// - Important: Additive animations compose on screen correctly only for properties the render server doesn't clamp
-  ///   between animations. For properties such as `opacity` and `shadowOpacity`, the render server clamps the value to
-  ///   [0, 1] after applying each animation, so opposing additive animations of an opacity don't compose: the shown
-  ///   value diverges from the sum `presentation()` reports.
-  ///
-  ///   For properties that may not compose correctly, make sure each animation's value is within the property's valid
-  ///   value range or use non-additive animations. `RenderableTransition.opacity`, for example, continues an opacity
-  ///   with a single animation that replaces the in-flight one.
-  ///
-  ///   Properties that compose correctly:
-  ///   - `shadowRadius`
-  ///   - `borderWidth`
-  ///   - `CAShapeLayer`'s `strokeStart` and `strokeEnd`
-  ///
-  ///   Properties that may not compose correctly:
-  ///   - `opacity`, clamped to [0, 1].
-  ///   - `shadowOpacity`, clamped to [0, 1].
-  ///   - `cornerRadius`, clamped at 0.
+  /// A change made during others adds to them. Core Animation keeps `opacity`, `shadowOpacity` and `cornerRadius` in a
+  /// range after each animation, so additive animations of these don't add up on screen, and their changes that overlap
+  /// play as one keyframe animation of the sum instead.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to animate.
   ///   - to: The value to animate to.
   ///   - timing: The animation timing.
-  ///   - updateAnimation: An optional closure to update the animation.
+  ///   - updateAnimation: An optional closure to update the animation. The keyframe animation of changes that overlap
+  ///     takes only the timing and the delegate from it. A later change replaces that animation, so its delegate is told
+  ///     that it stopped before the change has landed.
   @_spi(Private)
   func animate(keyPath: String, to: some FloatingPoint, timing: AnimationTiming, updateAnimation: ((CABasicAnimation) -> Void)? = nil) {
+    guard !animateOverlapping(keyPath: keyPath, to: to, timing: timing, updateAnimation: updateAnimation) else {
+      return
+    }
     animate(
       keyPath: keyPath,
       timing: timing,

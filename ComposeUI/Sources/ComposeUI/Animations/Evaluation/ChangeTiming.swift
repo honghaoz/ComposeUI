@@ -129,4 +129,41 @@ struct ChangeTiming {
   func progress(sinceBegin elapsed: TimeInterval) -> Double {
     curve.progress(forElapsedTime: elapsed * speed)
   }
+
+  /// The part of the change left when it lands.
+  ///
+  /// It is zero unless the curve doesn't reach its end, as a spring cut short by its duration, and the change jumps
+  /// from it to zero when it lands. A change of an infinite duration never lands, so it has no jump.
+  var landingFactor: Double {
+    // the curve's end is at an infinite time, where a spring's progress is undefined, so there is no jump to key
+    guard curve.duration.isFinite else {
+      return 0
+    }
+    return 1 - curve.progress(atFraction: 1)
+  }
+
+  /// The part of the change left at a time.
+  ///
+  /// - Parameters:
+  ///   - time: The time from now, which is exact, unlike one in the layer's time space.
+  ///   - now: The layer's current time.
+  ///   - beforeLanding: Whether the change shows its landing factor at its landing time instead of zero.
+  /// - Returns: One until the change begins, zero once it has landed.
+  func remainingFactor(at time: TimeInterval, now: TimeInterval, beforeLanding: Bool = false) -> Double {
+    guard let remainingTime = remainingTime(at: now) else {
+      return 0
+    }
+
+    // a spring doesn't reach exactly one at its end, so the change lands when its time is up, jumping from its landing
+    // factor to zero. a time within the tolerance is the landing time, as a keyframe on it can be computed another way
+    guard time < remainingTime - Self.timeTolerance else {
+      return beforeLanding && time <= remainingTime + Self.timeTolerance ? landingFactor : 0
+    }
+
+    return 1 - progress(sinceBegin: now - beginTime + time)
+  }
+
+  /// The distance within which two times are the same time. Times computed in different ways differ by far less, and
+  /// keyframes are far further apart.
+  static let timeTolerance: TimeInterval = 1e-9
 }

@@ -188,4 +188,40 @@ class ChangeTimingTests: XCTestCase {
     expect(changeTiming.progress(sinceBegin: -0.3)) == 0
     expect(changeTiming.progress(at: 7654321.4)).to(beApproximatelyEqual(to: 0.3, within: 1e-8))
   }
+
+  // MARK: - Remaining Factor
+
+  func test_remainingFactor() {
+    // given: a linear change of a second, after a delay of a second
+    let changeTiming = ChangeTiming(.linear(duration: 1, delay: 1), at: 100)
+
+    // then: all of the change is left until it begins, and none once it has landed
+    expect(changeTiming.remainingFactor(at: 0, now: 100)) == 1
+    expect(changeTiming.remainingFactor(at: 1, now: 100)) == 1
+    expect(changeTiming.remainingFactor(at: 1.25, now: 100)) == 0.75
+    expect(changeTiming.remainingFactor(at: 0.25, now: 101)) == 0.75
+    expect(changeTiming.remainingFactor(at: 2, now: 100)) == 0
+    expect(changeTiming.remainingFactor(at: 0, now: 103)) == 0
+  }
+
+  func test_remainingFactor_springCutShort_jumpsWhereItLands() {
+    // given: a spring cut short long before it settles
+    let changeTiming = ChangeTiming(.spring(dampingRatio: 1, response: 1, duration: 0.1), at: 100)
+
+    // then: the part left jumps to zero where it lands, and only the side before the landing shows it
+    expect(changeTiming.landingFactor) > 0.5
+    expect(changeTiming.remainingFactor(at: 0.1, now: 100, beforeLanding: true)) == changeTiming.landingFactor
+    expect(changeTiming.remainingFactor(at: 0.1, now: 100)) == 0
+    expect(changeTiming.remainingFactor(at: 0.2, now: 100, beforeLanding: true)) == 0
+  }
+
+  func test_landingFactor_isZeroWithoutAJump() {
+    // given: a change that never ends
+    let endless = CABasicAnimation(keyPath: "opacity")
+    endless.duration = .infinity
+
+    // then: it has no jump, as a change whose curve reaches its end
+    expect(ChangeTiming(endless, beginTime: 100).landingFactor) == 0
+    expect(ChangeTiming(.easeInEaseOut(duration: 1), at: 100).landingFactor) == 0
+  }
 }

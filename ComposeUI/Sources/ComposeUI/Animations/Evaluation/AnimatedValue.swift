@@ -187,7 +187,7 @@ public struct AnimatedValue {
 }
 
 /// The values that Core Animation keeps a key path in, after each of its animations.
-private enum AnimatedValueRange {
+enum AnimatedValueRange {
 
   /// Any value.
   case any
