@@ -72,39 +72,20 @@ struct PathChanges {
       timing.remainingTime(at: now)
     }
 
-    /// The part of the offset left when the change lands.
-    ///
-    /// It is zero unless the curve doesn't reach its end, as a spring cut short by its duration, and the change jumps
-    /// from it to zero when it lands. A change of an infinite duration never lands, so it has no jump.
+    /// The part of the offset left when the change lands, see `ChangeTiming.landingFactor`.
     var landingFactor: CGFloat {
-      // the curve's end is at an infinite time, where a spring's progress is undefined, so there is no jump to key
-      guard timing.curve.duration.isFinite else {
-        return 0
-      }
-      return CGFloat(1 - timing.curve.progress(atFraction: 1))
+      CGFloat(timing.landingFactor)
     }
 
-    /// The part of the offset left at a time.
+    /// The part of the offset left at a time, see `ChangeTiming.remainingFactor(at:now:beforeLanding:)`.
     ///
     /// - Parameters:
     ///   - time: The time from now, see `PathChanges.keyframes(adding:points:at:)`.
     ///   - now: The layer's current time.
-    ///   - beforeLanding: Whether the change shows its landing factor at its landing time, as the side of its jump
-    ///     before it lands, instead of zero.
+    ///   - beforeLanding: Whether the change shows its landing factor at its landing time instead of zero.
     /// - Returns: One until the change begins, zero once it has landed.
     func remainingFactor(at time: TimeInterval, now: TimeInterval, beforeLanding: Bool = false) -> CGFloat {
-      guard let remainingTime = remainingTime(at: now) else {
-        return 0
-      }
-
-      // a spring doesn't reach exactly one at its end, so the change lands when its time is up, jumping from its landing
-      // factor to zero. a time within the tolerance is the landing time, as an evenly spread keyframe on it is computed
-      // another way
-      guard time < remainingTime - Constants.timeTolerance else {
-        return beforeLanding && time <= remainingTime + Constants.timeTolerance ? landingFactor : 0
-      }
-
-      return CGFloat(1 - timing.progress(sinceBegin: now - timing.beginTime + time))
+      CGFloat(timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding))
     }
 
     /// The parts of the offset at a point, by cause.
@@ -728,7 +709,7 @@ struct PathChanges {
         return
       }
       let evenIndex = (time / spacing).rounded()
-      if abs(time / spacing - evenIndex) * spacing > Constants.timeTolerance {
+      if abs(time / spacing - evenIndex) * spacing > ChangeTiming.timeTolerance {
         boundaries.append(SampleTime(time: time, isBeforeLanding: isBeforeLanding))
       } else if isBeforeLanding {
         // a jump on an evenly spread keyframe takes its time, so the keyframe before the jump sorts right before it
@@ -772,9 +753,5 @@ struct PathChanges {
     /// For example, 10s of changes at 60 samples per second get 600 samples. Changes longer than 10s get fewer than 60
     /// samples per second. This is to prevent an absurd duration from building millions of samples.
     static let maxSampledDuration: TimeInterval = 10
-
-    /// The distance within which two times are the same time. Times computed in different ways differ by far less, and
-    /// keyframes are far further apart.
-    static let timeTolerance: TimeInterval = 1e-9
   }
 }

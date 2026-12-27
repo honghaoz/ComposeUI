@@ -98,6 +98,46 @@ class CALayer_AddWithOwnTimingTests: XCTestCase {
     expect(animation.timingFunction) == nil
   }
 
+  func test_animate_overlappingChanges_keepTheirTiming() throws {
+    // given: an opacity that fades in
+    let layer = CALayer()
+    layer.disableActions(for: "opacity") {
+      layer.opacity = 0
+    }
+    try AnimationClock.sharingTime(at: 1000) {
+      layer.animate(keyPath: "opacity", to: Float(1), timing: .linear(duration: 1))
+
+      // when: fading it out during the fade in, in a transaction with a timing function
+      beginEaseInTransaction()
+      layer.animate(keyPath: "opacity", to: Float(0), timing: .linear(duration: 2))
+
+      // then: the keyframes of both changes, which already follow the changes' timing, have no timing function
+      let keyframes = try (layer.animation(forKey: "opacity") as? CAKeyframeAnimation).unwrap()
+      expect(keyframes.timingFunction) == nil
+      expect(try layer.shownValue(forKeyPath: "opacity", at: 1000.5).unwrap() as? Float).to(beApproximatelyEqual(to: 0.25, within: 1e-6))
+    }
+  }
+
+  func test_animate_overAnAnimationThatIsNoChange_keepsItsTimingFunction() throws {
+    // given: an opacity that a repeating animation changes
+    let layer = CALayer()
+    let repeating = CABasicAnimation(keyPath: "opacity")
+    repeating.fromValue = 0.0
+    repeating.toValue = 0.8
+    repeating.duration = 1
+    repeating.repeatCount = .infinity
+    layer.add(repeating, forKey: "opacity")
+
+    // when: animating it in a transaction with a timing function
+    beginEaseInTransaction()
+    layer.animate(keyPath: "opacity", to: Float(0), timing: .linear(duration: 1))
+
+    // then: the animation that replaces the repeating one has its own timing function
+    let animation = try (layer.animation(forKey: "opacity") as? CABasicAnimation).unwrap()
+    expect(animation.repeatCount) == 0
+    expect(animation.timingFunction) == CAMediaTimingFunction(name: .linear)
+  }
+
   func test_animateFrame_keepsItsTimingFunction() throws {
     // given: a layer
     let layer = CALayer()

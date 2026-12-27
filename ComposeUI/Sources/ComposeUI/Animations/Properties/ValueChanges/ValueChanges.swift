@@ -1,0 +1,185 @@
+//
+//  ValueChanges.swift
+//  ComposéUI
+//
+//  Created by Honghao Zhang on 12/26/26.
+//  Copyright © 2024 Honghao Zhang.
+//
+//  MIT License
+//
+//  Copyright (c) 2024 Honghao Zhang (github.com/honghaoz)
+//
+//  Permission is hereby granted, free of charge, to any person obtaining a copy
+//  of this software and associated documentation files (the "Software"), to
+//  deal in the Software without restriction, including without limitation the
+//  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+//  sell copies of the Software, and to permit persons to whom the Software is
+//  furnished to do so, subject to the following conditions:
+//
+//  The above copyright notice and this permission notice shall be included in
+//  all copies or substantial portions of the Software.
+//
+//  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+//  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+//  IN THE SOFTWARE.
+//
+
+import QuartzCore
+
+/// The additive changes in flight of a property that Core Animation keeps in a range after each animation, such as an
+/// opacity, so that additive animations of it don't add up on screen.
+struct ValueChanges {
+
+  /// A change of the property.
+  struct Change {
+
+    /// The old value minus the new one.
+    let offset: AdditiveValue
+
+    /// The timing of the change.
+    let timing: ChangeTiming
+  }
+
+  /// The changes.
+  private(set) var changes: [Change]
+
+  /// Creates the changes.
+  ///
+  /// - Parameter changes: The changes, each of which finishes.
+  init(_ changes: [Change]) {
+    self.changes = changes
+  }
+
+  /// Reads the changes that a property's animations show, without the ones that have landed.
+  ///
+  /// - Parameters:
+  ///   - animations: The animations that change the property.
+  ///   - modelValue: The property's model value.
+  ///   - now: The layer's current time.
+  /// - Returns: `nil` when an animation shows something else than changes that finish at the model value.
+  init?(_ animations: some Sequence<KeyPathAnimation>, modelValue: AdditiveValue, at now: TimeInterval) {
+    changes = []
+    for keyPathAnimation in animations.inBeginOrder(at: now) {
+      let playback = AnimationPlayback(keyPathAnimation.animation, commitTime: now)
+      if playback.settleTime <= now, playback.progress(at: now) == nil {
+        // the animation has ended, and is on the layer only until Core Animation removes it
+        continue
+      }
+      guard let animation = keyPathAnimation.directAnimation, let shown = ValueChanges(animation, modelValue: modelValue, at: now) else {
+        return nil
+      }
+      if !animation.isAdditive, !shown.changes.isEmpty {
+        // the animation covers the ones that began before it
+        changes.removeAll()
+      }
+      changes += shown.changes
+    }
+  }
+
+  /// Reads the changes that an animation shows, see `init(_:modelValue:at:)` for several animations.
+  init?(_ animation: CAPropertyAnimation, modelValue: AdditiveValue, at now: TimeInterval) {
+    let beginTime = animation.beginTime(committedAt: now)
+    if let animation = animation as? ValueChangesAnimation {
+      // an animation that begins at the commit moves its changes with it
+      changes = animation.changes.changes.map { Change(offset: $0.offset, timing: $0.timing.delayed(by: beginTime - animation.recordedAt)) }
+    } else if let animation = animation as? CABasicAnimation {
+      let timing = ChangeTiming(animation, beginTime: beginTime)
+      guard animation.hasEvaluableTiming, timing.speed > 0, !timing.neverFinishes,
+            let (from, to) = animation.additiveValues(over: modelValue, at: now)
+      else {
+        return nil
+      }
+      let end = animation.isAdditive ? modelValue.zero : modelValue
+      // a value can be a `Double` where the property is a `Float`
+      guard SIMD4<Float>(to.components) == SIMD4<Float>(end.components) else {
+        return nil
+      }
+      changes = [Change(offset: from - end, timing: timing)]
+    } else {
+      return nil
+    }
+    changes.removeAll { $0.timing.remainingTime(at: now) == nil }
+  }
+
+  /// The additive keyframes that show the changes, from now until every change has landed.
+  ///
+  /// They hold the sum of the changes as it is, since Core Animation keeps the value that they give in the range.
+  ///
+  /// - Parameter now: The layer's current time.
+  /// - Returns: The keyframes' values, their times as fractions of the duration, and the duration.
+  func keyframes(at now: TimeInterval) -> (values: [Any], keyTimes: [NSNumber], duration: TimeInterval) {
+    let duration = changes.reduce(0) { max($0, $1.timing.remainingTime(at: now) ?? 0) }
+    var values: [Any] = []
+    var keyTimes: [NSNumber] = []
+    func addKeyframe(at time: TimeInterval, beforeLanding: Bool = false) {
+      var sum = changes[0].offset.zero
+      for change in changes {
+        sum += change.offset.scaled(by: change.timing.remainingFactor(at: time, now: now, beforeLanding: beforeLanding))
+      }
+      values.append(sum.value)
+      keyTimes.append(NSNumber(value: time / duration))
+    }
+
+    addKeyframe(at: 0)
+    var time: TimeInterval = 0
+    while time < duration {
+      let nextTime = changes.reduce(duration) { min($0, $1.keyframeTime(after: time, now: now) ?? duration) }
+      // the last keyframe is exactly at the end, as Core Animation takes the key times only when they end at 1
+      time = nextTime < duration - ChangeTiming.timeTolerance ? nextTime : duration
+      if changes.contains(where: { $0.jumps(at: time, now: now) }) {
+        addKeyframe(at: time, beforeLanding: true)
+      }
+      addKeyframe(at: time)
+    }
+    return (values, keyTimes, duration)
+  }
+}
+
+private extension ValueChanges.Change {
+
+  /// The time of the change's first keyframe after a time: when it begins, when it lands, or in between, a multiple of
+  /// the time between its keyframes, which the changes share, so that many of them don't take many more keyframes.
+  ///
+  /// - Parameters:
+  ///   - time: The time from now.
+  ///   - now: The layer's current time.
+  /// - Returns: The time from now, or `nil` when the change has landed.
+  func keyframeTime(after time: TimeInterval, now: TimeInterval) -> TimeInterval? {
+    guard let landingTime = timing.remainingTime(at: now), time < landingTime - ChangeTiming.timeTolerance else {
+      return nil
+    }
+    let beginTime = timing.beginTime - now
+    guard time >= beginTime - ChangeTiming.timeTolerance else {
+      return beginTime
+    }
+    let spacing = max(Constants.keyframeSpacing, (landingTime - max(beginTime, 0)) / Constants.maxKeyframeCount)
+    let index = (time / spacing + Constants.indexTolerance).rounded(.down) + 1
+    return min(index * spacing, landingTime)
+  }
+
+  /// Whether the change lands at a time with a jump, see `ChangeTiming.landingFactor`.
+  func jumps(at time: TimeInterval, now: TimeInterval) -> Bool {
+    guard let landingTime = timing.remainingTime(at: now), abs(time - landingTime) <= ChangeTiming.timeTolerance else {
+      return false
+    }
+    return timing.landingFactor != 0
+  }
+
+  // MARK: - Constants
+
+  private enum Constants {
+
+    /// The time between two keyframes. Core Animation draws a straight line between them.
+    static let keyframeSpacing: TimeInterval = 1 / 120
+
+    /// The most keyframes of a change, which a long one gets further apart.
+    static let maxKeyframeCount: Double = 1200
+
+    /// How close to a keyframe a time counts as at it, as a part of the time between two keyframes.
+    static let indexTolerance = 1e-6
+  }
+}
