@@ -155,6 +155,37 @@ class ValueChangesTests: XCTestCase {
     expect(ValueChanges([additive, .direct(repeating)], modelValue: number(1), at: 100) == nil) == true
   }
 
+  // MARK: - Folding
+
+  func test_foldAllButRunningSprings() {
+    // given: a linear change a quarter through, a running spring and a spring that waits to begin
+    let spring = AnimationTiming.spring(dampingRatio: 0.5, response: 0.5, duration: 1)
+    var changes = ValueChanges([
+      change(-8, beginTime: 99.75),
+      ValueChanges.Change(offset: number(-20), timing: ChangeTiming(spring, at: 99.9)),
+      ValueChanges.Change(offset: number(3), timing: ChangeTiming(spring, at: 100.1)),
+    ])
+
+    // when: folding them
+    let offset = changes.foldAllButRunningSprings(at: 100, zero: number(0))
+
+    // then: the running spring is left, and the others give what they have left, a waiting one all of it
+    expect(changes.changes.map(\.offset.components.x)) == [-20]
+    expect(offset.components.x).to(beApproximatelyEqual(to: -8 * 0.75 + 3, within: 1e-9))
+  }
+
+  func test_foldAllButRunningSprings_noChanges() {
+    // given: no changes
+    var changes = ValueChanges([])
+
+    // when: folding them
+    let offset = changes.foldAllButRunningSprings(at: 100, zero: number(0))
+
+    // then: nothing is left
+    expect(changes.changes.isEmpty) == true
+    expect(offset.isZero) == true
+  }
+
   // MARK: - Keyframes
 
   func test_keyframes_ofOneChange() {
@@ -225,10 +256,21 @@ class ValueChangesTests: XCTestCase {
     let keyframes = ValueChanges([long, short]).keyframes(at: 100)
 
     // then: the long one has at most 1,200 after the first, and the short one brings its own 120 a second
-    expect(longKeyframes.values.count) == 1201
+    expect(longKeyframes.values.count) == 751
     let shortTimes = keyframes.keyTimes.map { $0.doubleValue * 100 }.filter { $0 < 0.5 }
     expect(shortTimes.count) >= 60
     expect(zip(shortTimes, shortTimes.dropFirst()).map { $1 - $0 }.max() ?? 1) <= 1 / 120 + 1e-9
+  }
+
+  func test_keyframes_ofManyLongChanges_shareTheirTimes() {
+    // given: 10 changes of 12 seconds, made a tenth of a second apart
+    let changes = ValueChanges((0 ..< 10).map { change(0.01, beginTime: 99 + Double($0) * 0.1, duration: 12) })
+
+    // when: making the keyframes
+    let keyframes = changes.keyframes(at: 100)
+
+    // then: they take about as many as one of the changes, besides one more where each lands
+    expect(keyframes.values.count) <= 1201 + 10
   }
 
   func test_keyframes_ofAChangeThatIsCutOff_jumpWhereItLands() throws {

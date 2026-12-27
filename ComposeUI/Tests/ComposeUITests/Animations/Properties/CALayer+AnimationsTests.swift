@@ -439,6 +439,50 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(try unwrap(layer.presentation()).opacity).to(beApproximatelyEqual(to: 1, within: 0.05))
   }
 
+  func test_animate_updateAnimation_thatNeverEndsTheAnimation_asserts() {
+    let spring = AnimationTiming.spring(dampingRatio: 0.5, response: 0.5)
+    typealias Animate = (CALayer, @escaping (CABasicAnimation) -> Void) -> Void
+    let functions: [(name: String, animate: Animate)] = [
+      ("number", { $0.animate(keyPath: "borderWidth", to: CGFloat(5), timing: spring, updateAnimation: $1) }),
+      ("number that overlaps another", { layer, update in
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(5), timing: spring)
+        layer.animate(keyPath: "cornerRadius", to: CGFloat(8), timing: spring, updateAnimation: update)
+      }),
+      ("size", { $0.animate(keyPath: "shadowOffset", to: CGSize(width: 5, height: 5), timing: spring, updateAnimation: $1) }),
+      ("point", { $0.animate(keyPath: "position", to: CGPoint(x: 5, y: 5), timing: spring, updateAnimation: $1) }),
+      ("values", { $0.animate(keyPath: "zPosition", timing: spring, from: { _ in CGFloat(0) }, to: { _ in CGFloat(5) }, updateAnimation: $1) }),
+    ]
+    func durationMessage(_ duration: TimeInterval) -> String {
+      "updateAnimation can't set a duration of \(duration), use a timing with a zero duration to set the value at once"
+    }
+    let keptMessage = "updateAnimation can't turn off isRemovedOnCompletion, the layer keeps the value it's animated to without it"
+    let updates: [(update: (CABasicAnimation) -> Void, messages: [String])] = [
+      ({ $0.duration = 0 }, [durationMessage(0)]),
+      ({ $0.duration = -1 }, [durationMessage(-1)]),
+      ({ $0.isRemovedOnCompletion = false }, [keptMessage]),
+      ({ $0.duration = 0.001 }, []),
+    ]
+
+    var assertionMessages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessages.append(message)
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+
+    for (name, animate) in functions {
+      for (update, messages) in updates {
+        // when: animating with a closure that updates the animation
+        assertionMessages = []
+        animate(CALayer(), update)
+
+        // then: it asserts, once, only when the animation wouldn't end or wouldn't be removed
+        expect(assertionMessages, name) == messages
+      }
+    }
+  }
+
   func test_animationKey() {
     // when: animating without an explicit key
     do {

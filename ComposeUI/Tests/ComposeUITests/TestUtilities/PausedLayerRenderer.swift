@@ -44,6 +44,9 @@ final class PausedLayerRenderer {
   /// The white layer to render, filling the root layer.
   let layer: CALayer
 
+  /// The width and height of the render, in pixels.
+  private let size: Int
+
   private let rootLayer: CALayer
   private let texture: MTLTexture
   private let commandQueue: MTLCommandQueue
@@ -51,19 +54,22 @@ final class PausedLayerRenderer {
 
   /// Creates a renderer with its timeline paused at the given time. Throws `XCTSkip` without a Metal device.
   ///
-  /// - Parameter time: The time to pause the timeline at.
-  init(time: CFTimeInterval) throws {
+  /// - Parameters:
+  ///   - time: The time to pause the timeline at.
+  ///   - size: The width and height of the render, in pixels.
+  init(time: CFTimeInterval, size: Int = 4) throws {
     guard let device = MTLCreateSystemDefaultDevice(), let commandQueue = device.makeCommandQueue() else {
       try skip("rendering through CARenderer requires a Metal device")
     }
-    let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 4, height: 4, mipmapped: false)
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size, height: size, mipmapped: false)
     descriptor.usage = [.renderTarget, .shaderRead]
     descriptor.storageMode = .shared
     self.texture = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
     self.commandQueue = commandQueue
+    self.size = size
 
     rootLayer = CALayer()
-    rootLayer.frame = CGRect(x: 0, y: 0, width: 4, height: 4)
+    rootLayer.frame = CGRect(x: 0, y: 0, width: size, height: size)
     rootLayer.backgroundColor = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
     rootLayer.speed = 0
     rootLayer.timeOffset = time
@@ -97,7 +103,7 @@ final class PausedLayerRenderer {
     CATransaction.flush()
   }
 
-  /// The opacity the white layer shows at the current time, at a pixel of the 4 by 4 render.
+  /// The opacity the white layer shows at the current time, at a pixel of the render.
   ///
   /// - Parameters:
   ///   - x: The pixel's column. The default is inside the layer's rounded corners.
@@ -107,13 +113,25 @@ final class PausedLayerRenderer {
     renderedColor(x: x, y: y)[0]
   }
 
-  /// The color of a pixel of the 4 by 4 render at the current time, over the black root layer.
+  /// The number of pixels that the white layer covers at the current time, where a part of a pixel counts as a part.
+  func renderedArea() -> Double {
+    let pixels = renderedPixels(x: 0, y: 0, width: size, height: size)
+    return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + Double(pixels[$1]) / 255 }
+  }
+
+  /// The color of a pixel of the render at the current time, over the black root layer.
   ///
   /// - Parameters:
   ///   - x: The pixel's column. The default is inside the layer's rounded corners.
   ///   - y: The pixel's row.
   /// - Returns: The red, green and blue components in sRGB, multiplied by the layer's opacity as the root is black.
   func renderedColor(x: Int = 1, y: Int = 1) -> [Double] {
+    let pixel = renderedPixels(x: x, y: y, width: 1, height: 1)
+    return [pixel[2], pixel[1], pixel[0]].map { Double($0) / 255 } // BGRA
+  }
+
+  /// The pixels of a part of the render at the current time, four bytes each, in BGRA.
+  private func renderedPixels(x: Int, y: Int, width: Int, height: Int) -> [UInt8] {
     commit()
 
     renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
@@ -126,9 +144,9 @@ final class PausedLayerRenderer {
     fence?.commit()
     fence?.waitUntilCompleted()
 
-    var pixel = [UInt8](repeating: 0, count: 4)
-    texture.getBytes(&pixel, bytesPerRow: 16, from: MTLRegionMake2D(x, y, 1, 1), mipmapLevel: 0)
-    return [pixel[2], pixel[1], pixel[0]].map { Double($0) / 255 } // BGRA
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(x, y, width, height), mipmapLevel: 0)
+    return pixels
   }
 }
 

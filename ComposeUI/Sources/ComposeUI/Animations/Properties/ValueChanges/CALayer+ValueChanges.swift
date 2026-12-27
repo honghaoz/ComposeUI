@@ -57,31 +57,102 @@ extension CALayer {
       return false
     }
 
+    replaceAnimations(
+      forKeyPath: keyPath,
+      withChangeTo: value,
+      from: oldValue - newValue,
+      over: changes,
+      timing: timing,
+      at: now,
+      updateAnimation: updateAnimation
+    )
+    return true
+  }
+
+  /// Replaces the animations of a corner radius with one that glides to a new value, see `retarget(keyPath:to:)`.
+  ///
+  /// Running springs keep going under the glide, and the other changes fold into it.
+  ///
+  /// - Parameters:
+  ///   - keyPath: The key path to retarget.
+  ///   - value: The new value.
+  ///   - timing: The timing of the glide.
+  ///   - animations: The animations of the key path.
+  ///   - now: The layer's current time.
+  /// - Returns: `false`, with the layer left alone, when the animations can't be added up.
+  func retargetOverlapping(keyPath: String, to value: Any, timing: AnimationTiming, animations: some Sequence<KeyPathAnimation>, at now: TimeInterval) -> Bool {
+    guard let oldValue = modelValue(forKeyPath: keyPath).flatMap({ AdditiveValue($0) }),
+          let newValue = AdditiveValue(value),
+          var changes = ValueChanges(animations, modelValue: oldValue, at: now)
+    else {
+      return false
+    }
+
+    let offset = oldValue - newValue + changes.foldAllButRunningSprings(at: now, zero: newValue.zero)
+    if offset.isZero, changes.changes.isEmpty {
+      // the shown value already is the new value, so there is nothing to glide
+      removeCurrentAnimations(forKeyPath: keyPath, at: now)
+      setKeyPathValue(keyPath, value)
+    } else {
+      replaceAnimations(forKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, timing: timing, at: now)
+    }
+    return true
+  }
+
+  /// Replaces the animations of a key path with one that adds a change to others, and sets the key path's value.
+  ///
+  /// - Parameters:
+  ///   - keyPath: The key path.
+  ///   - value: The value that the change ends at.
+  ///   - offset: The value that the change starts from, minus the one it ends at.
+  ///   - changes: The other changes. When `nil`, the animations can't be added up, so the change starts from the value
+  ///     they show instead.
+  ///   - timing: The timing of the change.
+  ///   - now: The layer's current time.
+  ///   - updateAnimation: A closure to update the animation of the change alone.
+  private func replaceAnimations(forKeyPath keyPath: String,
+                                 withChangeTo value: Any,
+                                 from offset: AdditiveValue,
+                                 over changes: ValueChanges?,
+                                 timing: AnimationTiming,
+                                 at now: TimeInterval,
+                                 updateAnimation: ((CABasicAnimation) -> Void)? = nil)
+  {
     let changeAnimation = CABasicAnimation.makeAnimation(timing)
     changeAnimation.keyPath = LayerKeyPath.objectiveC(keyPath)
-    changeAnimation.fromValue = (oldValue - newValue).value
-    changeAnimation.toValue = newValue.zero.value
+    changeAnimation.fromValue = offset.value
+    changeAnimation.toValue = offset.zero.value
     changeAnimation.isAdditive = true
     changeAnimation.beginTime = CAAnimation.addedBeginTime(at: now, delay: timing.delay)
     updateAnimation?(changeAnimation)
+    changeAnimation.assertUpdateIsSupported()
 
     let animation: CAPropertyAnimation
-    if let changes, let change = ValueChanges(changeAnimation, modelValue: newValue, at: now) {
+    if let changes, changes.changes.isEmpty {
+      animation = changeAnimation
+    } else if let changes, let newValue = AdditiveValue(value), let change = ValueChanges(changeAnimation, modelValue: newValue, at: now) {
       animation = ValueChangesAnimation(ValueChanges(changes.changes + change.changes), at: now)
       animation.keyPath = changeAnimation.keyPath
       animation.delegate = changeAnimation.delegate
     } else {
       // it isn't additive, so that it covers an animation that isn't replaced, such as a group
       changeAnimation.isAdditive = false
-      changeAnimation.fromValue = shownValue(forKeyPath: keyPath, animations: animations.lazy.map(\.animation), at: now) ?? oldValue.value
+      changeAnimation.fromValue = shownValue(forKeyPath: keyPath, at: now) ?? modelValue(forKeyPath: keyPath)
       changeAnimation.toValue = value
       animation = changeAnimation
     }
 
-    removeAnimations(forKeyPath: keyPath)
+    removeCurrentAnimations(forKeyPath: keyPath, at: now)
     addWithOwnTiming(animation, forKey: uniqueAnimationKey(key: LayerKeyPath.objectiveC(keyPath)))
     setKeyPathValue(keyPath, value)
-    return true
+  }
+
+  /// Removes the animations of a key path, see `removeAnimations(forKeyPath:)`, besides the ones that are over: Core
+  /// Animation removes those, and tells their delegates that they finished.
+  private func removeCurrentAnimations(forKeyPath keyPath: String, at now: TimeInterval) {
+    for (key, animation) in keyedPropertyAnimations(forKeyPath: keyPath) where !AnimationPlayback(animation, commitTime: now).isOver(at: now) {
+      removeAnimation(forKey: key)
+    }
   }
 }
 
