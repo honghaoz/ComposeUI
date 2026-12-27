@@ -393,6 +393,87 @@ class ComposeView_DynamicColorTests: XCTestCase {
     expect(content.layer?.backgroundColor).toEventually(beEqual(to: expectedColor(.light)))
   }
 
+  func test_insertTransition() {
+    for theme in [Theme.light, .dark] {
+      // given: a view with its own theme, in a window with the other theme, whose node is being inserted
+      let color = color
+      var insertionCompletion: (() -> Void)?
+      var insertedColor: CGColor?
+      let transition = RenderableTransition(
+        insert: RenderableTransition.InsertTransition { renderable, context, completion in
+          renderable.setFrame(context.targetFrame)
+          insertionCompletion = completion
+        },
+        remove: nil
+      )
+      let view = ComposeView {
+        ColorNode(.white)
+          .transition(transition)
+          .onInsert { _, _ in insertedColor = color.cgColor }
+      }
+      view.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+      view.overrideTheme = theme
+      let window = TestWindow(view, theme: theme.opposite)
+      defer { window.close() }
+      view.refresh(animated: true)
+      expect(insertedColor) == nil
+
+      theme.opposite.performAsCurrent {
+        // when: the transition completes where the other theme is the current one
+        insertionCompletion?()
+
+        // then: the other theme is still the current one
+        expect(color.cgColor) == expectedColor(theme.opposite)
+      }
+
+      // then: the insert callback has the color of the view's theme
+      expect(insertedColor) == expectedColor(theme)
+    }
+  }
+
+  func test_removeTransition() {
+    for theme in [Theme.light, .dark] {
+      // given: a view with its own theme, in a window with the other theme, whose reusable node is being removed
+      let color = color
+      var removalCompletion: (() -> Void)?
+      var removedColor: CGColor?
+      var resetColor: CGColor?
+      let transition = RenderableTransition(
+        insert: nil,
+        remove: RenderableTransition.RemoveTransition { _, _, completion in
+          removalCompletion = completion
+        }
+      )
+      let view = ComposeView {
+        ColorNode(.white)
+          .transition(transition)
+          .onRemove { _, _ in removedColor = color.cgColor }
+          .onResetForReuse { _ in resetColor = color.cgColor }
+      }
+      view.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+      view.overrideTheme = theme
+      let window = TestWindow(view, theme: theme.opposite)
+      defer { window.close() }
+      view.refresh(animated: false)
+      view.setContent { Empty() }
+      view.refresh(animated: true)
+      expect(removedColor) == nil
+      expect(resetColor) == nil
+
+      theme.opposite.performAsCurrent {
+        // when: the transition completes where the other theme is the current one
+        removalCompletion?()
+
+        // then: the other theme is still the current one
+        expect(color.cgColor) == expectedColor(theme.opposite)
+      }
+
+      // then: the remove and reset callbacks have the color of the view's theme
+      expect(removedColor) == expectedColor(theme)
+      expect(resetColor) == expectedColor(theme)
+    }
+  }
+
   // MARK: - Helpers
 
   /// Returns what the dynamic color is in a theme.

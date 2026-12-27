@@ -866,6 +866,44 @@ class ComposeView_TransitionTests: XCTestCase {
     removalCompletion?()
   }
 
+  func test_insertTransition_viewReleasedBeforeItCompletes_callsOnInsert() throws {
+    // given: a compose view whose node is being inserted, with a transition that hasn't completed
+    weak var weakContentView: ComposeView?
+    var insertionCompletion: (() -> Void)?
+    var didInsertCount = 0
+    let transition = RenderableTransition(
+      insert: RenderableTransition.InsertTransition { renderable, context, completion in
+        renderable.setFrame(context.targetFrame)
+        insertionCompletion = completion
+      },
+      remove: nil
+    )
+    autoreleasepool {
+      let contentView = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+      weakContentView = contentView
+      contentView.setContent {
+        ColorNode(.red)
+          .transition(transition)
+          .onInsert { _, _ in
+            didInsertCount += 1
+          }
+      }
+      contentView.refresh(animated: true)
+      expect(didInsertCount) == 0
+
+      // when: the view is released before the insertion completes, at the end of the scope
+    }
+
+    // then: the insertion in flight doesn't keep the view
+    expect(weakContentView) == nil
+
+    // when: the insertion completes
+    try insertionCompletion.unwrap()()
+
+    // then: the insert callback still runs
+    expect(didInsertCount) == 1
+  }
+
   func test_removeTransition_viewReleasedBeforeItCompletes_deallocatesTheView() throws {
     // given: a compose view whose node is being removed, with a transition that hasn't completed
     weak var weakContentView: ComposeView?
