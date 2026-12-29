@@ -368,17 +368,22 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       #endif
 
       let point = pressGestureRecognizer.location(in: self)
-      if bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point) {
-        press = .downOnButton
-      } else {
-        press = .downOffButton
-      }
+      let isOnButton = bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
+      #if canImport(AppKit)
+      movePointer(withPressOnButton: isOnButton)
+      #endif
+      press = isOnButton ? .downOnButton : .downOffButton
       updateShownState()
 
     case .ended:
       let point = pressGestureRecognizer.location(in: self)
       guard bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point) else {
         // press ended outside the button bounds
+        #if canImport(AppKit)
+        // a release off the button is a move off it, while one on the button tells nothing of the pointer, since a key
+        // equivalent's press, which has no place, ends there too
+        movePointer(withPressOnButton: false)
+        #endif
         endFailedPress()
         return
       }
@@ -435,6 +440,28 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       reset()
     }
   }
+
+  #if canImport(AppKit)
+  /// Moves the pointer with a press that moved off the button, or back onto it.
+  ///
+  /// - Parameter isOnButton: Whether the press is on the button now.
+  private func movePointer(withPressOnButton isOnButton: Bool) {
+    // while a mouse button is held, AppKit tells that the pointer left or entered the button late, or not until the
+    // release, so the press tells it (instead of the button showing a pointer state that is out of date)
+    switch press {
+    case .notDown:
+      break
+    case .downOnButton:
+      if !isOnButton {
+        mouseEventView.isHovering = false
+      }
+    case .downOffButton:
+      if isOnButton {
+        mouseEventView.isHovering = true
+      }
+    }
+  }
+  #endif
 
   /// Calls the tap handler, after a press that ends as a tap.
   private func tap() {
@@ -842,8 +869,10 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
   /// Callback when the mouse is pressed.
   var pressHandler: ((ButtonMouseEventView) -> Void)?
 
-  /// Whether the view is currently hovering.
-  private(set) var isHovering: Bool = false {
+  /// Whether the pointer is on the view.
+  ///
+  /// The view sets it from AppKit's mouse events, and the button from a press that moves off it or back onto it.
+  var isHovering: Bool = false {
     didSet {
       if isHovering != oldValue {
         hoverHandler?(self, isHovering)

@@ -104,10 +104,17 @@ final class ButtonView_PressedStateDelayTests: XCTestCase {
   }
 
   func test_pressThatMovesDuringTheDelay() {
+    #if canImport(AppKit)
+    // the pointer comes back onto the button with the press, and its state shows while the press waits to show
+    let stateAfterComingBack = "hovered"
+    #endif
+    #if canImport(UIKit)
+    let stateAfterComingBack = "normal"
+    #endif
     let moves: [(name: String, points: [CGPoint], outcome: String)] = [
       ("on the button", [CGPoint(x: 50, y: 50), CGPoint(x: 60, y: 60)], "normal | +1s pressed"),
       ("off the button", [TestButton.pointOffButton], "normal"),
-      ("off the button and back", [TestButton.pointOffButton, TestButton.pointOnButton], "normal | +1s pressed"),
+      ("off the button and back", [TestButton.pointOffButton, TestButton.pointOnButton], "\(stateAfterComingBack) | +1s pressed"),
     ]
     for move in moves {
       // given: a button with a press that waits to show
