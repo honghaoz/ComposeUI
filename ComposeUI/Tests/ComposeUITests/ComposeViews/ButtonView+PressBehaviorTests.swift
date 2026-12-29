@@ -304,6 +304,47 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
     // then: the double tap handler is called
     expect(thirdOutcome) == "normal, double tap"
+
+    // when: a press begins twice without having ended, and is cancelled
+    button.press(.began)
+    button.press(.began)
+    let cancelOutcome = button.outcome { button.press(.cancelled) }
+
+    // then: the tap handler is called, since the press counts as a second press that fails
+    expect(cancelOutcome) == "normal, tap"
+  }
+
+  func test_secondPress_thatFails_callsTheFirstTap() {
+    let failures: [(name: String, fail: (TestButton) -> Void)] = [
+      ("released off the button", { $0.press(.ended, at: TestButton.pointOffButton) }),
+      ("cancelled", { $0.press(.cancelled) }),
+      ("failed", { $0.press(.failed) }),
+    ]
+    for failure in failures {
+      // given: a button with a double tap handler, tapped once, with a second press down during the wait
+      let button = TestButton(.doubleTap)
+      button.press(.began)
+      button.press(.ended)
+      button.clock.advance(by: 1)
+      button.press(.began)
+
+      // when: the second press fails
+      let outcome = button.outcome { failure.fail(button) }
+
+      // then: the tap handler is called at once, for the first press, with the button in its normal state, and the
+      // double tap handler isn't called
+      expect(outcome, failure.name) == "normal, tap"
+      expect(button.tapCount, failure.name) == 1
+      expect(button.doubleTapCount, failure.name) == 0
+      expect(button.shownStatesAtHandlers, failure.name) == [.normal]
+
+      // when: the button is tapped again
+      button.press(.began)
+      let nextOutcome = button.outcome { button.press(.ended) }
+
+      // then: the tap waits for a second press, as a first tap does
+      expect(nextOutcome, failure.name) == "normal | +3s tap"
+    }
   }
 
   func test_doubleTapHandler_removedDuringTheFirstPress() {

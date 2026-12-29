@@ -272,6 +272,40 @@ final class ButtonView_PressedStateDelayTests: XCTestCase {
     expect(button.tapCount) == 0
   }
 
+  func test_secondPressThatFails_callsTheFirstTapWithoutShowingThePress() {
+    let failures: [(name: String, fail: (TestButton) -> Void)] = [
+      ("cancelled", { $0.press(.cancelled) }),
+      ("failed", { $0.press(.failed) }),
+      ("released off the button", { $0.press(.ended, at: TestButton.pointOffButton) }),
+    ]
+    // the second press fails while it waits to show, and just after it showed
+    let moments: [(name: String, timeDown: TimeInterval, shownState: ButtonState)] = [
+      ("during the delay", 1, .normal),
+      ("just after the delay", 2.05, .pressed),
+    ]
+    for moment in moments {
+      for failure in failures {
+        // given: a button with a double tap handler and a delay, tapped once, with a second press down
+        let button = TestButton(.doubleTap, pressedStateDelay: 2)
+        button.press(.began)
+        button.press(.ended)
+        button.clock.advance(by: 1)
+        button.press(.began)
+        button.clock.advance(by: moment.timeDown)
+        expect(button.shownState, "\(failure.name) \(moment.name)") == moment.shownState
+
+        // when: the second press fails
+        let outcome = button.outcome { failure.fail(button) }
+
+        // then: the tap handler is called at once for the first press, and the button shows its normal state, not the
+        // pressed state that a tap shows for a moment
+        expect(outcome, "\(failure.name) \(moment.name)") == "normal, tap"
+        expect(button.tapCount, "\(failure.name) \(moment.name)") == 1
+        expect(button.doubleTapCount, "\(failure.name) \(moment.name)") == 0
+      }
+    }
+  }
+
   func test_tapThatWaitsForASecondPress_keepsThePressedState() {
     // given: a button with a double tap handler and a delay longer than its wait for a second press
     let button = TestButton(.doubleTap, pressedStateDelay: 4)

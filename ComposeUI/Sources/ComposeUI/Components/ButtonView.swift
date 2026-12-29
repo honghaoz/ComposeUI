@@ -356,7 +356,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       let point = pressGestureRecognizer.location(in: self)
       guard bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point) else {
         // press ended outside the button bounds
-        reset()
+        endFailedPress()
         return
       }
 
@@ -389,9 +389,26 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
     case .cancelled,
          .failed:
-      reset()
+      endFailedPress()
 
     @unknown default:
+      endFailedPress()
+    }
+  }
+
+  /// Ends a press that isn't a tap: one released off the button, or cancelled.
+  private func endFailedPress() {
+    switch doubleTapPhase {
+    case .secondPress:
+      // this press failed, so it ends without the pressed state that `tap()` keeps for a press that ends as a tap
+      reset()
+      // the double tap didn't happen, so the first press is a tap after all, called now as the system's tap
+      // recognizers do, instead of dropped
+      triggerHapticFeedback()
+      onTap?()
+    case .idle,
+         .firstPress,
+         .tapWaiting:
       reset()
     }
   }
