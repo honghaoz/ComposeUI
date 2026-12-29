@@ -46,11 +46,37 @@ public enum ButtonState: Hashable {
 /// A button view.
 open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
+  /// Where a press is, as a button was last told.
+  private enum Press {
+
+    /// No press is down.
+    case notDown
+
+    /// A press is down on the button.
+    case downOnButton
+
+    /// A press is down, and moved off the button.
+    case downOffButton
+  }
+
+  /// Where the press is, as the button was last told.
+  private var press: Press = .notDown
+
   /// The state from the user's input, such as a press or a hover.
   ///
   /// The content shows `shownState`, which also takes in the selection, the wait before a press shows and the pressed
   /// state kept after a tap.
-  private var buttonState: ButtonState = .normal
+  private var buttonState: ButtonState {
+    switch press {
+    case .notDown:
+      return pointerState
+    case .downOnButton:
+      return .pressed
+    case .downOffButton:
+      // the pointer is where the press is, off the button, whatever its last hover event told
+      return .normal
+    }
+  }
 
   /// The state that the content shows.
   ///
@@ -146,7 +172,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       guard let self = self else {
         return
       }
-      self._handleHover(with: self.mouseEventView)
+      self._handleHover()
     }
     self.addSubview(mouseEventView)
     #endif
@@ -328,7 +354,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       pressedStateWait = shownState == .pressed ? nil : makePressedStateWait()
       // a new press shows itself, so the pressed state kept after an earlier tap ends
       keptPressedState = nil
-      buttonState = .pressed
+      press = .downOnButton
       updateShownState()
 
       #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
@@ -346,9 +372,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
       let point = pressGestureRecognizer.location(in: self)
       if bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point) {
-        buttonState = .pressed
+        press = .downOnButton
       } else {
-        buttonState = .normal
+        press = .downOffButton
       }
       updateShownState()
 
@@ -375,7 +401,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
           doubleTapPhase = .tapWaiting(wait: wait)
           keepPressedStateAfterTap()
           pressedStateWait = nil
-          buttonState = buttonResetState
+          press = .notDown
           updateShownState()
         case .idle:
           // no wait runs, so the first up is after its end
@@ -414,15 +440,15 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
 
   #if canImport(AppKit)
-  private func _handleHover(with mouseEventView: ButtonMouseEventView) {
-    if mouseEventView.isHovering {
-      if buttonState == .normal {
-        buttonState = .hovered
-      }
-    } else {
-      if buttonState == .hovered {
-        buttonState = .normal
-      }
+  private func _handleHover() {
+    switch press {
+    case .notDown,
+         .downOnButton:
+      break
+    case .downOffButton:
+      // the pointer changed after the press moved off the button, so the button goes by the pointer again, though the
+      // press is still down
+      press = .notDown
     }
     updateShownState()
   }
@@ -441,7 +467,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   ///
   /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
   private func reset(refreshesNow: Bool = true) {
-    buttonState = buttonResetState
+    press = .notDown
     pressedStateWait = nil
     doubleTapPhase = .idle
 
@@ -456,8 +482,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     reset(refreshesNow: false)
   }
 
-  /// The state to reset the button to.
-  private var buttonResetState: ButtonState {
+  /// The state from the pointer alone: `.hovered` with the pointer on the button, or `.normal`.
+  private var pointerState: ButtonState {
     #if canImport(AppKit)
     return mouseEventView.isHovering ? .hovered : .normal
     #endif
@@ -479,7 +505,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       state = .selected
     } else if buttonState == .pressed {
       // the press waits to show
-      state = buttonResetState
+      state = pointerState
     } else {
       state = buttonState
     }
