@@ -325,6 +325,33 @@ class ButtonMouseEventViewTests: XCTestCase {
     expect(mouseEventView.state) == .ended
   }
 
+  func test_mousePress_takesThePointerOffAButtonThatItIsOff() {
+    // given: a button without a size, so that a press with the mouse, which is at the origin without a window, is off
+    // it, and the pointer on the button's mouse event view
+    let buttonView = ButtonView(frame: .zero)
+    buttonView.configure(content: { _, _ in
+      Text("Test Button")
+    }, onTap: {})
+
+    let mouseEventView = buttonView.buttonTest.mouseEventView
+    let event = createMouseEvent()
+    mouseEventView.mouseEntered(with: event)
+    expect(buttonView.buttonTest.shownState) == .hovered
+
+    // when: the mouse goes down and is dragged
+    mouseEventView.mouseDown(with: event)
+    mouseEventView.mouseDragged(with: event)
+
+    // then: the pointer is off the button, as the press is
+    expect(mouseEventView.isHovering) == false
+
+    // when: the mouse is released
+    mouseEventView.mouseUp(with: event)
+
+    // then: the button shows its normal state, not its hovered one
+    expect(buttonView.buttonTest.shownState) == .normal
+  }
+
   func test_multipleHoverEvents() {
     // given: a button's mouse event view that is not hovering
     let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))

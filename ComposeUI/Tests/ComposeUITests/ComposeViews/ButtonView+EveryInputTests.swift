@@ -89,7 +89,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
         .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "normal, tap",
+        .pressEndsOnButton: "\(stateWhereThePressCameBack), tap",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -154,7 +154,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
         .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed, tap | +5s normal",
+        .pressEndsOnButton: "pressed, tap | +5s \(stateWhereThePressCameBack)",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -237,7 +237,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
         .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "normal | +2s tap",
+        .pressEndsOnButton: "\(stateWhereThePressCameBack) | +2s tap",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -411,6 +411,12 @@ private var hasMacInputs: Bool {
   #else
   return false
   #endif
+}
+
+/// The state that a button shows without a press, once a press that was off the button came back onto it: on a Mac, the
+/// press is made with the pointer, which came back with it.
+private var stateWhereThePressCameBack: String {
+  hasMacInputs ? "hovered" : "normal"
 }
 
 // MARK: - Phase

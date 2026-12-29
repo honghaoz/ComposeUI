@@ -370,20 +370,19 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       let point = pressGestureRecognizer.location(in: self)
       let isOnButton = bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
       #if canImport(AppKit)
-      movePointer(withPressOnButton: isOnButton)
+      movePointer(with: pressGestureRecognizer, isOnButton: isOnButton)
       #endif
       press = isOnButton ? .downOnButton : .downOffButton
       updateShownState()
 
     case .ended:
       let point = pressGestureRecognizer.location(in: self)
-      guard bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point) else {
+      let isOnButton = bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
+      #if canImport(AppKit)
+      movePointer(with: pressGestureRecognizer, isOnButton: isOnButton)
+      #endif
+      guard isOnButton else {
         // press ended outside the button bounds
-        #if canImport(AppKit)
-        // a release off the button is a move off it, while one on the button tells nothing of the pointer, since a key
-        // equivalent's press, which has no place, ends there too
-        movePointer(withPressOnButton: false)
-        #endif
         endFailedPress()
         return
       }
@@ -442,23 +441,31 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
 
   #if canImport(AppKit)
-  /// Moves the pointer with a press that moved off the button, or back onto it.
+  /// Moves the pointer with a press that is made with it: off the button with a press that is off it, and back onto the
+  /// button with a press that comes back.
   ///
-  /// - Parameter isOnButton: Whether the press is on the button now.
-  private func movePointer(withPressOnButton isOnButton: Bool) {
+  /// - Parameters:
+  ///   - pressGestureRecognizer: The press.
+  ///   - isOnButton: Whether the press is on the button now.
+  private func movePointer(with pressGestureRecognizer: ButtonPressGestureRecognizerType, isOnButton: Bool) {
+    guard pressGestureRecognizer.isMadeWithPointer else {
+      return
+    }
+
     // while a mouse button is held, AppKit tells that the pointer left or entered the button late, or not until the
     // release, so the press tells it (instead of the button showing a pointer state that is out of date)
+    guard isOnButton else {
+      mouseEventView.isHovering = false
+      return
+    }
+
     switch press {
-    case .notDown:
-      break
-    case .downOnButton:
-      if !isOnButton {
-        mouseEventView.isHovering = false
-      }
     case .downOffButton:
-      if isOnButton {
-        mouseEventView.isHovering = true
-      }
+      mouseEventView.isHovering = true
+    case .notDown,
+         .downOnButton:
+      // the press didn't take the pointer off the button, so what AppKit told of the pointer stands
+      break
     }
   }
   #endif
@@ -823,7 +830,21 @@ protocol ButtonPressGestureRecognizerType {
 
   func location(in view: View?) -> CGPoint
   func cancel()
+
+  #if canImport(AppKit)
+  /// Whether the press is made with the pointer, which is then where the press is.
+  var isMadeWithPointer: Bool { get }
+  #endif
 }
+
+#if canImport(AppKit)
+extension ButtonPressGestureRecognizerType {
+
+  var isMadeWithPointer: Bool {
+    true
+  }
+}
+#endif
 
 extension PressGestureRecognizer: ButtonPressGestureRecognizerType {}
 
@@ -832,6 +853,11 @@ extension PressGestureRecognizer: ButtonPressGestureRecognizerType {}
 private class PressGestureRecognizerMock: ButtonPressGestureRecognizerType {
 
   var state: GestureRecognizer.State = .possible
+
+  /// A key equivalent's press has no place, so it tells nothing of the pointer.
+  var isMadeWithPointer: Bool {
+    false
+  }
 
   func location(in view: View?) -> CGPoint {
     guard let view else {
@@ -856,6 +882,10 @@ private final class LocatedPressGestureRecognizerMock: PressGestureRecognizerMoc
 
   override func location(in view: View?) -> CGPoint {
     point ?? super.location(in: view)
+  }
+
+  override var isMadeWithPointer: Bool {
+    true
   }
 }
 #endif
