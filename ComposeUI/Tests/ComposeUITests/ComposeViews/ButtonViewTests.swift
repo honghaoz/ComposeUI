@@ -564,8 +564,8 @@ final class ButtonViewTests: XCTestCase {
     // when: the time of the double tap wait passes
     clock.advance(by: 0.15)
 
-    // then: the press ended the wait, so no tap is called
-    expect(tapCount) == 0
+    // then: the first tap is called, since the button refused the second press, so it was none
+    expect(tapCount) == 1
     expect(shownColor(of: buttonView)) == Constants.normalColor.cgColor
   }
   #endif

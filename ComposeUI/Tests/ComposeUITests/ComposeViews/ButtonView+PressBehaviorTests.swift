@@ -262,7 +262,7 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
   // MARK: - More Than One Input
 
-  func test_viewReusedDuringAPress_theReleaseTapsTheNewButton() {
+  func test_viewReusedDuringAPress_theReleaseTapsNothing() {
     // given: a button with a press down, whose view starts showing another button, with its own tap handler
     let button = TestButton(.plain)
     button.press(.began)
@@ -274,44 +274,59 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // when: the press is released
     button.press(.ended)
 
-    // then: the new button's tap handler is called, though the press began on the button before it
+    // then: nothing is called, since the press began on the button before it
+    expect(newButtonTapCount) == 0
+    expect(button.tapCount) == 0
+
+    // when: the new button is tapped
+    button.press(.began)
+    button.press(.ended)
+
+    // then: its tap handler is called
     expect(newButtonTapCount) == 1
     expect(button.tapCount) == 0
   }
 
-  func test_pressBeginsAgainDuringAPress_isASecondPress() {
-    // given: a button with a double tap handler and a press down
+  func test_pressBeginsAgainDuringAPress_isAFirstPress() {
+    // given: a button with a double tap handler, and a press that went down a second ago
     let button = TestButton(.doubleTap)
     button.press(.began)
+    button.clock.advance(by: 1)
 
     // when: the press begins again without having ended, and is released
     button.press(.began)
     let outcome = button.outcome { button.press(.ended) }
 
-    // then: the double tap handler is called
-    expect(outcome) == "normal, double tap"
-
-    // when: a press begins three times without having ended
-    button.press(.began)
-    button.press(.began)
-    button.press(.began)
-
-    // then: no wait runs, since a second press that goes down again stays one, and starts no wait
-    expect(button.clock.hasScheduledWork) == false
-
-    // when: the press is released
-    let thirdOutcome = button.outcome { button.press(.ended) }
-
-    // then: the double tap handler is called
-    expect(thirdOutcome) == "normal, double tap"
+    // then: it's a tap, not a double tap, which waits for a second press from when the press began again
+    expect(outcome) == "normal | +3s tap"
 
     // when: a press begins twice without having ended, and is cancelled
     button.press(.began)
     button.press(.began)
     let cancelOutcome = button.outcome { button.press(.cancelled) }
 
-    // then: the tap handler is called, since the press counts as a second press that fails
-    expect(cancelOutcome) == "normal, tap"
+    // then: nothing is called, since no tap came before it
+    expect(cancelOutcome) == "normal"
+  }
+
+  func test_secondPressBeginsAgain_staysASecondPress() {
+    // given: a button with a double tap handler, tapped once, with a second press down
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+    button.press(.ended)
+    button.press(.began)
+
+    // when: the second press begins again without having ended
+    button.press(.began)
+
+    // then: no wait runs, since it stays a second press
+    expect(button.clock.hasScheduledWork) == false
+
+    // when: the press is released
+    let outcome = button.outcome { button.press(.ended) }
+
+    // then: the double tap handler is called
+    expect(outcome) == "normal, double tap"
   }
 
   func test_secondPress_thatFails_callsTheFirstTap() {
@@ -492,12 +507,27 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.press(.ended)
     expect(button.shownState) == .pressed
 
-    // when: the button stops keeping its pressed state after a tap, and a release without a press taps it again
+    // when: the button stops keeping its pressed state after a tap, and is tapped again
     button.view.pressedStateDurationAfterTap = nil
+    button.press(.began)
     let outcome = button.outcome { button.press(.ended) }
 
     // then: the pressed state kept by the first tap ends with the second one
     expect(outcome) == "normal, tap"
+
+    #if canImport(AppKit)
+    // given: another tapped button that keeps its pressed state
+    let otherButton = TestButton(.keepsPressedState)
+    otherButton.press(.began)
+    otherButton.press(.ended)
+
+    // when: the button stops keeping its pressed state after a tap, and an assistive press taps it without a press
+    otherButton.view.pressedStateDurationAfterTap = nil
+    let otherOutcome = otherButton.outcome { _ = otherButton.view.accessibilityPerformPress() }
+
+    // then: the pressed state kept by the first tap ends with the second one
+    expect(otherOutcome) == "normal, tap"
+    #endif
   }
 
   func test_pressThatEnded_leavesTheButtonAsNew() {
@@ -860,13 +890,13 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(button.shownState) == .normal
   }
 
-  func test_pointer_pressThatTheButtonForgot_isReleasedOffTheButton() {
-    let forgets: [(name: String, forget: (TestButton) -> Void)] = [
-      ("a key equivalent's press ended", { button in
+  func test_pointer_pressThatTheButtonForgot() {
+    let forgets: [(name: String, tapCount: Int, forget: (TestButton) -> Void)] = [
+      ("a key equivalent's press ended", 1, { button in
         button.pressKeyEquivalent()
         button.clock.advance(by: 1)
       }),
-      ("the view was reused", { $0.reuseView() }),
+      ("the view was reused", 0, { $0.reuseView() }),
     ]
     for forget in forgets {
       // given: a button under the pointer, with a press that it forgot while the mouse button is still held
@@ -881,6 +911,21 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
       // then: the button shows its normal state, since the pointer is where the press was released
       expect(button.shownState, forget.name) == .normal
+
+      // given: a button under the pointer, with a press that moved off it, and that it forgot then
+      let otherButton = TestButton(.plain)
+      otherButton.hover(true)
+      otherButton.press(.began)
+      otherButton.press(.changed, at: TestButton.pointOffButton)
+      forget.forget(otherButton)
+
+      // when: the press moves back onto the button, and is released there
+      otherButton.press(.changed)
+      otherButton.press(.ended)
+
+      // then: the button shows its hovered state, since the pointer came back with the press, and the release isn't a tap
+      expect(otherButton.shownState, forget.name) == .hovered
+      expect(otherButton.tapCount, forget.name) == forget.tapCount
     }
   }
 
@@ -956,8 +1001,9 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // when: the press is released
     let releaseOutcome = button.outcome { button.press(.ended) }
 
-    // then: the button is tapped again
-    expect(releaseOutcome) == "normal, tap"
+    // then: the button isn't tapped again, since the key's press ended the press, and it shows its hovered state, since
+    // the pointer is where the press was released
+    expect(releaseOutcome) == "hovered"
   }
 
   func test_keyEquivalent_doubleTapHandler() {
