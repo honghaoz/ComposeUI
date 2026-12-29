@@ -711,8 +711,8 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // when: the pointer moves onto the button, with the press still down off it
     button.hover(true)
 
-    // then: the button shows its hovered state
-    expect(button.shownState) == .hovered
+    // then: the button goes on showing its normal state, not its hovered one, since the press is down
+    expect(button.shownState) == .normal
 
     // when: the press moves onto the button, and is released
     button.press(.changed)
@@ -727,7 +727,32 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
 
     // then: the button shows its normal state, and its content was made once for each change
     expect(button.shownState) == .normal
-    expect(button.madeStates) == [.hovered, .pressed, .normal, .hovered, .pressed, .hovered, .normal]
+    expect(button.madeStates) == [.hovered, .pressed, .normal, .pressed, .hovered, .normal]
+  }
+
+  func test_pointer_pressMovesOffTheButtonAndBack_showsNoHoveredState() {
+    // a drag moves the press and the pointer together, and the button is told of each apart, in either order
+    for pointerIsToldFirst in [true, false] {
+      // given: a button under the pointer, with a press down
+      let button = TestButton(.plain)
+      button.hover(true)
+      button.press(.began)
+      let leave = [{ button.hover(false) }, { button.press(.changed, at: TestButton.pointOffButton) }]
+      let comeBack = [{ button.hover(true) }, { button.press(.changed) }]
+
+      // when: the press and the pointer move off the button
+      (pointerIsToldFirst ? leave : leave.reversed()).forEach { $0() }
+
+      // then: the button shows its normal state
+      expect(button.shownState, "\(pointerIsToldFirst)") == .normal
+
+      // when: they move back onto it
+      (pointerIsToldFirst ? comeBack : comeBack.reversed()).forEach { $0() }
+
+      // then: the button shows its pressed state, without its hovered state in between
+      expect(button.shownState, "\(pointerIsToldFirst)") == .pressed
+      expect(button.madeStates, "\(pointerIsToldFirst)") == [.hovered, .pressed, .normal, .pressed]
+    }
   }
 
   func test_pointer_pressMovesOffAButtonUnderThePointer() {
