@@ -169,10 +169,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       self?._handlePress(with: view)
     }
     mouseEventView.hoverHandler = { [weak self] _, _ in
-      guard let self = self else {
-        return
-      }
-      self._handleHover()
+      self?.updateShownState()
     }
     self.addSubview(mouseEventView)
     #endif
@@ -438,21 +435,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       reset()
     }
   }
-
-  #if canImport(AppKit)
-  private func _handleHover() {
-    switch press {
-    case .notDown,
-         .downOnButton:
-      break
-    case .downOffButton:
-      // the pointer changed after the press moved off the button, so the button goes by the pointer again, though the
-      // press is still down
-      press = .notDown
-    }
-    updateShownState()
-  }
-  #endif
 
   /// Calls the tap handler, after a press that ends as a tap.
   private func tap() {
