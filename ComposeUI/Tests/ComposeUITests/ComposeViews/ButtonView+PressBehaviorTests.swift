@@ -731,27 +731,31 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
   }
 
   func test_pointer_pressMovesOffTheButtonAndBack_showsNoHoveredState() {
-    // a drag moves the press and the pointer together, and the button is told of each apart, in either order
-    for pointerIsToldFirst in [true, false] {
-      // given: a button under the pointer, with a press down
-      let button = TestButton(.plain)
-      button.hover(true)
-      button.press(.began)
-      let leave = [{ button.hover(false) }, { button.press(.changed, at: TestButton.pointOffButton) }]
-      let comeBack = [{ button.hover(true) }, { button.press(.changed) }]
+    // the button is told of the pointer apart from the press, so a change of the pointer comes before or after the
+    // press's move, on the way off the button and on the way back
+    for pointerLeavesFirst in [true, false] {
+      for pointerComesBackFirst in [true, false] {
+        // given: a button under the pointer, with a press down
+        let button = TestButton(.plain)
+        button.hover(true)
+        button.press(.began)
+        let leave = [{ button.hover(false) }, { button.press(.changed, at: TestButton.pointOffButton) }]
+        let comeBack = [{ button.hover(true) }, { button.press(.changed) }]
+        let name = "the pointer leaves first: \(pointerLeavesFirst), comes back first: \(pointerComesBackFirst)"
 
-      // when: the press and the pointer move off the button
-      (pointerIsToldFirst ? leave : leave.reversed()).forEach { $0() }
+        // when: the press and the pointer move off the button
+        (pointerLeavesFirst ? leave : leave.reversed()).forEach { $0() }
 
-      // then: the button shows its normal state
-      expect(button.shownState, "\(pointerIsToldFirst)") == .normal
+        // then: the button shows its normal state
+        expect(button.shownState, name) == .normal
 
-      // when: they move back onto it
-      (pointerIsToldFirst ? comeBack : comeBack.reversed()).forEach { $0() }
+        // when: they move back onto it
+        (pointerComesBackFirst ? comeBack : comeBack.reversed()).forEach { $0() }
 
-      // then: the button shows its pressed state, without its hovered state in between
-      expect(button.shownState, "\(pointerIsToldFirst)") == .pressed
-      expect(button.madeStates, "\(pointerIsToldFirst)") == [.hovered, .pressed, .normal, .pressed]
+        // then: the button shows its pressed state, without its hovered state in between
+        expect(button.shownState, name) == .pressed
+        expect(button.madeStates, name) == [.hovered, .pressed, .normal, .pressed]
+      }
     }
   }
 
@@ -770,8 +774,114 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // when: the press is released off the button
     button.press(.ended, at: TestButton.pointOffButton)
 
-    // then: the button shows its hovered state, since the pointer is still told to be over it
+    // then: the button shows its normal state, not its hovered one, since the pointer left the button with the press
+    expect(button.shownState) == .normal
+
+    // when: the pointer is told to have left the button, as AppKit tells it once the press is released
+    button.hover(false)
+
+    // then: the button still shows its normal state, and made its content once for each change
+    expect(button.shownState) == .normal
+    expect(button.madeStates) == [.hovered, .pressed, .normal]
+
+    // when: the pointer moves back onto the button
+    button.hover(true)
+
+    // then: the button shows its hovered state
     expect(button.shownState) == .hovered
+  }
+
+  func test_pointer_pressIsReleasedOffTheButton_withoutAMove() {
+    // given: a button under the pointer, with a press down
+    let button = TestButton(.plain)
+    button.hover(true)
+    button.press(.began)
+
+    // when: the press is released off the button, and the button wasn't told that it moved there
+    button.press(.ended, at: TestButton.pointOffButton)
+
+    // then: the button shows its normal state, not its hovered one, and isn't tapped
+    expect(button.shownState) == .normal
+    expect(button.tapCount) == 0
+  }
+
+  func test_pointer_pressComesBackOntoTheButton_afterThePointerIsToldToHaveLeft() {
+    // given: a button under the pointer, with a press that moved off it, and the pointer told to have left, as AppKit
+    // can tell it during a press
+    let button = TestButton(.plain)
+    button.hover(true)
+    button.press(.began)
+    button.press(.changed, at: TestButton.pointOffButton)
+    button.hover(false)
+
+    // when: the press moves back onto the button and is released, and the pointer isn't told to have entered
+    button.press(.changed)
+    button.press(.ended)
+
+    // then: the button is tapped and shows its hovered state, since the pointer came back with the press
+    expect(button.tapCount) == 1
+    expect(button.shownState) == .hovered
+
+    // when: the pointer leaves the button
+    button.hover(false)
+
+    // then: the button shows its normal state
+    expect(button.shownState) == .normal
+  }
+
+  func test_pointer_pressComesBackOntoTheButton_atItsRelease() {
+    // given: a button under the pointer, with a press that moved off it
+    let button = TestButton(.plain)
+    button.hover(true)
+    button.press(.began)
+    button.press(.changed, at: TestButton.pointOffButton)
+
+    // when: the press is released on the button, and the button wasn't told that it moved back there
+    button.press(.ended)
+
+    // then: the button is tapped, and shows its hovered state, also when the tap handler is called
+    expect(button.tapCount) == 1
+    expect(button.shownState) == .hovered
+    expect(button.shownStatesAtHandlers) == [.hovered]
+  }
+
+  func test_pointer_pressIsReleasedOffTheButton_afterThePointerIsToldToHaveEntered() {
+    // given: a button with a press that moved off it, and the pointer told to have entered it all the same
+    let button = TestButton(.plain)
+    button.hover(true)
+    button.press(.began)
+    button.press(.changed, at: TestButton.pointOffButton)
+    button.hover(true)
+
+    // when: the press is released off the button
+    button.press(.ended, at: TestButton.pointOffButton)
+
+    // then: the button shows its normal state, since the pointer is where the press was released
+    expect(button.shownState) == .normal
+  }
+
+  func test_pointer_pressThatTheButtonForgot_isReleasedOffTheButton() {
+    let forgets: [(name: String, forget: (TestButton) -> Void)] = [
+      ("a key equivalent's press ended", { button in
+        button.pressKeyEquivalent()
+        button.clock.advance(by: 1)
+      }),
+      ("the view was reused", { $0.reuseView() }),
+    ]
+    for forget in forgets {
+      // given: a button under the pointer, with a press that it forgot while the mouse button is still held
+      let button = TestButton(.plain)
+      button.hover(true)
+      button.press(.began)
+      forget.forget(button)
+
+      // when: the press moves off the button, and is released there
+      button.press(.changed, at: TestButton.pointOffButton)
+      button.press(.ended, at: TestButton.pointOffButton)
+
+      // then: the button shows its normal state, since the pointer is where the press was released
+      expect(button.shownState, forget.name) == .normal
+    }
   }
 
   func test_pointer_selected() {
