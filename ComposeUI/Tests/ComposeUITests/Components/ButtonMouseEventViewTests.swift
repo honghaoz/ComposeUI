@@ -587,6 +587,32 @@ class ButtonMouseEventViewTests: XCTestCase {
     expect(button.tapCount) == 0
   }
 
+  func test_doubleClick_throughAViewThatStopsTakingClicks() throws {
+    // given: a button that was clicked through a view over it, which takes no clicks from then on
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let cover = ClickThroughView(frame: button.view.frame)
+    try button.view.superview.unwrap().addSubview(cover)
+    let mouse = try makeMouse(on: button.view)
+    mouse.down()
+    mouse.up(at: mouse.onButton)
+    expect(button.tapCount) == 1
+    cover.ignoreHitTest = true
+    expect(mouse.clickedView) !== cover
+
+    // when: the mouse goes down again, as the second click of a double click, which AppKit sends to the same view
+    mouse.down(clickCount: 2)
+
+    // then: the button shows the press
+    expect(button.shownState) == .pressed
+
+    // when: the mouse is released off the button
+    mouse.up(at: mouse.offButton)
+
+    // then: the press ends without a tap
+    expect(button.shownState) == .normal
+    expect(button.tapCount) == 1
+  }
+
   func test_click_throughAViewThatTakesTheRelease() throws {
     for isInAnotherWindow in [false, true] {
       // given: a button with the mouse down on it, through a view that tracks the mouse itself until the release
