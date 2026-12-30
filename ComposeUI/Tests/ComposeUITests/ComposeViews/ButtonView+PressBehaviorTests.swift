@@ -1522,8 +1522,8 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.clock.advance(by: 0.05)
     let outcome = button.outcome { button.press(.ended) }
 
-    // then: the release taps the button too, and the pressed state ends with the key's press
-    expect(outcome) == "pressed, tap | +0.05s normal"
+    // then: the release taps the button too, and the pressed state ends with it, as with any tap
+    expect(outcome) == "normal, tap"
     expect(button.tapCount) == 2
   }
 
@@ -1550,7 +1550,7 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     let outcome = button.outcome { button.press(.ended) }
 
     // then: the taps are a double tap, and the key tapped on its own
-    expect(outcome) == "pressed, double tap | +0.1s normal"
+    expect(outcome) == "normal, double tap"
     expect(button.tapCount) == 3
   }
 

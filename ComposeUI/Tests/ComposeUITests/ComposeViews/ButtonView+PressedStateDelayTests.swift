@@ -490,6 +490,21 @@ final class ButtonView_PressedStateDelayTests: XCTestCase {
     }
   }
 
+  func test_heldKeyEquivalent_isAsWithoutADelay() {
+    for delay in [nil, 2] as [TimeInterval?] {
+      // given: a button with a delay or without one, which shows its pressed state for a key equivalent
+      let button = TestButton(.plain, pressedStateDelay: delay)
+      button.pressKeyEquivalent()
+      button.clock.advance(by: 0.06)
+
+      // when: the key's next event comes
+      let outcome = button.outcome { button.pressKeyEquivalent(isARepeat: true) }
+
+      // then: the button shows its pressed state for 0.1 seconds from that event, whatever it showed before
+      expect(outcome, "\(String(describing: delay))") == "pressed, tap | +0.1s normal"
+    }
+  }
+
   func test_keyEquivalentAndAccessibilityPress_areAsWithoutADelay() {
     let inputs: [(name: String, send: (TestButton) -> Void)] = [
       ("key equivalent", { $0.pressKeyEquivalent() }),

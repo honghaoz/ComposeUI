@@ -197,15 +197,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
   }
 
-  #if canImport(AppKit)
-  /// The work that ends the pressed state of a key equivalent, while the button shows it.
-  private var keyPress: ScheduledWork? {
-    didSet {
-      oldValue?.cancel()
-    }
-  }
-  #endif
-
   /// The content of the button.
   override public final var content: ComposeContent {
     makeButtonContent?(shownState, self) ?? Empty()
@@ -597,15 +588,11 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     triggerHapticFeedback()
   }
 
-  /// Ends the press, the tap that waits for a second press, the pressed state kept after a tap and the one of a key
-  /// equivalent.
+  /// Ends the press, the tap that waits for a second press and the pressed state kept after a tap.
   ///
   /// Used when the view starts showing another button, which is configured next, and when the button is disabled.
   func resetInput() {
     keptPressedState = nil
-    #if canImport(AppKit)
-    keyPress = nil
-    #endif
     phase = .idle
     updateShownState(refreshesNow: false)
   }
@@ -637,7 +624,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   private var stateToShow: ButtonState {
     if !isEnabled {
       return .disabled
-    } else if isPressShown || keptPressedState != nil || isKeyDown {
+    } else if isPressShown || keptPressedState != nil {
       return .pressed
     } else if isSelected {
       return .selected
@@ -679,8 +666,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     shownState = state
     if state == .pressed {
       pressedStateShowTime = scheduler.now
-      // a press that waits to show stops waiting, since the button would blink if a key's pressed state ended before the
-      // press showed its own
+      // a press that waits to show stops waiting, since the button would blink if the pressed state of a key ended before
+      // the press showed its own
       endShowWait()
     }
     if refreshesNow {
@@ -697,16 +684,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
     press.showWait = nil
     phase = .pressing(press)
-  }
-
-  /// Whether the button shows the pressed state of a key equivalent.
-  private var isKeyDown: Bool {
-    #if canImport(AppKit)
-    return keyPress != nil
-    #endif
-    #if canImport(UIKit)
-    return false
-    #endif
   }
 
   /// Whether the button keeps showing `.pressed` after a tap.
@@ -743,15 +720,15 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// Keeps the pressed state for `pressedStateDurationAfterTap` from now, or ends it if the button doesn't keep it.
   ///
   /// With `pressedStateDelay`, the pressed state is kept also without the duration, until it showed long enough to be seen.
-  private func keepPressedStateAfterTap() {
-    let duration: TimeInterval
+  ///
+  /// - Parameter minimumDuration: The least time to keep it, also when the button doesn't keep it otherwise.
+  private func keepPressedStateAfterTap(atLeast minimumDuration: TimeInterval = 0) {
+    var duration = minimumDuration
     if let pressedStateDurationAfterTap, pressedStateDurationAfterTap > 0 {
-      duration = pressedStateDurationAfterTap
+      duration = max(duration, pressedStateDurationAfterTap)
     } else if (pressedStateDelay ?? 0) > 0, press?.isOnButton == true || shownState == .pressed {
       let shownDuration = shownState == .pressed ? scheduler.now - pressedStateShowTime : 0
-      duration = Constants.briefPressedStateDuration - shownDuration
-    } else {
-      duration = 0
+      duration = max(duration, Constants.briefPressedStateDuration - shownDuration)
     }
     guard duration > 0 else {
       keptPressedState = nil
@@ -856,15 +833,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       return super.performKeyEquivalent(with: event)
     }
 
-    // the next event of a held key replaces the work, so the button shows one pressed state until after the last event
-    keyPress = scheduler.schedule(after: Constants.briefPressedStateDuration) { [weak self] in
-      guard let self else {
-        return
-      }
-      self.keyPress = nil
-      self.updateShownState()
-    }
-    tapWithoutPress()
+    // there's no press to show, so the tap keeps the pressed state long enough to be seen
+    tapWithoutPress(keepingPressedStateAtLeast: Constants.briefPressedStateDuration)
 
     return true
   }
@@ -872,8 +842,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// Calls the tap handler for an input that isn't the mouse's, such as a key equivalent.
   ///
   /// A press of the mouse and a tap that waits for a second press go on, since the input isn't a part of them.
-  private func tapWithoutPress() {
-    keepPressedStateAfterTap()
+  ///
+  /// - Parameter minimumDuration: The least time that the button shows its pressed state from now on.
+  private func tapWithoutPress(keepingPressedStateAtLeast minimumDuration: TimeInterval = 0) {
+    keepPressedStateAfterTap(atLeast: minimumDuration)
     updateShownState()
     onTap?()
   }
