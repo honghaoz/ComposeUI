@@ -46,53 +46,94 @@ public enum ButtonState: Hashable {
 /// A button view.
 open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
-  /// Where a press is, as a button was last told.
-  private enum Press {
+  /// What the button does with the user's presses.
+  private enum Phase {
 
-    /// No press is down.
-    case notDown
+    /// No press is down, and no tap waits.
+    case idle
 
-    /// A press is down on the button.
-    case downOnButton
+    /// A press is down, on the button or off it.
+    case pressing(Press)
 
-    /// A press is down, and moved off the button.
-    case downOffButton
+    /// A press was released, and its tap waits for a second press, which would make them a double tap.
+    case tapWaiting(ScheduledWork)
 
-    /// Whether a press is down, on the button or off it.
-    var isDown: Bool {
+    /// The work that is scheduled for the phase.
+    var waits: [ScheduledWork] {
       switch self {
-      case .notDown:
-        return false
-      case .downOnButton,
-           .downOffButton:
-        return true
+      case .idle:
+        return []
+      case .pressing(let press):
+        return press.waits
+      case .tapWaiting(let wait):
+        return [wait]
       }
     }
   }
 
-  /// Where the press is, as the button was last told.
-  private var press: Press = .notDown
+  /// A press that is down.
+  private struct Press {
 
-  /// The state from the user's input, such as a press or a hover.
-  ///
-  /// The content shows `shownState`, which also takes in the selection, the wait before a press shows and the pressed
-  /// state kept after a tap.
-  private var buttonState: ButtonState {
-    switch press {
-    case .notDown:
-      return pointerState
-    case .downOnButton:
-      return .pressed
-    case .downOffButton:
-      // the pointer is where the press is, off the button, whatever its last hover event told
-      return .normal
+    /// What the release of a press is.
+    enum Kind {
+
+      /// A tap.
+      case single
+
+      /// A tap that waits for a second press, while the wait that began with the press runs.
+      case first(ScheduledWork)
+
+      /// A double tap.
+      case second
+    }
+
+    /// What the release is.
+    var kind: Kind
+
+    /// Whether the press is on the button, or moved off it.
+    var isOnButton: Bool
+
+    /// The work that shows the press, while it waits to show.
+    var showWait: ScheduledWork?
+
+    /// The work that is scheduled for the press.
+    var waits: [ScheduledWork] {
+      switch kind {
+      case .first(let wait):
+        return [wait, showWait].compactMap(\.self)
+      case .single,
+           .second:
+        return [showWait].compactMap(\.self)
+      }
+    }
+  }
+
+  /// What the button does with the user's presses.
+  private var phase: Phase = .idle {
+    didSet {
+      // a wait ends with its phase, unless the next phase goes on with it
+      let waits = phase.waits
+      for wait in oldValue.waits where !waits.contains(where: { $0 === wait }) {
+        wait.cancel()
+      }
+    }
+  }
+
+  /// The press that is down, if one is.
+  private var press: Press? {
+    switch phase {
+    case .pressing(let press):
+      return press
+    case .idle,
+         .tapWaiting:
+      return nil
     }
   }
 
   /// The state that the content shows.
   ///
-  /// It's updated once after each change to the input, the selection, the wait before a press shows or the pressed state
-  /// kept after a tap, so the content never shows a state between the changes.
+  /// It's `stateToShow` as of the last update. It's updated once after each change to what that depends on, so the content
+  /// never shows a state between the changes.
   private var shownState: ButtonState = .normal
 
   /// The time when `shownState` last became `.pressed`.
@@ -148,13 +189,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// Runs the button's delayed work.
   private let scheduler = MainQueueScheduler()
   #endif
-
-  /// The work that shows a press, while the press waits to show.
-  private var pressedStateWait: ScheduledWork? {
-    didSet {
-      oldValue?.cancel()
-    }
-  }
 
   /// The work that ends the pressed state kept after a tap, while the button keeps it.
   private var keptPressedState: ScheduledWork? {
@@ -313,34 +347,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   ///
   ///  First up is before the double-tap delay, and second down comes in time, then it's a double tap
 
-  /// Where a button is in telling a tap from a double tap.
-  private enum DoubleTapPhase {
-
-    /// No press is being told apart.
-    case idle
-
-    /// A first press went down, and the wait for a second press runs.
-    case firstPress(wait: ScheduledWork)
-
-    /// The first press was released during the wait, and its tap waits for the rest of it.
-    case tapWaiting(wait: ScheduledWork)
-
-    /// A press went down during the wait, so its release is a double tap.
-    case secondPress
-
-    /// The wait for a second press, while it runs.
-    var wait: ScheduledWork? {
-      switch self {
-      case .firstPress(let wait),
-           .tapWaiting(let wait):
-        return wait
-      case .idle,
-           .secondPress:
-        return nil
-      }
-    }
-  }
-
   /// Whether the button tells a double tap from a tap.
   ///
   /// A button that keeps its pressed state after a tap doesn't: it stays pressed after the first tap, as a button that
@@ -349,22 +355,13 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     onDoubleTap != nil && !keepsPressedStateAfterTap
   }
 
-  /// Where the button is in telling a tap from a double tap.
-  private var doubleTapPhase: DoubleTapPhase = .idle {
-    didSet {
-      // a wait ends with its phase, unless the next phase goes on with it
-      if let wait = oldValue.wait, wait !== doubleTapPhase.wait {
-        wait.cancel()
-      }
-    }
-  }
-
   #if canImport(UIKit)
   @objc private func handlePress() {
     _handlePress(with: pressGestureRecognizer)
   }
   #endif
 
+  /// Tells the button what its press does, unless the press isn't for the button.
   private func _handlePress(with pressGestureRecognizer: ButtonPressGestureRecognizerType) {
     switch pressGestureRecognizer.state {
     case .possible:
@@ -382,37 +379,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
         return
       }
       #endif
-
-      if detectsDoubleTap {
-        switch doubleTapPhase {
-        case .idle,
-             .firstPress:
-          // no tap waits, so this is the first down, also when a first press goes down again without having ended
-          doubleTapPhase = .firstPress(wait: makeDoubleTapWait())
-        case .tapWaiting:
-          // a tap waits, so this down is before the end of its wait: the press is the second one of a double tap
-          doubleTapPhase = .secondPress
-        case .secondPress:
-          // a second press that goes down again stays one
-          break
-        }
-      } else {
-        // the settings can change in the middle of a double tap, which is rare, so the double tap just ends and a tap
-        // that waits is dropped, at the next press instead of when the settings change, since a `ButtonNode` clears
-        // the handler for a moment in each refresh
-        doubleTapPhase = .idle
-      }
-
-      // a button that already shows a pressed state keeps showing it, since a wait would make it blink
-      pressedStateWait = shownState == .pressed ? nil : makePressedStateWait()
-      // a new press shows itself, so the pressed state kept after an earlier tap ends
-      keptPressedState = nil
-      press = .downOnButton
-      updateShownState()
-
-      #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
-      hapticFeedbackGenerator?.prepare()
-      #endif
+      pressBegan()
 
     case .changed:
       #if canImport(UIKit)
@@ -423,77 +390,30 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
         return
       }
       #endif
-
-      let point = pressGestureRecognizer.location(in: self)
-      let isOnButton = bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
-      #if canImport(AppKit)
-      movePointer(withPressOnButton: isOnButton)
-      #endif
-      guard press.isDown else {
-        // the button refused this press or forgot it, as when its view was reused during it, so it isn't the button's
-        return
-      }
-
-      press = isOnButton ? .downOnButton : .downOffButton
-      updateShownState()
+      pressMoved(isOnButton: isOnButton(pressGestureRecognizer))
 
     case .ended:
       #if canImport(UIKit)
       guard !isTouchTakenByViewAround else {
-        endFailedPress()
+        pressFailed()
         return
       }
       #endif
-
-      let point = pressGestureRecognizer.location(in: self)
-      let isOnButton = bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
-      #if canImport(AppKit)
-      movePointer(withPressOnButton: isOnButton)
-      #endif
-      guard press.isDown else {
-        // as with a move, the press isn't the button's, so its release isn't a tap
-        return
-      }
-      guard isOnButton else {
-        // press ended outside the button bounds
-        endFailedPress()
-        return
-      }
-
-      if detectsDoubleTap {
-        // double tap mode
-        switch doubleTapPhase {
-        case .secondPress:
-          // this is the second up, trigger double tap action
-          keepPressedStateAfterTap()
-          reset()
-          triggerHapticFeedback()
-          onDoubleTap?()
-        case .firstPress(let wait),
-             .tapWaiting(let wait):
-          // a wait runs, so the first up is before its end: the tap waits for the rest of it
-          doubleTapPhase = .tapWaiting(wait: wait)
-          keepPressedStateAfterTap()
-          pressedStateWait = nil
-          press = .notDown
-          updateShownState()
-        case .idle:
-          // no wait runs, so the first up is after its end
-          // we can trigger the single tap action directly
-          tap()
-        }
-      } else {
-        // single tap mode
-        tap()
-      }
+      pressReleased(isOnButton: isOnButton(pressGestureRecognizer))
 
     case .cancelled,
          .failed:
-      endFailedPress()
+      pressFailed()
 
     @unknown default:
-      endFailedPress()
+      pressFailed()
     }
+  }
+
+  /// Returns whether a press is on the button, or near enough to it for a touch.
+  private func isOnButton(_ pressGestureRecognizer: ButtonPressGestureRecognizerType) -> Bool {
+    let point = pressGestureRecognizer.location(in: self)
+    return bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
   }
 
   #if canImport(UIKit)
@@ -530,27 +450,164 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
   #endif
 
-  /// Ends a press that isn't a tap: one released off the button, or cancelled.
-  private func endFailedPress() {
-    guard press.isDown else {
+  // MARK: - Press
+
+  /// A press goes down on the button.
+  private func pressBegan() {
+    let kind: Press.Kind
+    if detectsDoubleTap {
+      switch phase {
+      case .idle:
+        kind = .first(makeSecondPressWait())
+      case .tapWaiting:
+        kind = .second
+      case .pressing(let press):
+        // a press that goes down again without having ended stays a first or a second one
+        switch press.kind {
+        case .single,
+             .first:
+          kind = .first(makeSecondPressWait())
+        case .second:
+          kind = .second
+        }
+      }
+    } else {
+      // the settings can change in the middle of a double tap, which is rare, so the double tap just ends and a tap
+      // that waits is dropped, at the next press instead of when the settings change, since a `ButtonNode` clears
+      // the handler for a moment in each refresh
+      kind = .single
+    }
+
+    // a button that already shows a pressed state keeps showing it, since a wait would make it blink
+    phase = .pressing(Press(kind: kind, isOnButton: true, showWait: shownState == .pressed ? nil : makeShowWait()))
+    // a new press shows itself, so the pressed state kept after an earlier tap ends
+    keptPressedState = nil
+    updateShownState()
+
+    #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
+    hapticFeedbackGenerator?.prepare()
+    #endif
+  }
+
+  /// The press moves.
+  ///
+  /// - Parameter isOnButton: Whether the press is on the button now.
+  private func pressMoved(isOnButton: Bool) {
+    #if canImport(AppKit)
+    movePointer(withPressOnButton: isOnButton)
+    #endif
+    guard var press else {
+      // the button refused this press or forgot it, as when its view was reused during it, so it isn't the button's
+      return
+    }
+    guard press.isOnButton != isOnButton else {
+      return
+    }
+
+    press.isOnButton = isOnButton
+    phase = .pressing(press)
+    updateShownState()
+  }
+
+  /// The press is released.
+  ///
+  /// - Parameter isOnButton: Whether the press is on the button now.
+  private func pressReleased(isOnButton: Bool) {
+    #if canImport(AppKit)
+    movePointer(withPressOnButton: isOnButton)
+    #endif
+    guard let press else {
+      // as with a move, the press isn't the button's, so its release isn't a tap
+      return
+    }
+    guard isOnButton else {
+      pressFailed()
+      return
+    }
+
+    switch press.kind {
+    case .second where detectsDoubleTap:
+      finishPress()
+      onDoubleTap?()
+    case .first(let wait) where detectsDoubleTap:
+      // the tap waits for the rest of the wait
+      keepPressedStateAfterTap()
+      phase = .tapWaiting(wait)
+      updateShownState()
+    case .single,
+         .first,
+         .second:
+      finishPress()
+      onTap?()
+    }
+  }
+
+  /// The press ends without a tap: it's released off the button, or cancelled.
+  private func pressFailed() {
+    guard let press else {
       // a touch that the button refused, as on a scrolling scroll view, is cancelled too, but it was no press, so a tap
       // that waits goes on waiting
       return
     }
 
-    switch doubleTapPhase {
-    case .secondPress:
-      // this press failed, so it ends without the pressed state that `tap()` keeps for a press that ends as a tap
-      reset()
+    // the press ends without the pressed state that `finishPress()` keeps for a tap
+    phase = .idle
+    updateShownState()
+
+    switch press.kind {
+    case .single,
+         .first:
+      break
+    case .second:
       // the double tap didn't happen, so the first press is a tap after all, called now as the system's tap
       // recognizers do, instead of dropped
       triggerHapticFeedback()
       onTap?()
-    case .idle,
-         .firstPress,
-         .tapWaiting:
-      reset()
     }
+  }
+
+  /// The wait for a second press ends without one.
+  private func secondPressWaitEnded() {
+    switch phase {
+    case .tapWaiting:
+      // the pressed state is kept for its own duration from here
+      finishPress()
+      onTap?()
+    case .pressing(var press):
+      switch press.kind {
+      case .first:
+        // the press is still down, so its release is a tap at once
+        press.kind = .single
+        phase = .pressing(press)
+      case .single,
+           .second:
+        ComposeUI.assertFailure("the wait for a second press ended during a press that isn't a first one")
+      }
+    case .idle:
+      ComposeUI.assertFailure("the wait for a second press ended without a press")
+    }
+  }
+
+  /// Ends the press, or the tap that waits, before its handler is called.
+  private func finishPress() {
+    // the pressed state is kept before the press ends, so the content keeps showing it without a refresh
+    keepPressedStateAfterTap()
+    phase = .idle
+    updateShownState()
+    triggerHapticFeedback()
+  }
+
+  /// Ends the press, the tap that waits for a second press, the pressed state kept after a tap and the one of a key
+  /// equivalent.
+  ///
+  /// Used when the view starts showing another button, which is configured next, and when the button is disabled.
+  func resetInput() {
+    keptPressedState = nil
+    #if canImport(AppKit)
+    keyPress = nil
+    #endif
+    phase = .idle
+    updateShownState(refreshesNow: false)
   }
 
   #if canImport(AppKit)
@@ -566,79 +623,55 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       return
     }
 
-    switch press {
-    case .notDown,
-         .downOffButton:
+    // a press that stays on the button didn't take the pointer off it, so what AppKit told of the pointer stands
+    if press?.isOnButton != true {
       // the pointer is back with the press, also with one that the button forgot while it was off the button
       mouseEventView.isHovering = true
-    case .downOnButton:
-      // the press didn't take the pointer off the button, so what AppKit told of the pointer stands
-      break
     }
   }
   #endif
 
-  /// Calls the tap handler, after a press that ends as a tap.
-  private func tap() {
-    // the pressed state is kept before the press ends, so the content keeps showing it without a refresh
-    keepPressedStateAfterTap()
-    reset()
-    triggerHapticFeedback()
-    onTap?()
+  // MARK: - Shown State
+
+  /// The state that the button should show now.
+  private var stateToShow: ButtonState {
+    if !isEnabled {
+      return .disabled
+    } else if isPressShown || keptPressedState != nil || isKeyDown {
+      return .pressed
+    } else if isSelected {
+      return .selected
+    } else if isHovered {
+      return .hovered
+    } else {
+      return .normal
+    }
   }
 
-  /// Ends the press.
-  ///
-  /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
-  private func reset(refreshesNow: Bool = true) {
-    press = .notDown
-    pressedStateWait = nil
-    doubleTapPhase = .idle
-
-    updateShownState(refreshesNow: refreshesNow)
+  /// Whether a press is on the button, and doesn't wait to show.
+  private var isPressShown: Bool {
+    guard let press else {
+      return false
+    }
+    return press.isOnButton && press.showWait == nil
   }
 
-  /// Ends the press, the tap that waits for a double tap, the pressed state kept after a tap and the presses of a key
-  /// equivalent.
-  ///
-  /// Used when the view starts showing another button, which is configured next, and when the button is disabled.
-  func resetInput() {
-    keptPressedState = nil
+  /// Whether the pointer is on the button.
+  private var isHovered: Bool {
     #if canImport(AppKit)
-    keyPress = nil
-    #endif
-    reset(refreshesNow: false)
-  }
-
-  /// The state from the pointer alone: `.hovered` with the pointer on the button, or `.normal`.
-  private var pointerState: ButtonState {
-    #if canImport(AppKit)
-    return mouseEventView.isHovering ? .hovered : .normal
+    // during a press, the pointer is off the button with the press, whatever its last hover event told
+    return mouseEventView.isHovering && press?.isOnButton != false
     #endif
     #if canImport(UIKit)
-    return .normal
+    return false
     #endif
   }
-
-  // MARK: - Shown State
 
   /// Updates the state that the content shows.
   ///
   /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
   private func updateShownState(refreshesNow: Bool = true) {
-    let state: ButtonState
-    if !isEnabled {
-      state = .disabled
-    } else if keptPressedState != nil || isKeyDown || (buttonState == .pressed && pressedStateWait == nil) {
-      state = .pressed
-    } else if isSelected {
-      state = .selected
-    } else if buttonState == .pressed {
-      // the press waits to show
-      state = pointerState
-    } else {
-      state = buttonState
-    }
+    let state = stateToShow
     guard state != shownState else {
       return
     }
@@ -648,13 +681,22 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       pressedStateShowTime = scheduler.now
       // a press that waits to show stops waiting, since the button would blink if a key's pressed state ended before the
       // press showed its own
-      pressedStateWait = nil
+      endShowWait()
     }
     if refreshesNow {
       refresh()
     } else {
       setNeedsRefresh()
     }
+  }
+
+  /// Ends the wait before the press shows, if it runs.
+  private func endShowWait() {
+    guard var press, press.showWait != nil else {
+      return
+    }
+    press.showWait = nil
+    phase = .pressing(press)
   }
 
   /// Whether the button shows the pressed state of a key equivalent.
@@ -673,18 +715,18 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
 
   /// Starts the wait before a press shows, if the button has one.
-  private func makePressedStateWait() -> ScheduledWork? {
+  private func makeShowWait() -> ScheduledWork? {
     guard let delay = pressedStateDelay, delay > 0 else {
       return nil
     }
 
     return scheduler.schedule(after: delay) { [weak self] in
-      self?.endPressedStateWait()
+      self?.showWaitEnded()
     }
   }
 
   /// Shows the press that waits to show, if it's still on the button.
-  private func endPressedStateWait() {
+  private func showWaitEnded() {
     #if canImport(UIKit)
     guard !isOnScrollingScrollView, !isTouchTakenByViewAround else {
       // the scroll or drag can begin before the press moves again, so the press is cancelled here instead of shown until
@@ -694,7 +736,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
     #endif
 
-    pressedStateWait = nil
+    endShowWait()
     updateShownState()
   }
 
@@ -705,7 +747,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     let duration: TimeInterval
     if let pressedStateDurationAfterTap, pressedStateDurationAfterTap > 0 {
       duration = pressedStateDurationAfterTap
-    } else if (pressedStateDelay ?? 0) > 0, buttonState == .pressed || shownState == .pressed {
+    } else if (pressedStateDelay ?? 0) > 0, press?.isOnButton == true || shownState == .pressed {
       let shownDuration = shownState == .pressed ? scheduler.now - pressedStateShowTime : 0
       duration = Constants.briefPressedStateDuration - shownDuration
     } else {
@@ -725,27 +767,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
   }
 
-  // MARK: - Double-tap Delay
-
   /// Starts the wait for a second press.
-  private func makeDoubleTapWait() -> ScheduledWork {
+  private func makeSecondPressWait() -> ScheduledWork {
     scheduler.schedule(after: doubleTapInterval ?? ComposeUI.Constants.defaultDoubleTapDuration) { [weak self] in
-      self?.doubleTapWaitEnded()
-    }
-  }
-
-  /// Called when the wait for a second press ends without one.
-  private func doubleTapWaitEnded() {
-    switch doubleTapPhase {
-    case .firstPress:
-      // the press is still down, so its release is a tap at once
-      doubleTapPhase = .idle
-    case .tapWaiting:
-      // the tap ends the phase, and keeps the pressed state for its own duration from here
-      tap()
-    case .idle,
-         .secondPress:
-      ComposeUI.assertFailure("the wait for a second press ended in a phase that has none: \(doubleTapPhase)")
+      self?.secondPressWaitEnded()
     }
   }
 
@@ -924,10 +949,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     fileprivate init(host: ButtonView) {
       ComposeUI.assert(Thread.isRunningXCTest, "Test namespace should only be used in test target.")
       self.host = host
-    }
-
-    var buttonState: ButtonState {
-      host.buttonState
     }
 
     var shownState: ButtonState {

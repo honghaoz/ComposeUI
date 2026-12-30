@@ -46,7 +46,7 @@ final class ButtonViewTests: XCTestCase {
     let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
 
     // then: the initial button state is normal
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
   }
 
   func test_singleTapMode_singleTap() {
@@ -83,7 +83,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the button is pressed and no tap is triggered
-    expect(buttonView.buttonTest.buttonState) == .pressed
+    expect(buttonView.buttonTest.shownState) == .pressed
     expect(tapCount) == 0
 
     // when: press up
@@ -96,7 +96,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the button returns to normal and the tap block is triggered
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
     expect(tapCount) == 1 // first up triggers the tap block
 
     // when: press down again
@@ -109,7 +109,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the button is pressed and the tap count is unchanged
-    expect(buttonView.buttonTest.buttonState) == .pressed
+    expect(buttonView.buttonTest.shownState) == .pressed
     expect(tapCount) == 1
 
     // when: press up again
@@ -122,7 +122,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the button returns to normal and the tap block is triggered again
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
     expect(tapCount) == 2 // second up triggers the tap block
   }
 
@@ -168,7 +168,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the button is pressed and no blocks are triggered
-    expect(buttonView.buttonTest.buttonState) == .pressed
+    expect(buttonView.buttonTest.shownState) == .pressed
     expect(tapCount) == 0
     expect(doubleTapCount) == 0
 
@@ -182,7 +182,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the tap block is not triggered immediately
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
     expect(tapCount) == 0 // first up does not trigger the tap block
     expect(doubleTapCount) == 0
 
@@ -233,7 +233,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the button is pressed and no blocks are triggered
-    expect(buttonView.buttonTest.buttonState) == .pressed
+    expect(buttonView.buttonTest.shownState) == .pressed
     expect(tapCount) == 0
     expect(doubleTapCount) == 0
 
@@ -247,7 +247,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the button returns to normal and no blocks are triggered yet
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
     expect(tapCount) == 0
     expect(doubleTapCount) == 0
 
@@ -261,7 +261,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the button is pressed and no blocks are triggered
-    expect(buttonView.buttonTest.buttonState) == .pressed
+    expect(buttonView.buttonTest.shownState) == .pressed
     expect(tapCount) == 0
     expect(doubleTapCount) == 0
 
@@ -275,7 +275,7 @@ final class ButtonViewTests: XCTestCase {
     #endif
 
     // then: the double tap block is triggered, not the tap block
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
     expect(tapCount) == 0
     expect(doubleTapCount) == 1 // second up triggers the double tap block
   }
@@ -307,7 +307,6 @@ final class ButtonViewTests: XCTestCase {
 
     // then: it shows the selected state again at once
     expect(shownColor(of: buttonView)) == Constants.selectedColor.cgColor
-    expect(buttonView.buttonTest.buttonState) == .normal
 
     // when: deselect it
     buttonView.isSelected = false
@@ -398,7 +397,6 @@ final class ButtonViewTests: XCTestCase {
 
     // then: the tap is called, and the button keeps showing the pressed state without showing another state in between
     expect(tapCount) == 1
-    expect(buttonView.buttonTest.buttonState) == .normal
     expect(shownColor(of: buttonView)) == Constants.pressedColor.cgColor
     expect(states.filter { $0 == .pressed }.count) == 1
 
