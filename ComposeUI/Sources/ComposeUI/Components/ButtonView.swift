@@ -196,7 +196,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   private lazy var mouseEventView = ButtonMouseEventView()
   #endif
   #if canImport(UIKit)
-  private lazy var pressGestureRecognizer = PressGestureRecognizer()
+  private lazy var pressGestureRecognizer = ButtonPressGestureRecognizer()
   #endif
 
   override public init(frame: CGRect) {
@@ -497,32 +497,36 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
 
   #if canImport(UIKit)
-  /// Whether a gesture of a view around the button has taken the touch, such as a pan that moves that view.
+  /// Whether a gesture of a view around the button has taken the press's touch, such as a pan that moves that view.
   private var isTouchTakenByViewAround: Bool {
     #if os(tvOS)
     // a press of the remote isn't a touch
     return false
     #else
-    var parent = superview
-    while let view = parent {
+    let gestureRecognizers = pressGestureRecognizer.touch?.gestureRecognizers ?? []
+    return gestureRecognizers.contains { gestureRecognizer in
       // a button around this one follows the same touch without taking it
-      let outerPress = (view as? ButtonView)?.pressGestureRecognizer
-      for gestureRecognizer in view.gestureRecognizers ?? [] where gestureRecognizer !== outerPress {
-        switch gestureRecognizer.state {
-        case .began,
-             .changed:
-          // as UIKit, which cancels the touches of the views in the view unless the gesture recognizer turns that off
-          if gestureRecognizer.cancelsTouchesInView {
-            return true
-          }
-        default:
-          break
-        }
+      guard !(gestureRecognizer is ButtonPressGestureRecognizer), isInside(viewOf: gestureRecognizer) else {
+        return false
       }
-      parent = view.superview
+      switch gestureRecognizer.state {
+      case .began,
+           .changed:
+        // as UIKit, which cancels the touches of the views in the view unless the gesture recognizer turns that off
+        return gestureRecognizer.cancelsTouchesInView
+      default:
+        return false
+      }
     }
-    return false
     #endif
+  }
+
+  /// Returns whether a gesture recognizer is of a view around the button.
+  private func isInside(viewOf gestureRecognizer: GestureRecognizer) -> Bool {
+    guard let view = gestureRecognizer.view else {
+      return false
+    }
+    return view !== self && isDescendant(of: view)
   }
   #endif
 
@@ -682,8 +686,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// Shows the press that waits to show, if it's still on the button.
   private func endPressedStateWait() {
     #if canImport(UIKit)
-    guard !isOnScrollingScrollView else {
-      // the scroll can begin before the press moves again, so the press is cancelled here instead of shown until then
+    guard !isOnScrollingScrollView, !isTouchTakenByViewAround else {
+      // the scroll or drag can begin before the press moves again, so the press is cancelled here instead of shown until
+      // then
       pressGestureRecognizer.cancel()
       return
     }
@@ -760,10 +765,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// Returns whether a gesture recognizer is for a single tap with one finger on a view around the button, which a
   /// `UIButton` keeps from recognizing its taps.
   private func isTapOfViewAround(_ gestureRecognizer: GestureRecognizer) -> Bool {
-    guard let tap = gestureRecognizer as? UITapGestureRecognizer, let view = tap.view else {
+    guard let tap = gestureRecognizer as? UITapGestureRecognizer else {
       return false
     }
-    return tap.numberOfTapsRequired == 1 && tap.numberOfTouchesRequired == 1 && view !== self && isDescendant(of: view)
+    return tap.numberOfTapsRequired == 1 && tap.numberOfTouchesRequired == 1 && isInside(viewOf: tap)
   }
   #endif
 
@@ -956,7 +961,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #endif
 
     #if canImport(UIKit)
-    var pressGestureRecognizer: PressGestureRecognizer {
+    var pressGestureRecognizer: ButtonPressGestureRecognizer {
       host.pressGestureRecognizer
     }
 
@@ -999,6 +1004,28 @@ protocol ButtonPressGestureRecognizerType {
 }
 
 extension PressGestureRecognizer: ButtonPressGestureRecognizerType {}
+
+#if canImport(UIKit)
+/// The gesture recognizer of a button's press, which tells the touch that it follows.
+final class ButtonPressGestureRecognizer: PressGestureRecognizer {
+
+  /// The touch of the press, or `nil` when no press is down.
+  weak var touch: UITouch?
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    // a second finger on the button isn't the press's
+    if touch == nil {
+      touch = touches.first
+    }
+    super.touchesBegan(touches, with: event)
+  }
+
+  override func reset() {
+    super.reset()
+    touch = nil
+  }
+}
+#endif
 
 #if canImport(AppKit) && DEBUG
 /// A mock press gesture recognizer, whose press is at a point that a test sets.

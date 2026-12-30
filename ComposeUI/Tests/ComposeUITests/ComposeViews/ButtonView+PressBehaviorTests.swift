@@ -328,6 +328,8 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
           parent.addSubview(button.view)
           (isParent ? parent : outerView).addGestureRecognizer(pan)
           let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
+          let touch = MockTouch(of: [button.view.buttonTest.pressGestureRecognizer, pan])
+          button.view.buttonTest.pressGestureRecognizer.touch = touch
           button.press(.began)
 
           // when: the press moves, before the pan begins
@@ -363,6 +365,8 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
       let parent = UIView()
       parent.addSubview(button.view)
       parent.addGestureRecognizer(pan)
+      let touch = MockTouch(of: [pan])
+      button.view.buttonTest.pressGestureRecognizer.touch = touch
       button.press(.began)
 
       // when: the pan takes the touch, and the press is released without a move in between
@@ -381,6 +385,8 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     parent.addGestureRecognizer(pan)
     button.press(.began)
     button.press(.ended)
+    let touch = MockTouch(of: [pan])
+    button.view.buttonTest.pressGestureRecognizer.touch = touch
     button.press(.began)
 
     // when: the pan takes the touch, and the press is released
@@ -393,17 +399,13 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
   }
 
   func test_gesture_thatLeavesTheButtonItsTouch() {
-    let cases: [(name: String, state: GestureRecognizer.State, cancelsTouches: Bool, view: (UIView, TestButton) -> UIView)] = [
-      ("pan that doesn't cancel touches", .changed, false, { parent, _ in parent }),
-      ("pan that hasn't begun", .possible, true, { parent, _ in parent }),
-      ("pan that ended", .ended, true, { parent, _ in parent }),
-      ("pan that failed", .failed, true, { parent, _ in parent }),
-      ("pan of the button", .changed, true, { _, button in button.view }),
-      ("pan of a view next to the button", .changed, true, { parent, _ in
-        let sibling = UIView()
-        parent.addSubview(sibling)
-        return sibling
-      }),
+    let cases: [(name: String, state: GestureRecognizer.State, cancelsTouches: Bool, hasTouch: Bool, isOfButton: Bool)] = [
+      ("pan that doesn't cancel touches", .changed, false, true, false),
+      ("pan that hasn't begun", .possible, true, true, false),
+      ("pan that ended", .ended, true, true, false),
+      ("pan that failed", .failed, true, true, false),
+      ("pan of another finger", .changed, true, false, false),
+      ("pan of the button", .changed, true, true, true),
     ]
     for testCase in cases {
       // given: a button with a press down, and a pan
@@ -412,7 +414,9 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
       parent.addSubview(button.view)
       let (pan, setPanState) = makePan()
       pan.cancelsTouchesInView = testCase.cancelsTouches
-      testCase.view(parent, button).addGestureRecognizer(pan)
+      (testCase.isOfButton ? button.view : parent).addGestureRecognizer(pan)
+      let touch = MockTouch(of: testCase.hasTouch ? [pan] : [])
+      button.view.buttonTest.pressGestureRecognizer.touch = touch
       let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
       button.press(.began)
 
@@ -433,6 +437,8 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     let button = TestButton(.plain)
     outerButton.view.addSubview(button.view)
     let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
+    let touch = MockTouch(of: [outerButton.view.buttonTest.pressGestureRecognizer, button.view.buttonTest.pressGestureRecognizer])
+    button.view.buttonTest.pressGestureRecognizer.touch = touch
     outerButton.press(.began)
     button.press(.began)
 
@@ -444,6 +450,47 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // then: the button is tapped, since the outer button's press doesn't take the touch
     expect(cancels.count) == 0
     expect(button.tapCount) == 1
+  }
+
+  func test_gestureOfViewAroundTheButton_takesTheTouchBeforeThePressShows() {
+    // given: a button with a press that waits to show, on a view with a pan
+    let button = TestButton(.plain, pressedStateDelay: 2)
+    let (pan, setPanState) = makePan()
+    let parent = UIView()
+    parent.addSubview(button.view)
+    parent.addGestureRecognizer(pan)
+    let touch = MockTouch(of: [pan])
+    button.view.buttonTest.pressGestureRecognizer.touch = touch
+    let cancels = GestureCancelRecorder(button.view.buttonTest.pressGestureRecognizer)
+    button.press(.began)
+
+    // when: the pan takes the touch, and the wait ends before the press moves
+    setPanState(.changed)
+    button.clock.advance(by: 2)
+
+    // then: the button cancels the press instead of showing it
+    expect(cancels.count) == 1
+    expect(button.madeStates) == []
+  }
+
+  func test_pressGestureRecognizer_touch() {
+    // given: a button's press gesture recognizer
+    let pressGestureRecognizer = ButtonPressGestureRecognizer()
+    let touch = UITouch()
+    let otherTouch = UITouch()
+
+    // when: a finger goes down, and then another one
+    pressGestureRecognizer.touchesBegan([touch], with: UIEvent())
+    pressGestureRecognizer.touchesBegan([otherTouch], with: UIEvent())
+
+    // then: the press has the touch of the first finger
+    expect(pressGestureRecognizer.touch) === touch
+
+    // when: the gesture ends, and UIKit resets the gesture recognizer for the next one
+    pressGestureRecognizer.reset()
+
+    // then: the press has no touch
+    expect(pressGestureRecognizer.touch) == nil
   }
 
   /// Makes a pan gesture recognizer with a state that the test sets.
@@ -1671,6 +1718,21 @@ private final class GestureCancelRecorder {
 
   deinit {
     observation?.invalidate()
+  }
+}
+
+/// A touch that gesture recognizers have, as the test sets.
+private final class MockTouch: UITouch {
+
+  private let mockGestureRecognizers: [UIGestureRecognizer]
+
+  init(of gestureRecognizers: [UIGestureRecognizer]) {
+    mockGestureRecognizers = gestureRecognizers
+    super.init()
+  }
+
+  override var gestureRecognizers: [UIGestureRecognizer]? {
+    mockGestureRecognizers
   }
 }
 
