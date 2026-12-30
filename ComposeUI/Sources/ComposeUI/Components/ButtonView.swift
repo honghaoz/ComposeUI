@@ -671,8 +671,25 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   // MARK: - GestureRecognizerDelegate
 
   public func gestureRecognizer(_ gestureRecognizer: GestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: GestureRecognizer) -> Bool {
-    true
+    #if canImport(UIKit) && !os(tvOS)
+    // the button's press blocks the tap, instead of `gestureRecognizerShouldBegin(_:)` refusing it as a `UIControl`
+    // does, since UIKit doesn't ask a view there once the view's own recognizer has taken the touch
+    return !isTapOfViewAround(otherGestureRecognizer)
+    #else
+    return true
+    #endif
   }
+
+  #if canImport(UIKit) && !os(tvOS)
+  /// Returns whether a gesture recognizer is for a single tap with one finger on a view around the button, which a
+  /// `UIButton` keeps from recognizing its taps.
+  private func isTapOfViewAround(_ gestureRecognizer: GestureRecognizer) -> Bool {
+    guard let tap = gestureRecognizer as? UITapGestureRecognizer, let view = tap.view else {
+      return false
+    }
+    return tap.numberOfTapsRequired == 1 && tap.numberOfTouchesRequired == 1 && view !== self && isDescendant(of: view)
+  }
+  #endif
 
   // MARK: - Haptic Feedback
 
