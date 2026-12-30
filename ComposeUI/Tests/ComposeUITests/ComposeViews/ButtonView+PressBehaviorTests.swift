@@ -1557,6 +1557,22 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     }
   }
 
+  func test_keyEquivalent_waitingTapEndsItsPressedState() {
+    // given: a button with a tap that waits 3 seconds for a second press
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+    button.press(.ended)
+    button.clock.advance(by: 2.95)
+
+    // when: a key equivalent presses the button 0.05 seconds before the wait ends
+    let outcome = button.outcome { button.pressKeyEquivalent() }
+
+    // then: the key taps at once, and its pressed state ends with the tap that waited
+    expect(outcome) == "pressed, tap | +0.05s normal, tap"
+    expect(button.tapCount) == 2
+    expect(button.doubleTapCount) == 0
+  }
+
   func test_keyEquivalent_keepsThePressedStateForTheLongerTime() {
     // how long a button keeps its pressed state after a tap, and what a key equivalent and a tap do then
     let durations: [(duration: TimeInterval, expectedKeyOutcome: String, expectedTapOutcome: String)] = [
