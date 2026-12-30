@@ -213,10 +213,6 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #endif
     #if canImport(UIKit)
     pressGestureRecognizer.minimumPressDuration = 0
-    #if !os(tvOS)
-    // the press leaves the touch to the button, so that `touchesCancelled` tells when another gesture takes it
-    pressGestureRecognizer.cancelsTouchesInView = false
-    #endif
     pressGestureRecognizer.delegate = self
     pressGestureRecognizer.addTarget(self, action: #selector(handlePress))
     addGestureRecognizer(pressGestureRecognizer)
@@ -420,8 +416,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
     case .changed:
       #if canImport(UIKit)
-      guard !isOnScrollingScrollView else {
-        // cancel the button press if the button is on a scroll view that is scrolling
+      guard !isOnScrollingScrollView, !isTouchTakenByViewAround else {
+        // cancel the button press if the button is on a scroll view that is scrolling, or on a view that another gesture
+        // moves, such as a card
         pressGestureRecognizer.cancel()
         return
       }
@@ -441,6 +438,13 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       updateShownState()
 
     case .ended:
+      #if canImport(UIKit)
+      guard !isTouchTakenByViewAround else {
+        endFailedPress()
+        return
+      }
+      #endif
+
       let point = pressGestureRecognizer.location(in: self)
       let isOnButton = bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
       #if canImport(AppKit)
@@ -492,19 +496,33 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
   }
 
-  #if canImport(UIKit) && !os(tvOS)
-  override open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-    super.touchesCancelled(touches, with: event)
-
-    switch pressGestureRecognizer.state {
-    case .began,
-         .changed:
-      // another gesture took the touch, such as a pan that moves a view around the button
-      endFailedPress()
-    default:
-      // the touch is released already, so the press ends as a tap or not by where it was released
-      break
+  #if canImport(UIKit)
+  /// Whether a gesture of a view around the button has taken the touch, such as a pan that moves that view.
+  private var isTouchTakenByViewAround: Bool {
+    #if os(tvOS)
+    // a press of the remote isn't a touch
+    return false
+    #else
+    var parent = superview
+    while let view = parent {
+      // a button around this one follows the same touch without taking it
+      let outerPress = (view as? ButtonView)?.pressGestureRecognizer
+      for gestureRecognizer in view.gestureRecognizers ?? [] where gestureRecognizer !== outerPress {
+        switch gestureRecognizer.state {
+        case .began,
+             .changed:
+          // as UIKit, which cancels the touches of the views in the view unless the gesture recognizer turns that off
+          if gestureRecognizer.cancelsTouchesInView {
+            return true
+          }
+        default:
+          break
+        }
+      }
+      parent = view.superview
     }
+    return false
+    #endif
   }
   #endif
 
