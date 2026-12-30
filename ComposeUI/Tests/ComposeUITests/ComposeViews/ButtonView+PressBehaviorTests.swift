@@ -50,8 +50,8 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     let button = TestButton(.plain)
     button.press(.began)
     #if canImport(UIKit)
-    // a touch stays a press up to 60 points off the button
-    let distance: CGFloat = 60
+    // a touch stays a press up to 70 points off the button, as with a `UIButton`
+    let distance: CGFloat = 70
     #endif
     #if canImport(AppKit)
     // a click stays a press on the button only

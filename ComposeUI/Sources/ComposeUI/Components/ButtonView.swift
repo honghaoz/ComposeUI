@@ -783,7 +783,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
     #if canImport(UIKit)
     /// The distance outside the button's bounds that the button will stay pressed.
-    static let touchExpandedDistance: CGFloat = 60
+    ///
+    /// It's the distance of a `UIButton`, which Apple doesn't document, measured on iOS 18.6 and 27.
+    static let touchExpandedDistance: CGFloat = 70
     #elseif canImport(AppKit)
     static let touchExpandedDistance: CGFloat = 0
     #endif
