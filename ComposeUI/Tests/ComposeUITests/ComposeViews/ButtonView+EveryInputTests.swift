@@ -111,7 +111,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .selected: "pressed | +0.1s selected",
         .pointerEnters: "pressed | +0.1s hovered",
         .keyEquivalent: "pressed, tap | +0.1s normal",
-        .accessibilityPress: "pressed, tap | +0.1s normal",
+        .accessibilityPress: "normal, tap",
       ],
     ]
 
@@ -301,7 +301,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .selected: "pressed | +0.1s selected",
         .pointerEnters: "pressed | +0.1s hovered",
         .keyEquivalent: "pressed, tap | +0.1s normal",
-        .accessibilityPress: "pressed, tap | +0.1s normal",
+        .accessibilityPress: "normal, tap",
       ],
     ]
 
