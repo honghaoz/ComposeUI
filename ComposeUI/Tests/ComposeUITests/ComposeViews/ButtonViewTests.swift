@@ -346,6 +346,38 @@ final class ButtonViewTests: XCTestCase {
     #endif
   }
 
+  // MARK: - Enabled
+
+  func test_isEnabled_accessibility() {
+    // given: a button view
+    let buttonView = ButtonView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    expect(buttonView.isEnabled) == true
+
+    // when: disable it
+    buttonView.isEnabled = false
+
+    // then: assistive technologies read it as a button that isn't enabled
+    #if canImport(UIKit)
+    expect(buttonView.accessibilityTraits.contains(.notEnabled)) == true
+    expect(buttonView.accessibilityTraits.contains(.button)) == true
+    #endif
+    #if canImport(AppKit)
+    expect(buttonView.isAccessibilityEnabled()) == false
+    #endif
+
+    // when: enable it
+    buttonView.isEnabled = true
+
+    // then: they read it as a button that is enabled
+    #if canImport(UIKit)
+    expect(buttonView.accessibilityTraits.contains(.notEnabled)) == false
+    expect(buttonView.accessibilityTraits.contains(.button)) == true
+    #endif
+    #if canImport(AppKit)
+    expect(buttonView.isAccessibilityEnabled()) == true
+    #endif
+  }
+
   // MARK: - Pressed State After Tap
 
   func test_pressedStateDurationAfterTap() {

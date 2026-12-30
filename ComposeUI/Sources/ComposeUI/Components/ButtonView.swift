@@ -112,6 +112,24 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
   }
 
+  /// Whether the button can be pressed.
+  ///
+  /// The default value is `true`.
+  /// A disabled button shows `.disabled`, also when it's selected, and leaves touches, clicks and key equivalents to the
+  /// views behind it. A press that is down when the button is disabled ends without a tap.
+  public var isEnabled: Bool = true {
+    didSet {
+      if isEnabled != oldValue {
+        updateAccessibilityEnabled()
+        if isEnabled {
+          updateShownState(refreshesNow: false)
+        } else {
+          resetInput()
+        }
+      }
+    }
+  }
+
   /// How long the button keeps showing `.pressed` after a tap, such as while what the tap opens animates in.
   ///
   /// The default value is `nil`, which ends the pressed state with the tap.
@@ -251,6 +269,20 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #endif
   }
 
+  // MARK: - Hit Testing
+
+  #if canImport(UIKit)
+  override open func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    isEnabled ? super.hitTest(point, with: event) : nil
+  }
+  #endif
+
+  #if canImport(AppKit)
+  override open func hitTest(_ point: NSPoint) -> NSView? {
+    isEnabled ? super.hitTest(point) : nil
+  }
+  #endif
+
   // MARK: - Gesture Handling
 
   ///  ===== Double Tap Mechanism =====
@@ -338,6 +370,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       break
 
     case .began:
+      guard isEnabled else {
+        // `hitTest` keeps touches and clicks away, but a press of the Apple TV's remote goes to the focused view
+        return
+      }
       #if canImport(UIKit)
       guard !isOnScrollingScrollView else {
         // ignore the button press if the button is on a scroll view that is decelerating
@@ -522,7 +558,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// Ends the press, the tap that waits for a double tap, the pressed state kept after a tap and the presses of a key
   /// equivalent.
   ///
-  /// Used when the view starts showing another button, which is configured next.
+  /// Used when the view starts showing another button, which is configured next, and when the button is disabled.
   func resetInput() {
     keptPressedState = nil
     #if canImport(AppKit)
@@ -549,7 +585,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
   private func updateShownState(refreshesNow: Bool = true) {
     let state: ButtonState
-    if keptPressedState != nil || isKeyDown || (buttonState == .pressed && pressedStateWait == nil) {
+    if !isEnabled {
+      state = .disabled
+    } else if keptPressedState != nil || isKeyDown || (buttonState == .pressed && pressedStateWait == nil) {
       state = .pressed
     } else if isSelected {
       state = .selected
@@ -742,7 +780,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   public var shouldPerformKeyEquivalent: ((NSEvent) -> Bool)?
 
   override open func performKeyEquivalent(with event: NSEvent) -> Bool {
-    guard let shouldPerformKeyEquivalent = shouldPerformKeyEquivalent, shouldPerformKeyEquivalent(event) else {
+    guard isEnabled, let shouldPerformKeyEquivalent = shouldPerformKeyEquivalent, shouldPerformKeyEquivalent(event) else {
       return super.performKeyEquivalent(with: event)
     }
 
@@ -787,8 +825,26 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #endif
   }
 
+  /// Tells assistive technologies whether the button is enabled.
+  private func updateAccessibilityEnabled() {
+    #if canImport(UIKit)
+    if isEnabled {
+      accessibilityTraits.remove(.notEnabled)
+    } else {
+      accessibilityTraits.insert(.notEnabled)
+    }
+    #endif
+    #if canImport(AppKit)
+    setAccessibilityEnabled(isEnabled)
+    #endif
+  }
+
   #if canImport(AppKit)
   override open func accessibilityPerformPress() -> Bool {
+    guard isEnabled else {
+      return false
+    }
+
     tapWithoutPress()
     return true
   }
@@ -983,12 +1039,11 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
       // a Control-click is a right click, so it opens the button's menu instead of pressing the button, as with an
       // `NSButton`
       NSMenu.popUpContextMenu(menu, with: event, for: button)
-      return
+    } else {
+      super.mouseDown(with: event)
+      pressLocationInWindow = event.locationInWindow
+      state = .began
     }
-
-    super.mouseDown(with: event)
-    pressLocationInWindow = event.locationInWindow
-    state = .began
   }
 
   override func mouseDragged(with event: NSEvent) {

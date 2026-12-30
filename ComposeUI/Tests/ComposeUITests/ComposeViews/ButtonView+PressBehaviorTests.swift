@@ -85,6 +85,210 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(button.shownState) == .normal
   }
 
+  // MARK: - Disabled
+
+  func test_disabled_takesNoInput() {
+    var inputs: [(name: String, send: (TestButton) -> Void)] = [
+      ("press", {
+        $0.press(.began)
+        $0.press(.ended)
+      }),
+      ("double press", {
+        for _ in 0 ..< 2 {
+          $0.press(.began)
+          $0.press(.ended)
+        }
+      }),
+      ("press that moves off the button and back", {
+        $0.press(.began)
+        $0.press(.changed, at: TestButton.pointOffButton)
+        $0.press(.changed)
+        $0.press(.ended)
+      }),
+      ("press that is cancelled", {
+        $0.press(.began)
+        $0.press(.cancelled)
+      }),
+    ]
+    #if canImport(AppKit)
+    inputs += [
+      ("pointer", { $0.hover(true) }),
+      ("key equivalent", { $0.pressKeyEquivalent() }),
+      ("accessibility press", { expect($0.view.accessibilityPerformPress()) == false }),
+    ]
+    #endif
+    for setup in TestButton.Setup.allCases {
+      for input in inputs {
+        // given: a disabled button
+        let button = TestButton(setup)
+        button.view.isEnabled = false
+        button.view.refresh(animated: false)
+
+        // when: it gets an input
+        let outcome = button.outcome { input.send(button) }
+
+        // then: it shows its disabled state all along, and calls no handler
+        expect(outcome, "\(setup), \(input.name)") == "disabled"
+        expect(button.madeStates, "\(setup), \(input.name)") == [.disabled]
+      }
+    }
+  }
+
+  func test_disabled_endsWhatTheButtonDoes() {
+    var phases: [(name: String, setup: TestButton.Setup, enter: (TestButton) -> Void)] = [
+      ("press", .plain, { $0.press(.began) }),
+      ("press off the button", .plain, {
+        $0.press(.began)
+        $0.press(.changed, at: TestButton.pointOffButton)
+      }),
+      ("pressed state kept after a tap", .keepsPressedState, {
+        $0.press(.began)
+        $0.press(.ended)
+      }),
+      ("tap that waits for a second press", .doubleTap, {
+        $0.press(.began)
+        $0.press(.ended)
+      }),
+      ("second press", .doubleTap, {
+        $0.press(.began)
+        $0.press(.ended)
+        $0.press(.began)
+      }),
+    ]
+    #if canImport(AppKit)
+    phases.append(("key equivalent's press", .plain, { $0.pressKeyEquivalent() }))
+    #endif
+    for phase in phases {
+      // given: a button in a phase
+      let button = TestButton(phase.setup)
+      phase.enter(button)
+
+      // when: the button is disabled
+      let outcome = button.outcome {
+        button.view.isEnabled = false
+        button.view.refresh(animated: false)
+      }
+
+      // then: it shows its disabled state, and calls no handler later
+      expect(outcome, phase.name) == "disabled"
+
+      // when: the button is enabled, and a press that may still be down is released
+      let enabledOutcome = button.outcome {
+        button.view.isEnabled = true
+        button.view.refresh(animated: false)
+        button.press(.ended)
+      }
+
+      // then: the release isn't a tap, since its press ended when the button was disabled
+      #if canImport(UIKit)
+      expect(enabledOutcome, phase.name) == "normal"
+      #endif
+      #if canImport(AppKit)
+      // the pointer is on the button with the release
+      expect(enabledOutcome, phase.name) == "hovered"
+      #endif
+
+      // when: the button is pressed
+      let pressOutcome = button.outcome {
+        button.press(.began)
+        button.press(.ended)
+      }
+
+      // then: it's tapped
+      expect(pressOutcome.contains("tap"), phase.name) == true
+    }
+  }
+
+  func test_disabled_showsOverTheOtherStates() {
+    // given: a selected button
+    let button = TestButton(.plain)
+    button.view.isSelected = true
+    button.view.refresh(animated: false)
+    expect(button.shownState) == .selected
+
+    // when: it's disabled
+    button.view.isEnabled = false
+
+    // then: it shows its disabled state in the next refresh
+    expect(button.shownState) == .selected
+    button.view.refresh(animated: false)
+    expect(button.shownState) == .disabled
+
+    // when: it's enabled
+    button.view.isEnabled = true
+    button.view.refresh(animated: false)
+
+    // then: it shows its selected state
+    expect(button.shownState) == .selected
+  }
+
+  func test_disabled_leavesTouchesAndClicksToTheViewBehind() {
+    // given: a button in front of another view, in a view
+    let button = TestButton(.plain)
+    let outerView = View(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    let viewBehind = View(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    outerView.addSubview(viewBehind)
+    outerView.addSubview(button.view)
+    func hitView() -> View? {
+      #if canImport(UIKit)
+      return outerView.hitTest(CGPoint(x: 50, y: 50), with: nil)
+      #endif
+      #if canImport(AppKit)
+      return outerView.hitTest(CGPoint(x: 50, y: 50))
+      #endif
+    }
+    expect(hitView()?.isDescendant(of: button.view)) == true
+
+    // when: the button is disabled
+    button.view.isEnabled = false
+
+    // then: the view behind it is hit instead
+    expect(hitView()) === viewBehind
+
+    // when: the button is enabled
+    button.view.isEnabled = true
+
+    // then: the button is hit again
+    expect(hitView()?.isDescendant(of: button.view)) == true
+  }
+
+  #if canImport(AppKit)
+  func test_disabled_keepsThePointer() {
+    // given: a disabled button
+    let button = TestButton(.plain)
+    button.view.isEnabled = false
+    button.view.refresh(animated: false)
+
+    // when: the pointer moves onto it, and it's enabled
+    button.hover(true)
+    expect(button.shownState) == .disabled
+    button.view.isEnabled = true
+    button.view.refresh(animated: false)
+
+    // then: it shows its hovered state
+    expect(button.shownState) == .hovered
+  }
+
+  func test_disabled_leavesTheKeyEquivalent() {
+    // given: a button with a key equivalent, and a key event for it
+    let button = TestButton(.plain)
+    var askedCount = 0
+    button.view.shouldPerformKeyEquivalent = { _ in
+      askedCount += 1
+      return true
+    }
+    let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0) ?? NSEvent()
+
+    // when: the button is disabled, and gets the event
+    button.view.isEnabled = false
+    let isHandled = button.view.performKeyEquivalent(with: event)
+
+    // then: it leaves the event to other views
+    expect(isHandled) == false
+    expect(askedCount) == 0
+  }
+  #endif
+
   // MARK: - Gesture Recognizers
 
   #if canImport(UIKit) && !os(tvOS)

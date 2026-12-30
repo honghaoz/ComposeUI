@@ -535,6 +535,74 @@ class ButtonNodeTests: XCTestCase {
     expect(button.pressedStateDelay) == nil
   }
 
+  func test_disabled() throws {
+    // given: a compose view with a selected button that may be disabled
+    var isDisabled = true
+    var renderedButton: ButtonView?
+    let contentView = ComposeView {
+      ButtonNode(
+        content: { state in
+          switch state {
+          case .disabled:
+            ColorNode(.gray)
+          case .selected:
+            ColorNode(.green)
+          case .normal,
+               .hovered,
+               .pressed:
+            ColorNode(.red)
+          }
+        },
+        onTap: {}
+      )
+      .selected(true)
+      .disabled(isDisabled)
+      .onUpdate { item, _ in renderedButton = item.view as? ButtonView }
+    }
+    contentView.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+
+    // when: it renders
+    contentView.refresh(animated: false)
+
+    // then: the button is disabled, and shows it
+    let button = try renderedButton.unwrap()
+    expect(button.isEnabled) == false
+    expect(renderedColor(of: button)) == Color.gray.cgColor
+
+    // when: it renders enabled, and the button refreshes, as it does next in an app
+    isDisabled = false
+    contentView.refresh(animated: false)
+    button.refresh(animated: false)
+
+    // then: the same button is enabled, and shows its selected state
+    expect(renderedButton) === button
+    expect(button.isEnabled) == true
+    expect(renderedColor(of: button)) == Color.green.cgColor
+  }
+
+  func test_disabled_measuresTheDisabledContent() {
+    // given: a button whose content has another width when it's selected and when it's disabled
+    let context = ComposeNodeLayoutContext(scaleFactor: 1)
+    let makeNode = {
+      ButtonNode(content: { state in ColorNode(.red).frame(width: state == .disabled ? 60 : (state == .selected ? 80 : 40), height: 20) }, onTap: {})
+    }
+    let cases: [(name: String, node: ButtonNode, width: CGFloat)] = [
+      ("disabled", makeNode().disabled(true), 60),
+      ("disabled, then enabled", makeNode().disabled(true).disabled(false), 40),
+      ("selected, then disabled", makeNode().selected(true).disabled(true), 60),
+      ("disabled, then selected", makeNode().disabled(true).selected(true), 60),
+      ("selected and disabled, then enabled", makeNode().selected(true).disabled(true).disabled(false), 80),
+    ]
+    for testCase in cases {
+      // when: it's laid out
+      var node = testCase.node
+      _ = node.layout(containerSize: CGSize(width: 200, height: 200), context: context)
+
+      // then: it's measured in the state that it rests in
+      expect(node.size, testCase.name) == CGSize(width: testCase.width, height: 20)
+    }
+  }
+
   func test_selected_measuresTheSelectedContent() {
     // given: a button whose content is wider when it's selected
     let context = ComposeNodeLayoutContext(scaleFactor: 1)

@@ -42,6 +42,7 @@ public struct ButtonNode: ComposeNode {
   private let onTap: () -> Void
   private var onDoubleTap: (() -> Void)?
   private var isSelected: Bool = false
+  private var isDisabled: Bool = false
   private var pressedStateDurationAfterTap: TimeInterval?
   private var pressedStateDelay: TimeInterval?
 
@@ -119,6 +120,7 @@ public struct ButtonNode: ComposeNode {
         view.configure(content: makeButtonContent, onTap: onTap)
         view.onDoubleTap = onDoubleTap
         view.isSelected = isSelected
+        view.isEnabled = !isDisabled
         view.pressedStateDurationAfterTap = pressedStateDurationAfterTap
         view.pressedStateDelay = pressedStateDelay
         #if canImport(UIKit) && !os(tvOS) && !os(visionOS)
@@ -154,9 +156,35 @@ public struct ButtonNode: ComposeNode {
     }
 
     self.isSelected = isSelected
-    // the button rests in the selected state, so it's measured in it
-    buttonNode = makeButtonContent(isSelected ? .selected : .normal, nil).asVStack()
+    buttonNode = makeButtonContent(restingState, nil).asVStack()
     return consume self
+  }
+
+  /// Set whether the button is disabled, such as a button whose action isn't available.
+  ///
+  /// A disabled button shows `.disabled`, also when it's selected, and leaves touches, clicks and key equivalents to the
+  /// views behind it.
+  ///
+  /// - Parameter isDisabled: Whether the button is disabled.
+  public consuming func disabled(_ isDisabled: Bool) -> Self {
+    guard isDisabled != self.isDisabled else {
+      return consume self
+    }
+
+    self.isDisabled = isDisabled
+    buttonNode = makeButtonContent(restingState, nil).asVStack()
+    return consume self
+  }
+
+  /// The state that the button shows without any input, which it's measured in.
+  private var restingState: ButtonState {
+    if isDisabled {
+      return .disabled
+    } else if isSelected {
+      return .selected
+    } else {
+      return .normal
+    }
   }
 
   /// Set how long the button keeps showing `.pressed` after a tap, such as while what the tap opens animates in.
