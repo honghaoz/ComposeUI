@@ -129,6 +129,18 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
       // then: only a single tap of a view around the button can't, since the tap is the button's
       expect(isAllowed, testCase.name) == testCase.isAllowed
     }
+
+    // given: another gesture recognizer with the button as its delegate, and a tap of the parent
+    let otherRecognizer = UIPanGestureRecognizer()
+    otherRecognizer.delegate = button.view
+    let parentTap = tap()
+    parent.addGestureRecognizer(parentTap)
+
+    // when: UIKit asks whether the tap can recognize along with that gesture recognizer
+    let isAllowed = otherRecognizer.delegate?.gestureRecognizer?(otherRecognizer, shouldRecognizeSimultaneouslyWith: parentTap)
+
+    // then: it can, since only the button's press blocks a tap
+    expect(isAllowed) == true
   }
   #endif
 

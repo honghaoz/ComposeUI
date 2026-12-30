@@ -674,7 +674,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #if canImport(UIKit) && !os(tvOS)
     // the button's press blocks the tap, instead of `gestureRecognizerShouldBegin(_:)` refusing it as a `UIControl`
     // does, since UIKit doesn't ask a view there once the view's own recognizer has taken the touch
-    return !isTapOfViewAround(otherGestureRecognizer)
+    return gestureRecognizer !== pressGestureRecognizer || !isTapOfViewAround(otherGestureRecognizer)
     #else
     return true
     #endif
