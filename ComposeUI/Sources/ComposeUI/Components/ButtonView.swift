@@ -956,18 +956,24 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
 
   // MARK: - Mouse Click/Drag
 
+  /// Where the press's latest event happened, in the window's coordinates.
+  private var pressLocationInWindow: CGPoint = .zero
+
   override func mouseDown(with event: NSEvent) {
     super.mouseDown(with: event)
+    pressLocationInWindow = event.locationInWindow
     state = .began
   }
 
   override func mouseDragged(with event: NSEvent) {
     super.mouseDragged(with: event)
+    pressLocationInWindow = event.locationInWindow
     state = .changed
   }
 
   override func mouseUp(with event: NSEvent) {
     super.mouseUp(with: event)
+    pressLocationInWindow = event.locationInWindow
     state = .ended
   }
 
@@ -981,23 +987,30 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
   }
 
   func location(in view: View?) -> CGPoint {
-    guard let targetView = view else {
+    guard let view, window != nil else {
       return .zero
     }
 
-    // Get the current mouse location in the window
-    guard let window = window else {
-      return .zero
-    }
-
-    let mouseLocationInWindow = window.mouseLocationOutsideOfEventStream
-
-    // convert the mouse location from window coordinates to the target view's coordinates
-    return targetView.convert(mouseLocationInWindow, from: nil)
+    // where the event happened, not where the mouse is now, since the mouse can move on before a busy app handles it
+    return view.convert(pressLocationInWindow, from: nil)
   }
 
   func cancel() {
     state = .cancelled
+  }
+
+  // MARK: - Window
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    super.viewWillMove(toWindow: newWindow)
+
+    // a move to another parent in the same window comes here too, and the press goes on there
+    if newWindow !== window {
+      // AppKit doesn't tell a view that left its window of the release or that the pointer left, so both end here, as
+      // UIKit cancels the touches of such a view
+      isHovering = false
+      cancel()
+    }
   }
 }
 #endif
