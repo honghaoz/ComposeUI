@@ -1001,12 +1001,14 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
 
   // MARK: - Window
 
-  override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    super.viewWillMove(toWindow: newWindow)
 
-    if window == nil {
-      // AppKit doesn't send the release to a view that left its window, so a press that is down ends here, as UIKit
-      // cancels the touches of such a view
+    // a move to another parent in the same window comes here too, and the press goes on there
+    if newWindow !== window {
+      // AppKit doesn't tell a view that left its window of the release or that the pointer left, so both end here, as
+      // UIKit cancels the touches of such a view
+      isHovering = false
       cancel()
     }
   }
