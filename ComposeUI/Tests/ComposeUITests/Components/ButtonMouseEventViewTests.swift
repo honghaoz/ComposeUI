@@ -497,6 +497,57 @@ class ButtonMouseEventViewTests: XCTestCase {
     expect(outerView.events) == ["right mouse down"]
   }
 
+  func test_controlClick_opensTheMenuOfTheButton() throws {
+    // given: a button in a view, each of which may have a menu, and a record of the menus that open
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let outerView = try button.view.superview.unwrap()
+    let mouseEventView = button.view.buttonTest.mouseEventView
+    let menu = NSMenu()
+    var openedMenus: [(menu: NSMenu, view: NSView)] = []
+    let open: @convention(block) (AnyObject, NSMenu, NSEvent, NSView) -> Void = { _, menu, _, view in
+      openedMenus.append((menu, view))
+    }
+    let method = try class_getClassMethod(NSMenu.self, #selector(NSMenu.popUpContextMenu(_:with:for:))).unwrap()
+    let implementation = imp_implementationWithBlock(open)
+    let originalImplementation = method_setImplementation(method, implementation)
+    defer {
+      method_setImplementation(method, originalImplementation)
+      imp_removeBlock(implementation)
+    }
+    func click(_ modifierFlags: NSEvent.ModifierFlags) {
+      let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: button.view, modifierFlags: modifierFlags)
+      mouseEventView.mouseDown(with: event)
+      mouseEventView.mouseUp(with: event)
+    }
+
+    // when: a button with a menu is clicked with the Control key down
+    button.view.menu = menu
+    click(.control)
+
+    // then: its menu opens, and the button isn't pressed
+    expect(openedMenus.count) == 1
+    expect(openedMenus.first?.menu) === menu
+    expect(openedMenus.first?.view) === button.view
+    expect(button.tapCount) == 0
+    expect(button.madeStates.contains(.pressed)) == false
+
+    // when: it's clicked without the Control key
+    click([])
+
+    // then: the button is tapped
+    expect(openedMenus.count) == 1
+    expect(button.tapCount) == 1
+
+    // when: only the view around the button has a menu, and the button is clicked with the Control key down
+    button.view.menu = nil
+    outerView.menu = menu
+    click(.control)
+
+    // then: the button is tapped, as an `NSButton` is
+    expect(openedMenus.count) == 1
+    expect(button.tapCount) == 2
+  }
+
   func test_click_leavesTheKeyboardFocus() throws {
     // given: a list that scrolls, with a text field that has the keyboard focus, and a button
     let textField = NSTextField(string: "text")
@@ -668,16 +719,17 @@ private final class EventRecordingView: NSView {
 /// - Parameters:
 ///   - point: Where the event happens, in the view's coordinates.
 ///   - view: The view, in a window.
+///   - modifierFlags: The modifier keys that are down with the event.
 /// - Returns: The event.
-private func createMouseEvent(at point: CGPoint, in view: NSView) -> NSEvent {
-  createMouseEvent(locationInWindow: view.convert(point, to: nil))
+private func createMouseEvent(at point: CGPoint, in view: NSView, modifierFlags: NSEvent.ModifierFlags = []) -> NSEvent {
+  createMouseEvent(locationInWindow: view.convert(point, to: nil), modifierFlags: modifierFlags)
 }
 
-private func createMouseEvent(locationInWindow: CGPoint = CGPoint(x: 50, y: 50)) -> NSEvent {
+private func createMouseEvent(locationInWindow: CGPoint = CGPoint(x: 50, y: 50), modifierFlags: NSEvent.ModifierFlags = []) -> NSEvent {
   NSEvent.mouseEvent(
     with: .leftMouseDown,
     location: locationInWindow,
-    modifierFlags: [],
+    modifierFlags: modifierFlags,
     timestamp: 0,
     windowNumber: 0,
     context: nil,
