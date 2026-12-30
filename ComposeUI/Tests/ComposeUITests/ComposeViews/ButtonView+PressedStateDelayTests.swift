@@ -463,6 +463,33 @@ final class ButtonView_PressedStateDelayTests: XCTestCase {
     expect(tapOutcome) == "pressed, tap | +0.1s hovered"
   }
 
+  func test_pressThatWaitsToShow_showsWithAnotherInput() {
+    let inputs: [(name: String, send: (TestButton) -> Void, outcome: String)] = [
+      ("key equivalent", { $0.pressKeyEquivalent() }, "pressed | +0.1s tap"),
+      ("accessibility press", { _ = $0.view.accessibilityPerformPress() }, "pressed, tap"),
+    ]
+    for input in inputs {
+      // given: a button with a press that waits to show
+      let button = TestButton(.plain, pressedStateDelay: 2)
+      button.press(.began)
+      button.clock.advance(by: 1)
+
+      // when: another input taps the button
+      let outcome = button.outcome { input.send(button) }
+
+      // then: the button shows its pressed state from then on, for the input and then for the press, without a state in
+      // between
+      expect(outcome, input.name) == input.outcome
+      expect(button.madeStates, input.name) == [.pressed]
+
+      // when: the press is cancelled
+      let cancelOutcome = button.outcome { button.press(.cancelled) }
+
+      // then: the button shows its normal state
+      expect(cancelOutcome, input.name) == "normal"
+    }
+  }
+
   func test_keyEquivalentAndAccessibilityPress_areAsWithoutADelay() {
     let inputs: [(name: String, send: (TestButton) -> Void)] = [
       ("key equivalent", { $0.pressKeyEquivalent() }),
