@@ -1164,11 +1164,16 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
   private func makePressMonitor() -> Any? {
     // AppKit sends the drags and the release to the view that was clicked, and that view passes on each one to what is
     // under the mouse by then, so the button wouldn't get a release that is off it
-    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
-      if event.type == .leftMouseUp {
-        self?.mouseUp(with: event)
-      } else {
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+      switch event.type {
+      case .leftMouseDown:
+        // the release went to a view that tracks the mouse itself, which event monitors don't see, so the press is over
+        // and what follows is of another click
+        self?.cancel()
+      case .leftMouseDragged:
         self?.mouseDragged(with: event)
+      default:
+        self?.mouseUp(with: event)
       }
       return event
     }

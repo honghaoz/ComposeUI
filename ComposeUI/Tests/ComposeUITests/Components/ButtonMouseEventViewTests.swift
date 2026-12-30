@@ -587,6 +587,44 @@ class ButtonMouseEventViewTests: XCTestCase {
     expect(button.tapCount) == 0
   }
 
+  func test_click_throughAViewThatTakesTheRelease() throws {
+    for isInAnotherWindow in [false, true] {
+      // given: a button with the mouse down on it, through a view that tracks the mouse itself until the release
+      let name = "isInAnotherWindow: \(isInAnotherWindow)"
+      let button = makeButtonInWindowAwayFromTheMouse()
+      let cover = MouseTrackingView(frame: button.view.frame)
+      try button.view.superview.unwrap().addSubview(cover)
+      let mouse = try makeMouse(on: button.view)
+      mouse.postUp(at: mouse.offButton)
+      mouse.down()
+      expect(cover.releaseCount, name) == 1
+      expect(button.tapCount, name) == 0
+
+      // when: the mouse goes down somewhere else, and is released where the button is in its window
+      let otherButton = makeButtonInWindowAwayFromTheMouse()
+      let otherMouse = try isInAnotherWindow ? makeMouse(on: otherButton.view) : mouse
+      otherMouse.down(at: otherMouse.offButton)
+
+      // then: the button's press ends
+      expect(button.shownState, name) == .normal
+
+      otherMouse.up(at: mouse.onButton)
+
+      // then: the button isn't tapped
+      expect(button.tapCount, name) == 0
+      expect(button.shownState, name) == .normal
+
+      // when: the button is clicked through the view again, which leaves the release to AppKit now
+      cover.tracksMouse = false
+      mouse.down()
+      expect(button.shownState, name) == .pressed
+      mouse.up(at: mouse.onButton)
+
+      // then: the button is tapped once
+      expect(button.tapCount, name) == 1
+    }
+  }
+
   func test_click_onAButtonOverTheButton() throws {
     // given: a button under another button, each in a container
     let bottomButton = makeButtonInWindowAwayFromTheMouse()
@@ -890,6 +928,27 @@ private final class ClickThroughImageView: NSImageView {
   }
 }
 
+/// A view that passes a click on, and then takes the release itself, as a view that drags its window does.
+private final class MouseTrackingView: NSView {
+
+  /// Whether the view takes the release.
+  var tracksMouse = true
+
+  /// How many releases the view took.
+  private(set) var releaseCount = 0
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    true
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    super.mouseDown(with: event)
+    if tracksMouse, window?.nextEvent(matching: .leftMouseUp, until: Date(timeIntervalSinceNow: 1), inMode: .eventTracking, dequeue: true) != nil {
+      releaseCount += 1
+    }
+  }
+}
+
 /// A view that can keep clicks from itself and its subviews.
 private final class HitTestView: NSView {
 
@@ -929,6 +988,10 @@ private struct Mouse {
     send(.leftMouseDown, at: onButton, clickCount: clickCount)
   }
 
+  func down(at point: CGPoint) {
+    send(.leftMouseDown, at: point)
+  }
+
   func drag(to point: CGPoint) {
     send(.leftMouseDragged, at: point)
   }
@@ -937,8 +1000,17 @@ private struct Mouse {
     send(.leftMouseUp, at: point)
   }
 
+  /// Queues a release, for a view that waits for it while it handles the mouse down.
+  func postUp(at point: CGPoint) {
+    NSApplication.shared.postEvent(makeEvent(.leftMouseUp, at: point), atStart: false)
+  }
+
   private func send(_ type: NSEvent.EventType, at point: CGPoint, clickCount: Int = 1) {
-    let event = NSEvent.mouseEvent(
+    NSApplication.shared.sendEvent(makeEvent(type, at: point, clickCount: clickCount))
+  }
+
+  private func makeEvent(_ type: NSEvent.EventType, at point: CGPoint, clickCount: Int = 1) -> NSEvent {
+    NSEvent.mouseEvent(
       with: type,
       location: point,
       modifierFlags: [],
@@ -949,7 +1021,6 @@ private struct Mouse {
       clickCount: clickCount,
       pressure: 1
     )! // swiftlint:disable:this force_unwrapping
-    NSApplication.shared.sendEvent(event)
   }
 }
 

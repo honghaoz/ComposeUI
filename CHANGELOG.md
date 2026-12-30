@@ -11,7 +11,7 @@
 - Added `OKLCH`, a color described by how light and how vivid it looks and its hue. ([#345](https://github.com/honghaoz/ComposeUI/pull/345))
 - In an animated refresh, `Label` and `Text` crossfade a change of their text or text color, such as on an appearance change, instead of switching at once. ([#338](https://github.com/honghaoz/ComposeUI/pull/338), [#339](https://github.com/honghaoz/ComposeUI/pull/339))
 - On macOS, `ComposeView` layer-backs a view without a layer as soon as it's made, so a `ViewNode` of an AppKit control, such as `ViewNode<NSSwitch>()`, no longer needs `wantsLayer = true`. ([#334](https://github.com/honghaoz/ComposeUI/pull/334))
-- Fixed a button on macOS staying pressed when another button or view is over it. ([#352](https://github.com/honghaoz/ComposeUI/issues/352))
+- Fixed a button on macOS staying pressed when another button or view is over it. ([#416](https://github.com/honghaoz/ComposeUI/pull/416))
 - Fixed dynamic colors, such as system colors, taking the app's light or dark mode instead of the view's own when a `ComposeView` refreshes, such as on a button press. ([#368](https://github.com/honghaoz/ComposeUI/pull/368))
 - Fixed dynamic colors in `onInsert` and `onRemove` taking the app's light or dark mode instead of the view's own after an animated transition. ([#389](https://github.com/honghaoz/ComposeUI/pull/389))
 - Core Animation's timing functions and spring animations can tell their progress at any fraction of the time, with `solveForInput(_:)`. ([#375](https://github.com/honghaoz/ComposeUI/pull/375))
