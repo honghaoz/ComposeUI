@@ -60,8 +60,8 @@ final class ButtonView_EveryInputTests: XCTestCase {
       .noPress: [
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "normal, tap",
+        .pressMovesOntoButton: "\(stateUnderThePointer)",
+        .pressEndsOnButton: "\(stateUnderThePointer)",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -89,7 +89,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
         .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "\(stateWhereThePressCameBack), tap",
+        .pressEndsOnButton: "\(stateUnderThePointer), tap",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -125,8 +125,8 @@ final class ButtonView_EveryInputTests: XCTestCase {
       .noPress: [
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed, tap | +5s normal",
+        .pressMovesOntoButton: "\(stateUnderThePointer)",
+        .pressEndsOnButton: "\(stateUnderThePointer)",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -154,7 +154,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
         .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed, tap | +5s \(stateWhereThePressCameBack)",
+        .pressEndsOnButton: "pressed, tap | +5s \(stateUnderThePointer)",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -167,8 +167,8 @@ final class ButtonView_EveryInputTests: XCTestCase {
       .keepsPressedStateAfterATap: [
         .pressBegins: "pressed",
         .pressMovesOffButton: "pressed | +4s normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "pressed, tap | +5s normal",
+        .pressMovesOntoButton: "pressed | +4s \(stateUnderThePointer)",
+        .pressEndsOnButton: "pressed | +4s \(stateUnderThePointer)",
         .pressEndsOffButton: "pressed | +4s normal",
         .pressIsCancelled: "pressed | +4s normal",
         .nothing: "pressed | +4s normal",
@@ -208,8 +208,8 @@ final class ButtonView_EveryInputTests: XCTestCase {
       .noPress: [
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
-        .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "normal, tap",
+        .pressMovesOntoButton: "\(stateUnderThePointer)",
+        .pressEndsOnButton: "\(stateUnderThePointer)",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -237,7 +237,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal",
         .pressMovesOntoButton: "pressed",
-        .pressEndsOnButton: "\(stateWhereThePressCameBack) | +2s tap",
+        .pressEndsOnButton: "\(stateUnderThePointer) | +2s tap",
         .pressEndsOffButton: "normal",
         .pressIsCancelled: "normal",
         .nothing: "normal",
@@ -264,10 +264,10 @@ final class ButtonView_EveryInputTests: XCTestCase {
       .tapWaitsForASecondPress: [
         .pressBegins: "pressed",
         .pressMovesOffButton: "normal | +2s tap",
-        .pressMovesOntoButton: "pressed | +2s normal, tap",
-        .pressEndsOnButton: "normal | +2s tap",
-        .pressEndsOffButton: "normal",
-        .pressIsCancelled: "normal",
+        .pressMovesOntoButton: "\(stateUnderThePointer) | +2s tap",
+        .pressEndsOnButton: "\(stateUnderThePointer) | +2s tap",
+        .pressEndsOffButton: "normal | +2s tap",
+        .pressIsCancelled: "normal | +2s tap",
         .nothing: "normal | +2s tap",
         .viewIsReused: "normal",
         .selected: "selected | +2s tap",
@@ -413,9 +413,9 @@ private var hasMacInputs: Bool {
   #endif
 }
 
-/// The state that a button shows without a press, once a press that was off the button came back onto it: on a Mac, the
-/// press is made with the pointer, which came back with it.
-private var stateWhereThePressCameBack: String {
+/// The state that a button without a press shows once a press was on it: on a Mac, a press is made with the pointer, so
+/// the pointer is on the button.
+private var stateUnderThePointer: String {
   hasMacInputs ? "hovered" : "normal"
 }
 

@@ -57,6 +57,17 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
     /// A press is down, and moved off the button.
     case downOffButton
+
+    /// Whether a press is down, on the button or off it.
+    var isDown: Bool {
+      switch self {
+      case .notDown:
+        return false
+      case .downOnButton,
+           .downOffButton:
+        return true
+      }
+    }
   }
 
   /// Where the press is, as the button was last told.
@@ -329,12 +340,12 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
       if detectsDoubleTap {
         switch doubleTapPhase {
-        case .idle:
-          // no wait runs, so this is the first down
+        case .idle,
+             .firstPress:
+          // no tap waits, so this is the first down, also when a first press goes down again without having ended
           doubleTapPhase = .firstPress(wait: makeDoubleTapWait())
-        case .firstPress,
-             .tapWaiting:
-          // a wait runs, so this down is before its end: the press is the second one of a double tap
+        case .tapWaiting:
+          // a tap waits, so this down is before the end of its wait: the press is the second one of a double tap
           doubleTapPhase = .secondPress
         case .secondPress:
           // a second press that goes down again stays one
@@ -370,8 +381,13 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       let point = pressGestureRecognizer.location(in: self)
       let isOnButton = bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
       #if canImport(AppKit)
-      movePointer(with: pressGestureRecognizer, isOnButton: isOnButton)
+      movePointer(withPressOnButton: isOnButton)
       #endif
+      guard press.isDown else {
+        // the button refused this press or forgot it, as when its view was reused during it, so it isn't the button's
+        return
+      }
+
       press = isOnButton ? .downOnButton : .downOffButton
       updateShownState()
 
@@ -379,8 +395,12 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       let point = pressGestureRecognizer.location(in: self)
       let isOnButton = bounds.inset(by: EdgeInsets(inset: -Constants.touchExpandedDistance)).contains(point)
       #if canImport(AppKit)
-      movePointer(with: pressGestureRecognizer, isOnButton: isOnButton)
+      movePointer(withPressOnButton: isOnButton)
       #endif
+      guard press.isDown else {
+        // as with a move, the press isn't the button's, so its release isn't a tap
+        return
+      }
       guard isOnButton else {
         // press ended outside the button bounds
         endFailedPress()
@@ -425,6 +445,12 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
   /// Ends a press that isn't a tap: one released off the button, or cancelled.
   private func endFailedPress() {
+    guard press.isDown else {
+      // a touch that the button refused, as on a scrolling scroll view, is cancelled too, but it was no press, so a tap
+      // that waits goes on waiting
+      return
+    }
+
     switch doubleTapPhase {
     case .secondPress:
       // this press failed, so it ends without the pressed state that `tap()` keeps for a press that ends as a tap
@@ -441,17 +467,11 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
 
   #if canImport(AppKit)
-  /// Moves the pointer with a press that is made with it: off the button with a press that is off it, and back onto the
-  /// button with a press that comes back.
+  /// Moves the pointer with a press: off the button with a press that is off it, and back onto the button with a press
+  /// that comes back.
   ///
-  /// - Parameters:
-  ///   - pressGestureRecognizer: The press.
-  ///   - isOnButton: Whether the press is on the button now.
-  private func movePointer(with pressGestureRecognizer: ButtonPressGestureRecognizerType, isOnButton: Bool) {
-    guard pressGestureRecognizer.isMadeWithPointer else {
-      return
-    }
-
+  /// - Parameter isOnButton: Whether the press is on the button now.
+  private func movePointer(withPressOnButton isOnButton: Bool) {
     // while a mouse button is held, AppKit tells that the pointer left or entered the button late, or not until the
     // release, so the press tells it (instead of the button showing a pointer state that is out of date)
     guard isOnButton else {
@@ -460,10 +480,11 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
 
     switch press {
-    case .downOffButton:
-      mouseEventView.isHovering = true
     case .notDown,
-         .downOnButton:
+         .downOffButton:
+      // the pointer is back with the press, also with one that the button forgot while it was off the button
+      mouseEventView.isHovering = true
+    case .downOnButton:
       // the press didn't take the pointer off the button, so what AppKit told of the pointer stands
       break
     }
@@ -692,8 +713,8 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     endPressedStateWait()
 
     _ = scheduler.schedule(after: Constants.briefPressedStateDuration) { // delay to have the button UI show pressed state briefly
-      pressGestureRecognizer.state = .ended
-      self._handlePress(with: pressGestureRecognizer)
+      // the key taps also when something else ended its press, as the key event before it does while a key is held
+      self.tap()
 
       // restore the double tap handler
       self.onDoubleTap = onDoubleTap
@@ -830,21 +851,7 @@ protocol ButtonPressGestureRecognizerType {
 
   func location(in view: View?) -> CGPoint
   func cancel()
-
-  #if canImport(AppKit)
-  /// Whether the press is made with the pointer, which is then where the press is.
-  var isMadeWithPointer: Bool { get }
-  #endif
 }
-
-#if canImport(AppKit)
-extension ButtonPressGestureRecognizerType {
-
-  var isMadeWithPointer: Bool {
-    true
-  }
-}
-#endif
 
 extension PressGestureRecognizer: ButtonPressGestureRecognizerType {}
 
@@ -853,11 +860,6 @@ extension PressGestureRecognizer: ButtonPressGestureRecognizerType {}
 private class PressGestureRecognizerMock: ButtonPressGestureRecognizerType {
 
   var state: GestureRecognizer.State = .possible
-
-  /// A key equivalent's press has no place, so it tells nothing of the pointer.
-  var isMadeWithPointer: Bool {
-    false
-  }
 
   func location(in view: View?) -> CGPoint {
     guard let view else {
@@ -882,10 +884,6 @@ private final class LocatedPressGestureRecognizerMock: PressGestureRecognizerMoc
 
   override func location(in view: View?) -> CGPoint {
     point ?? super.location(in: view)
-  }
-
-  override var isMadeWithPointer: Bool {
-    true
   }
 }
 #endif
