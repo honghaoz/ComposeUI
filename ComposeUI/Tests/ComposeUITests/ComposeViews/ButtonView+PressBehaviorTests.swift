@@ -313,6 +313,87 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
   // MARK: - Gesture Recognizers
 
   #if canImport(UIKit) && !os(tvOS)
+  func test_anotherGestureTakesTheTouch() {
+    let phases: [(name: String, enter: (TestButton) -> Void)] = [
+      ("press", { $0.press(.began) }),
+      ("press that moved", {
+        $0.press(.began)
+        $0.press(.changed)
+      }),
+      ("press that moved off the button", {
+        $0.press(.began)
+        $0.press(.changed, at: TestButton.pointOffButton)
+      }),
+    ]
+    for setup in TestButton.Setup.allCases {
+      for phase in phases {
+        // given: a button with a press down
+        let button = TestButton(setup)
+        phase.enter(button)
+
+        // when: UIKit cancels the button's touch, as when a pan of a view around the button begins
+        let outcome = button.outcome { button.view.touchesCancelled([], with: nil) }
+
+        // then: the press ends without a tap
+        expect(outcome, "\(setup), \(phase.name)") == "normal"
+
+        // when: the touch, which the button's gesture recognizer still follows, moves and is released on the button
+        let releaseOutcome = button.outcome {
+          button.press(.changed)
+          button.press(.ended)
+        }
+
+        // then: the button does nothing
+        expect(releaseOutcome, "\(setup), \(phase.name)") == "normal"
+        expect(button.tapCount, "\(setup), \(phase.name)") == 0
+      }
+    }
+  }
+
+  func test_anotherGestureTakesTheTouch_ofASecondPress() {
+    // given: a button with a double tap handler, with the second press of a double tap down
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+    button.press(.ended)
+    button.press(.began)
+
+    // when: UIKit cancels the button's touch
+    let outcome = button.outcome { button.view.touchesCancelled([], with: nil) }
+
+    // then: the first press is a tap, as when a second press is cancelled
+    expect(outcome) == "normal, tap"
+    expect(button.doubleTapCount) == 0
+  }
+
+  func test_anotherGestureTakesTheTouch_asItIsReleased() {
+    // given: a button with a press down
+    let button = TestButton(.plain)
+    button.press(.began)
+
+    // when: the touch is released, and UIKit cancels it before it tells the button of the release, as when a tap of a
+    // view around the button, whose delegate allows it along with the press, is recognized
+    button.view.buttonTest.pressGestureRecognizer.override(locationInView: { _ in TestButton.pointOnButton }, state: { .ended })
+    button.view.touchesCancelled([], with: nil)
+
+    // then: the press is still down
+    expect(button.shownState) == .pressed
+
+    // when: the button is told of the release
+    button.view.buttonTest.press()
+
+    // then: it's tapped
+    expect(button.tapCount) == 1
+    expect(button.shownState) == .normal
+  }
+
+  func test_pressGestureRecognizer_leavesTheTouchToTheButton() {
+    // given: a button
+    let button = TestButton(.plain)
+
+    // then: its press doesn't cancel the touch, so only another gesture does
+    expect(button.view.buttonTest.pressGestureRecognizer.cancelsTouchesInView) == false
+  }
+
   func test_gestureRecognizer_ofViewAroundTheButton() {
     func tap(taps: Int = 1, touches: Int = 1) -> UITapGestureRecognizer {
       let recognizer = UITapGestureRecognizer()

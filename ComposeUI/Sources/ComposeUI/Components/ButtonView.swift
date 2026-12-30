@@ -213,6 +213,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #endif
     #if canImport(UIKit)
     pressGestureRecognizer.minimumPressDuration = 0
+    #if !os(tvOS)
+    // the press leaves the touch to the button, so that `touchesCancelled` tells when another gesture takes it
+    pressGestureRecognizer.cancelsTouchesInView = false
+    #endif
     pressGestureRecognizer.delegate = self
     pressGestureRecognizer.addTarget(self, action: #selector(handlePress))
     addGestureRecognizer(pressGestureRecognizer)
@@ -487,6 +491,22 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       endFailedPress()
     }
   }
+
+  #if canImport(UIKit) && !os(tvOS)
+  override open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+    super.touchesCancelled(touches, with: event)
+
+    switch pressGestureRecognizer.state {
+    case .began,
+         .changed:
+      // another gesture took the touch, such as a pan that moves a view around the button
+      endFailedPress()
+    default:
+      // the touch is released already, so the press ends as a tap or not by where it was released
+      break
+    }
+  }
+  #endif
 
   /// Ends a press that isn't a tap: one released off the button, or cancelled.
   private func endFailedPress() {
