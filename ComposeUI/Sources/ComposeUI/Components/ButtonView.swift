@@ -1115,20 +1115,63 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
     } else {
       super.mouseDown(with: event)
       pressLocationInWindow = event.locationInWindow
+      // before the press begins, since what it calls can end it again
+      pressMonitor = isCovered(at: event.locationInWindow) ? makePressMonitor() : nil
       state = .began
     }
   }
 
   override func mouseDragged(with event: NSEvent) {
+    guard isPressDown else {
+      return
+    }
     super.mouseDragged(with: event)
     pressLocationInWindow = event.locationInWindow
     state = .changed
   }
 
   override func mouseUp(with event: NSEvent) {
+    guard isPressDown else {
+      return
+    }
     super.mouseUp(with: event)
     pressLocationInWindow = event.locationInWindow
     state = .ended
+  }
+
+  // MARK: - Covered Press
+
+  /// The event monitor of a press that came through another view, while the press is down.
+  private var pressMonitor: Any? {
+    didSet {
+      if let oldValue {
+        NSEvent.removeMonitor(oldValue)
+      }
+    }
+  }
+
+  /// Returns whether a click at a point is on another view, such as an image over the button.
+  ///
+  /// - Parameter point: The point in the window's coordinates.
+  private func isCovered(at point: CGPoint) -> Bool {
+    guard let frameView = window?.contentView?.superview else {
+      return false
+    }
+    return frameView.hitTest(point) !== self
+  }
+
+  /// Makes an event monitor that gives the view the drags and the release of its press.
+  private func makePressMonitor() -> Any? {
+    // AppKit sends the drags and the release to the view that was clicked, and that view passes on each one to what is
+    // under the mouse by then, so the button wouldn't get a release that is off it
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
+      if event.type == .leftMouseUp {
+        self?.mouseUp(with: event)
+      } else {
+        self?.mouseDragged(with: event)
+      }
+      return event
+    }
   }
 
   // MARK: - ButtonPressGestureRecognizerType
@@ -1136,7 +1179,21 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
   /// The state of the press gesture recognizer.
   var state: GestureRecognizer.State = .possible {
     didSet {
+      if !isPressDown {
+        pressMonitor = nil
+      }
       pressHandler?(self)
+    }
+  }
+
+  /// Whether a press is down.
+  private var isPressDown: Bool {
+    switch state {
+    case .began,
+         .changed:
+      return true
+    default:
+      return false
     }
   }
 

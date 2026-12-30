@@ -497,6 +497,152 @@ class ButtonMouseEventViewTests: XCTestCase {
     expect(outerView.events) == ["right mouse down"]
   }
 
+  func test_click_throughAViewOverTheButton() throws {
+    for makeCover in [{ ClickThroughView() }, { ClickThroughImageView() }] as [() -> NSView] {
+      // given: a button under a view that takes no clicks itself
+      let button = makeButtonInWindowAwayFromTheMouse()
+      let cover = makeCover()
+      let name = "\(type(of: cover))"
+      let parent = try button.view.superview.unwrap()
+      cover.frame = button.view.frame
+      parent.addSubview(cover)
+      let mouse = try makeMouse(on: button.view)
+      expect(mouse.clickedView, name) === cover
+
+      // when: the mouse goes down on the view, and is dragged off it
+      mouse.down()
+      expect(button.shownState, name) == .pressed
+      mouse.drag(to: mouse.offButton)
+
+      // then: the button doesn't show the press
+      expect(button.shownState, name) == .normal
+
+      // when: the mouse is dragged back
+      mouse.drag(to: mouse.onButton)
+
+      // then: the button shows the press again
+      expect(button.shownState, name) == .pressed
+
+      // when: the mouse is dragged off the button again, and released there
+      mouse.drag(to: mouse.offButton)
+      mouse.up(at: mouse.offButton)
+
+      // then: the press ends without a tap
+      expect(button.shownState, name) == .normal
+      expect(button.tapCount, name) == 0
+
+      // when: the mouse is released off the button without a drag before it
+      mouse.down()
+      mouse.up(at: mouse.offButton)
+
+      // then: the press ends without a tap too
+      expect(button.shownState, name) == .normal
+      expect(button.tapCount, name) == 0
+
+      // when: the view is clicked
+      mouse.down()
+      mouse.up(at: mouse.onButton)
+
+      // then: the button is tapped once
+      expect(button.tapCount, name) == 1
+      expect(button.shownState, name) != .pressed
+    }
+  }
+
+  func test_click_throughAViewThatLeavesDuringThePress() throws {
+    // given: a button with the mouse down on it, through a view over it
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let cover = ClickThroughView(frame: button.view.frame)
+    try button.view.superview.unwrap().addSubview(cover)
+    let mouse = try makeMouse(on: button.view)
+    mouse.down()
+    expect(button.shownState) == .pressed
+
+    // when: the view is removed, and the mouse is released off the button
+    cover.removeFromSuperview()
+    mouse.up(at: mouse.offButton)
+
+    // then: the press ends without a tap
+    expect(button.shownState) == .normal
+    expect(button.tapCount) == 0
+  }
+
+  func test_click_throughAViewOverAButtonThatLeavesDuringThePress() throws {
+    // given: a button with the mouse down on it, through a view over it
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let cover = ClickThroughView(frame: button.view.frame)
+    let parent = try button.view.superview.unwrap()
+    parent.addSubview(cover)
+    let mouse = try makeMouse(on: button.view)
+    mouse.down()
+
+    // when: the button is removed, comes back, and the mouse is released on it
+    button.view.removeFromSuperview()
+    parent.addSubview(button.view)
+    mouse.drag(to: mouse.onButton)
+    mouse.up(at: mouse.onButton)
+
+    // then: the press ended with the removal, so the release isn't a tap
+    expect(button.shownState) != .pressed
+    expect(button.tapCount) == 0
+  }
+
+  func test_click_onAButtonOverTheButton() throws {
+    // given: a button under another button, each in a container
+    let bottomButton = makeButtonInWindowAwayFromTheMouse()
+    let topButton = TestButton(.plain)
+    topButton.view.frame = bottomButton.view.frame
+    let topContainer = HitTestView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+    topContainer.addSubview(topButton.view)
+    try bottomButton.view.window.unwrap().contentView?.addSubview(topContainer)
+    let mouse = try makeMouse(on: bottomButton.view)
+
+    // when: the buttons are clicked
+    mouse.down()
+
+    // then: only the top button is pressed
+    expect(topButton.shownState) == .pressed
+    expect(bottomButton.shownState) == .normal
+
+    // when: the mouse is released
+    mouse.up(at: mouse.onButton)
+
+    // then: only the top button is tapped
+    expect(topButton.tapCount) == 1
+    expect(bottomButton.tapCount) == 0
+
+    // when: the second click of a double click comes, which AppKit sends to the top button also when that takes no
+    // clicks any more, and the top button leaves before the release
+    topContainer.takesClicks = false
+    mouse.down(clickCount: 2)
+    expect(bottomButton.shownState) == .normal
+    topContainer.removeFromSuperview()
+    mouse.up(at: mouse.offButton)
+
+    // then: no button stays pressed or is tapped
+    expect(topButton.shownState) == .normal
+    expect(topButton.tapCount) == 1
+    expect(bottomButton.shownState) == .normal
+    expect(bottomButton.tapCount) == 0
+  }
+
+  func test_mouseDragAndRelease_withoutAPress() {
+    // given: a button that isn't pressed
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let mouseEventView = button.view.buttonTest.mouseEventView
+    let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: button.view)
+    let state = mouseEventView.state
+
+    // when: it gets a drag and a release
+    mouseEventView.mouseDragged(with: event)
+    mouseEventView.mouseUp(with: event)
+
+    // then: nothing happens
+    expect(mouseEventView.state) == state
+    expect(button.shownState) == .normal
+    expect(button.tapCount) == 0
+  }
+
   func test_controlClick_opensTheMenuOfTheButton() throws {
     // given: a button in a view, each of which may have a menu, and a record of the menus that open
     let button = makeButtonInWindowAwayFromTheMouse()
@@ -688,6 +834,18 @@ class ButtonMouseEventViewTests: XCTestCase {
     }
     return button
   }
+
+  /// Makes a mouse that clicks a button in a window.
+  private func makeMouse(on button: ButtonView) throws -> Mouse {
+    let window = try button.window.unwrap()
+    // AppKit handles no click on a window that isn't on screen
+    window.orderFront(nil)
+    addTeardownBlock {
+      window.orderOut(nil)
+    }
+    window.contentView?.layoutSubtreeIfNeeded()
+    return Mouse(on: button, in: window)
+  }
 }
 
 // MARK: - Test Utilities
@@ -711,6 +869,87 @@ private final class EventRecordingView: NSView {
 
   override func rightMouseDown(with event: NSEvent) {
     events.append("right mouse down")
+  }
+}
+
+/// A view that passes the clicks on it on, as `NSView` does.
+private final class ClickThroughView: NSView {
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    // the test runner's app isn't active
+    true
+  }
+}
+
+/// An image view that passes the clicks on it on, as `NSImageView` does.
+private final class ClickThroughImageView: NSImageView {
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    // the test runner's app isn't active
+    true
+  }
+}
+
+/// A view that can keep clicks from itself and its subviews.
+private final class HitTestView: NSView {
+
+  var takesClicks = true
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    takesClicks ? super.hitTest(point) : nil
+  }
+}
+
+/// The left mouse button, whose events go through the application, as a real one's do.
+private struct Mouse {
+
+  /// A point on the button, in the window's coordinates.
+  let onButton: CGPoint
+
+  /// A point off the button, in the window's coordinates.
+  let offButton: CGPoint
+
+  private let window: NSWindow
+
+  /// - Parameters:
+  ///   - button: The button.
+  ///   - window: The button's window.
+  init(on button: ButtonView, in window: NSWindow) {
+    self.window = window
+    onButton = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+    offButton = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.maxY + 100), to: nil)
+  }
+
+  /// The view that a click on the button goes to.
+  var clickedView: NSView? {
+    window.contentView?.superview?.hitTest(onButton)
+  }
+
+  func down(clickCount: Int = 1) {
+    send(.leftMouseDown, at: onButton, clickCount: clickCount)
+  }
+
+  func drag(to point: CGPoint) {
+    send(.leftMouseDragged, at: point)
+  }
+
+  func up(at point: CGPoint) {
+    send(.leftMouseUp, at: point)
+  }
+
+  private func send(_ type: NSEvent.EventType, at point: CGPoint, clickCount: Int = 1) {
+    let event = NSEvent.mouseEvent(
+      with: type,
+      location: point,
+      modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: window.windowNumber,
+      context: nil,
+      eventNumber: 0,
+      clickCount: clickCount,
+      pressure: 1
+    )! // swiftlint:disable:this force_unwrapping
+    NSApplication.shared.sendEvent(event)
   }
 }
 
