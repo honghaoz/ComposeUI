@@ -1490,25 +1490,24 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
   }
 
   func test_keyEquivalent_andAPress_tapOnceEach() {
-    // a press and a key's press, which is down for 0.1 seconds, by when the press begins and is released after the key
+    // when a press begins and is released after a key equivalent, which shows the pressed state for 0.1 seconds
     let presses: [(name: String, begins: TimeInterval, isReleased: TimeInterval)] = [
-      ("within the key's press", 0.02, 0.06),
-      ("from within the key's press until after it", 0.04, 0.14),
+      ("within the key's pressed state", 0.02, 0.06),
+      ("from within the key's pressed state until after it", 0.04, 0.14),
     ]
     for press in presses {
       // given: a button pressed by a key equivalent
       let button = TestButton(.plain)
       button.pressKeyEquivalent()
 
-      // when: a press goes down during the key's press, and is released
+      // when: a press goes down during the key's pressed state, and is released
       button.clock.advance(by: press.begins)
       button.press(.began)
       button.clock.advance(by: press.isReleased - press.begins)
       button.press(.ended)
       button.clock.advance(by: 1)
 
-      // then: the press and the key tap the button once each, and it shows its pressed state until the last of them
-      // ends
+      // then: the press and the key tap the button once each, and it shows one pressed state
       expect(button.tapCount, press.name) == 2
       expect(button.madeStates, press.name) == [.pressed, .normal]
     }
@@ -1518,13 +1517,73 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.press(.began)
     button.pressKeyEquivalent()
 
-    // when: the press is released before the key's press ends
+    // when: the press is released before the key's pressed state ends
     button.clock.advance(by: 0.05)
     let outcome = button.outcome { button.press(.ended) }
 
     // then: the release taps the button too, and the pressed state ends with it, as with any tap
     expect(outcome) == "normal, tap"
     expect(button.tapCount) == 2
+  }
+
+  func test_keyEquivalent_nextInputEndsItsPressedState() {
+    let inputs: [(name: String, apply: (TestButton) -> Void, expectedOutcome: String)] = [
+      ("a press that moves off", {
+        $0.press(.began)
+        $0.press(.changed, at: TestButton.pointOffButton)
+      }, "normal"),
+      ("a press that's cancelled", {
+        $0.press(.began)
+        $0.press(.cancelled)
+      }, "normal"),
+      ("a tap", {
+        $0.press(.began)
+        $0.press(.ended)
+      }, "normal, tap"),
+      ("an accessibility press", { _ = $0.view.accessibilityPerformPress() }, "normal, tap"),
+    ]
+    for input in inputs {
+      // given: a button that shows its pressed state for a key equivalent
+      let button = TestButton(.plain)
+      button.pressKeyEquivalent()
+      button.clock.advance(by: 0.05)
+      expect(button.shownState, input.name) == .pressed
+
+      // when: another input comes before the pressed state ends
+      let outcome = button.outcome { input.apply(button) }
+
+      // then: the pressed state ends with that input, as the one kept after any tap does
+      expect(outcome, input.name) == input.expectedOutcome
+    }
+  }
+
+  func test_keyEquivalent_keepsThePressedStateForTheLongerTime() {
+    // how long a button keeps its pressed state after a tap, and what a key equivalent and a tap do then
+    let durations: [(duration: TimeInterval, expectedKeyOutcome: String, expectedTapOutcome: String)] = [
+      (0.05, "pressed, tap | +0.1s normal", "pressed, tap | +0.05s normal"),
+      (0.1, "pressed, tap | +0.1s normal", "pressed, tap | +0.1s normal"),
+      (0.2, "pressed, tap | +0.2s normal", "pressed, tap | +0.2s normal"),
+    ]
+    for (duration, expectedKeyOutcome, expectedTapOutcome) in durations {
+      // given: a button that keeps its pressed state after a tap
+      let button = TestButton(.plain)
+      button.view.pressedStateDurationAfterTap = duration
+
+      // when: a key equivalent presses the button
+      let keyOutcome = button.outcome { button.pressKeyEquivalent() }
+
+      // then: the pressed state stays for 0.1 seconds, or for the button's own time when that's longer
+      expect(keyOutcome, "\(duration)") == expectedKeyOutcome
+
+      // when: the button is tapped
+      let tapOutcome = button.outcome {
+        button.press(.began)
+        button.press(.ended)
+      }
+
+      // then: the pressed state stays for the button's own time
+      expect(tapOutcome, "\(duration)") == expectedTapOutcome
+    }
   }
 
   func test_keyEquivalent_isNoPartOfADoubleTap() {
