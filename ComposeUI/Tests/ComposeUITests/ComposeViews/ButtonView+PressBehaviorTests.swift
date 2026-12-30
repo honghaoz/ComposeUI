@@ -1179,7 +1179,7 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.clock.advance(by: 3)
 
     // then: the button asserts, and does nothing
-    expect(messages) == ["the wait for a second press ended in a phase that has none: idle"]
+    expect(messages) == ["the wait for a second press ended without a press"]
     expect(button.tapCount) == 0
     expect(button.shownState) == .normal
 
@@ -1191,7 +1191,7 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.clock.advance(by: 3)
 
     // then: the button asserts
-    expect(messages) == ["the wait for a second press ended in a phase that has none: secondPress"]
+    expect(messages) == ["the wait for a second press ended during a press that isn't a first one"]
 
     // when: the press is released
     button.press(.ended)

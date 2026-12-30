@@ -329,7 +329,7 @@ class ButtonNodeTests: XCTestCase {
     #endif
 
     // then: the actual appearance changes without changing the normal-state measurement
-    expect(button.buttonTest.buttonState) == .pressed
+    expect(button.buttonTest.shownState) == .pressed
     expect(originalLayer.backgroundColor) == Color.blue.cgColor
     expect(originalTextView.frame.height) == 50
     expect(button.frame.height) == 50
@@ -347,7 +347,7 @@ class ButtonNodeTests: XCTestCase {
     expect(renderedButton) === button
     expect(colorLayer) === originalLayer
     expect(textView) === originalTextView
-    expect(button.buttonTest.buttonState) == .pressed
+    expect(button.buttonTest.shownState) == .pressed
     expect(button.frame.size) == CGSize(width: 120, height: 50)
     expect(originalTextView.frame.size) == CGSize(width: 120, height: 50)
     expect(originalTextView.attributedString.string) == "Initial"
@@ -371,7 +371,7 @@ class ButtonNodeTests: XCTestCase {
     // then: refreshed content uses the current local state and preserves the button view
     expect(renderedButton) === button
     expect(button.frame.size) == CGSize(width: 120, height: 50)
-    expect(button.buttonTest.buttonState) == .pressed
+    expect(button.buttonTest.shownState) == .pressed
     expect(originalTextView.attributedString.string) == "Updated"
     expect(originalLayer.backgroundColor) == Color.black.cgColor
     #if canImport(AppKit)
@@ -391,7 +391,7 @@ class ButtonNodeTests: XCTestCase {
     #endif
 
     // then: normal appearance is restored and the new tap handler runs
-    expect(button.buttonTest.buttonState) == .normal
+    expect(button.buttonTest.shownState) == .normal
     expect(originalLayer.backgroundColor) == Color.red.cgColor
     expect(originalTextView.frame.height) == 30
     expect(originalTextView.attributedString.string) == "Updated"
