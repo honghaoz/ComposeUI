@@ -32,7 +32,7 @@
 
 import AppKit
 
-/// A view that handles mouse events.
+/// A view that handles mouse events, and keeps the clicks of the left mouse button from the views around it.
 class MouseEventView: NSView {
 
   enum MouseEvent: Hashable {
@@ -120,17 +120,16 @@ class MouseEventView: NSView {
   // MARK: - Mouse Click/Drag
 
   override func mouseDown(with event: NSEvent) {
-    super.mouseDown(with: event)
+    // super passes the click on to the views around, where a scroll view takes the keyboard focus for it, so the click
+    // ends here, as in an `NSControl`
     handler?(self, .mouseDown)
   }
 
   override func mouseDragged(with event: NSEvent) {
-    super.mouseDragged(with: event)
     handler?(self, .mouseDragged)
   }
 
   override func mouseUp(with event: NSEvent) {
-    super.mouseUp(with: event)
     handler?(self, .mouseUp)
   }
 }

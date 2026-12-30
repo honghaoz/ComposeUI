@@ -674,7 +674,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     #if canImport(UIKit) && !os(tvOS)
     // the button's press blocks the tap, instead of `gestureRecognizerShouldBegin(_:)` refusing it as a `UIControl`
     // does, since UIKit doesn't ask a view there once the view's own recognizer has taken the touch
-    return !isTapOfViewAround(otherGestureRecognizer)
+    return gestureRecognizer !== pressGestureRecognizer || !isTapOfViewAround(otherGestureRecognizer)
     #else
     return true
     #endif
@@ -979,6 +979,13 @@ class ButtonMouseEventView: MouseEventView, ButtonPressGestureRecognizerType {
   private var pressLocationInWindow: CGPoint = .zero
 
   override func mouseDown(with event: NSEvent) {
+    if event.modifierFlags.contains(.control), let button = superview, let menu = button.menu(for: event) {
+      // a Control-click is a right click, so it opens the button's menu instead of pressing the button, as with an
+      // `NSButton`
+      NSMenu.popUpContextMenu(menu, with: event, for: button)
+      return
+    }
+
     super.mouseDown(with: event)
     pressLocationInWindow = event.locationInWindow
     state = .began

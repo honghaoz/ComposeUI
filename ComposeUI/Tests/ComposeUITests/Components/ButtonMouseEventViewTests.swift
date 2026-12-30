@@ -169,7 +169,7 @@ class ButtonMouseEventViewTests: XCTestCase {
 
   func test_location_isWhereTheEventHappened() {
     // given: a button in a window that the mouse is off
-    let buttonView = makeButtonInWindowAwayFromTheMouse()
+    let buttonView = makeButtonInWindowAwayFromTheMouse().view
     let mouseEventView = buttonView.buttonTest.mouseEventView
 
     // when: the mouse goes down on the button, is dragged, and is released, each at a point of its own
@@ -327,8 +327,8 @@ class ButtonMouseEventViewTests: XCTestCase {
 
   func test_click_handledAfterTheMouseMovedOn() {
     // given: a button in a window that the mouse is off already
-    var tapCount = 0
-    let buttonView = makeButtonInWindowAwayFromTheMouse(onTap: { tapCount += 1 })
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let buttonView = button.view
     let mouseEventView = buttonView.buttonTest.mouseEventView
 
     // when: the button gets the events of a click on it
@@ -337,18 +337,18 @@ class ButtonMouseEventViewTests: XCTestCase {
     mouseEventView.mouseUp(with: event)
 
     // then: the button is tapped
-    expect(tapCount) == 1
+    expect(button.tapCount) == 1
   }
 
   func test_mousePress_movesThePointerWithIt() {
     // given: a button in a window, with the pointer on its mouse event view
-    var tapCount = 0
-    let buttonView = makeButtonInWindowAwayFromTheMouse(onTap: { tapCount += 1 })
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let buttonView = button.view
     let mouseEventView = buttonView.buttonTest.mouseEventView
     let eventOnButton = createMouseEvent(at: CGPoint(x: 50, y: 20), in: buttonView)
     let eventOffButton = createMouseEvent(at: CGPoint(x: 50, y: 300), in: buttonView)
     mouseEventView.mouseEntered(with: eventOnButton)
-    expect(buttonView.buttonTest.shownState) == .hovered
+    expect(button.shownState) == .hovered
 
     // when: the mouse goes down, and is dragged off the button
     mouseEventView.mouseDown(with: eventOnButton)
@@ -362,14 +362,14 @@ class ButtonMouseEventViewTests: XCTestCase {
 
     // then: the pointer is on the button, and the button shows the press again
     expect(mouseEventView.isHovering) == true
-    expect(buttonView.buttonTest.shownState) == .pressed
+    expect(button.shownState) == .pressed
 
     // when: the mouse is released off the button
     mouseEventView.mouseUp(with: eventOffButton)
 
     // then: the button shows its normal state, not its hovered one, and isn't tapped
-    expect(buttonView.buttonTest.shownState) == .normal
-    expect(tapCount) == 0
+    expect(button.shownState) == .normal
+    expect(button.tapCount) == 0
   }
 
   func test_mousePress_buttonLeavesItsWindow() throws {
@@ -378,8 +378,8 @@ class ButtonMouseEventViewTests: XCTestCase {
         let name = "dragged: \(isDragged), removes the parent: \(removesParent)"
 
         // given: a button in a window, with the pointer on it and the mouse down
-        var tapCount = 0
-        let buttonView = makeButtonInWindowAwayFromTheMouse(onTap: { tapCount += 1 })
+        let button = makeButtonInWindowAwayFromTheMouse()
+        let buttonView = button.view
         let mouseEventView = buttonView.buttonTest.mouseEventView
         let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: buttonView)
         mouseEventView.mouseEntered(with: event)
@@ -387,7 +387,7 @@ class ButtonMouseEventViewTests: XCTestCase {
         if isDragged {
           mouseEventView.mouseDragged(with: event)
         }
-        expect(buttonView.buttonTest.shownState, name) == .pressed
+        expect(button.shownState, name) == .pressed
 
         // when: the button or its parent is removed from the window
         let parent = try buttonView.superview.unwrap()
@@ -395,8 +395,8 @@ class ButtonMouseEventViewTests: XCTestCase {
         (removesParent ? parent : buttonView).removeFromSuperview()
 
         // then: the press ends without a tap, since AppKit doesn't send the release to a view without a window
-        expect(buttonView.buttonTest.shownState, name) == .normal
-        expect(tapCount, name) == 0
+        expect(button.shownState, name) == .normal
+        expect(button.tapCount, name) == 0
 
         // when: the button is back in the window, and is clicked
         if removesParent {
@@ -404,20 +404,20 @@ class ButtonMouseEventViewTests: XCTestCase {
         } else {
           parent.addSubview(buttonView)
         }
-        expect(buttonView.buttonTest.shownState, name) == .normal
+        expect(button.shownState, name) == .normal
         mouseEventView.mouseDown(with: event)
         mouseEventView.mouseUp(with: event)
 
         // then: the button is tapped
-        expect(tapCount, name) == 1
+        expect(button.tapCount, name) == 1
       }
     }
   }
 
   func test_mousePress_buttonMovesToAnotherWindow() {
     // given: a button in a window, with the pointer on it and the mouse down
-    var tapCount = 0
-    let buttonView = makeButtonInWindowAwayFromTheMouse(onTap: { tapCount += 1 })
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let buttonView = button.view
     let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: buttonView)
     buttonView.buttonTest.mouseEventView.mouseEntered(with: event)
     buttonView.buttonTest.mouseEventView.mouseDown(with: event)
@@ -428,14 +428,14 @@ class ButtonMouseEventViewTests: XCTestCase {
 
     // then: the press ends without a tap, since the other window doesn't get the release
     expect(buttonView.window) === otherWindow
-    expect(buttonView.buttonTest.shownState) == .normal
-    expect(tapCount) == 0
+    expect(button.shownState) == .normal
+    expect(button.tapCount) == 0
   }
 
   func test_mousePress_buttonMovesInItsWindow() throws {
     // given: a button in a window, with the mouse down on it
-    var tapCount = 0
-    let buttonView = makeButtonInWindowAwayFromTheMouse(onTap: { tapCount += 1 })
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let buttonView = button.view
     let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: buttonView)
     buttonView.buttonTest.mouseEventView.mouseDown(with: event)
 
@@ -445,22 +445,19 @@ class ButtonMouseEventViewTests: XCTestCase {
     otherParent.addSubview(buttonView)
 
     // then: the press goes on
-    expect(buttonView.buttonTest.shownState) == .pressed
+    expect(button.shownState) == .pressed
 
     // when: the mouse is released
     buttonView.buttonTest.mouseEventView.mouseUp(with: event)
 
     // then: the button is tapped
-    expect(tapCount) == 1
+    expect(button.tapCount) == 1
   }
 
   func test_mousePress_secondPressOfAButtonThatLeavesItsWindow() {
     // given: a button with a double tap handler in a window, with the second press of a double tap down
-    var tapCount = 0
-    var doubleTapCount = 0
-    let buttonView = makeButtonInWindowAwayFromTheMouse(onTap: { tapCount += 1 })
-    buttonView.buttonTest.scheduler = ManualClock()
-    buttonView.onDoubleTap = { doubleTapCount += 1 }
+    let button = makeButtonInWindowAwayFromTheMouse(.doubleTap)
+    let buttonView = button.view
     let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: buttonView)
     buttonView.buttonTest.mouseEventView.mouseDown(with: event)
     buttonView.buttonTest.mouseEventView.mouseUp(with: event)
@@ -470,61 +467,166 @@ class ButtonMouseEventViewTests: XCTestCase {
     buttonView.removeFromSuperview()
 
     // then: the first press is a tap, as when a second press is cancelled
+    expect(button.tapCount) == 1
+    expect(button.doubleTapCount) == 0
+    expect(button.shownState) == .normal
+  }
+
+  func test_click_staysWithTheButton() throws {
+    // given: a button in a view that records the mouse events it gets
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let outerView = EventRecordingView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+    try button.view.superview.unwrap().addSubview(outerView)
+    outerView.addSubview(button.view)
+    let mouseEventView = button.view.buttonTest.mouseEventView
+    let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: button.view)
+
+    // when: the mouse clicks the button, with a drag
+    mouseEventView.mouseDown(with: event)
+    mouseEventView.mouseDragged(with: event)
+    mouseEventView.mouseUp(with: event)
+
+    // then: only the button gets the click
+    expect(button.tapCount) == 1
+    expect(outerView.events) == []
+
+    // when: the right mouse button goes down on the button
+    mouseEventView.rightMouseDown(with: event)
+
+    // then: the outer view gets it, such as for a menu
+    expect(outerView.events) == ["right mouse down"]
+  }
+
+  func test_controlClick_opensTheMenuOfTheButton() throws {
+    // given: a button in a view, each of which may have a menu, and a record of the menus that open
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let outerView = try button.view.superview.unwrap()
+    let mouseEventView = button.view.buttonTest.mouseEventView
+    let menu = NSMenu()
+    var openedMenus: [(menu: NSMenu, view: NSView)] = []
+    let open: @convention(block) (AnyObject, NSMenu, NSEvent, NSView) -> Void = { _, menu, _, view in
+      openedMenus.append((menu, view))
+    }
+    let method = try class_getClassMethod(NSMenu.self, #selector(NSMenu.popUpContextMenu(_:with:for:))).unwrap()
+    let implementation = imp_implementationWithBlock(open)
+    let originalImplementation = method_setImplementation(method, implementation)
+    defer {
+      method_setImplementation(method, originalImplementation)
+      imp_removeBlock(implementation)
+    }
+    func click(_ modifierFlags: NSEvent.ModifierFlags) {
+      let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: button.view, modifierFlags: modifierFlags)
+      mouseEventView.mouseDown(with: event)
+      mouseEventView.mouseUp(with: event)
+    }
+
+    // when: a button with a menu is clicked with the Control key down
+    button.view.menu = menu
+    click(.control)
+
+    // then: its menu opens, and the button isn't pressed
+    expect(openedMenus.count) == 1
+    expect(openedMenus.first?.menu) === menu
+    expect(openedMenus.first?.view) === button.view
+    expect(button.tapCount) == 0
+    expect(button.madeStates.contains(.pressed)) == false
+
+    // when: it's clicked without the Control key
+    click([])
+
+    // then: the button is tapped
+    expect(openedMenus.count) == 1
+    expect(button.tapCount) == 1
+
+    // when: only the view around the button has a menu, and the button is clicked with the Control key down
+    button.view.menu = nil
+    outerView.menu = menu
+    click(.control)
+
+    // then: the button is tapped, as an `NSButton` is
+    expect(openedMenus.count) == 1
+    expect(button.tapCount) == 2
+  }
+
+  func test_click_leavesTheKeyboardFocus() throws {
+    // given: a list that scrolls, with a text field that has the keyboard focus, and a button
+    let textField = NSTextField(string: "text")
+    var tapCount = 0
+    var buttonView: ButtonView?
+    let list = ComposeView {
+      VStack {
+        ViewNode(textField)
+          .frame(width: .flexible, height: 40)
+        ButtonNode(content: { _ in ColorNode(.red) }, onTap: { tapCount += 1 })
+          .onUpdate { item, _ in buttonView = item.view as? ButtonView }
+          .frame(width: .flexible, height: 40)
+        ColorNode(.gray)
+          .frame(width: .flexible, height: 1000)
+      }
+    }
+    list.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+    let window = TestWindow()
+    window.contentView?.addSubview(list)
+    list.refresh(animated: false)
+    window.makeFirstResponder(textField)
+    let firstResponder = try window.firstResponder.unwrap()
+    expect((firstResponder as? NSView)?.isDescendant(of: textField)) == true
+
+    // when: the mouse clicks the button
+    let button = try buttonView.unwrap()
+    let event = createMouseEvent(at: CGPoint(x: 10, y: 10), in: button)
+    button.buttonTest.mouseEventView.mouseDown(with: event)
+    button.buttonTest.mouseEventView.mouseUp(with: event)
+
+    // then: the button is tapped, and the text field keeps the focus
     expect(tapCount) == 1
-    expect(doubleTapCount) == 0
-    expect(buttonView.buttonTest.shownState) == .normal
+    expect(window.firstResponder) === firstResponder
   }
 
   func test_pointer_buttonLeavesItsWindow() {
     // given: a button in a window, with the pointer on it
-    let buttonView = makeButtonInWindowAwayFromTheMouse()
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let buttonView = button.view
     buttonView.buttonTest.mouseEventView.mouseEntered(with: createMouseEvent(at: CGPoint(x: 50, y: 20), in: buttonView))
-    expect(buttonView.buttonTest.shownState) == .hovered
+    expect(button.shownState) == .hovered
 
     // when: the button is removed from the window
     buttonView.removeFromSuperview()
 
     // then: the button shows its normal state, since AppKit doesn't tell a view without a window that the pointer left
-    expect(buttonView.buttonTest.shownState) == .normal
+    expect(button.shownState) == .normal
   }
 
   func test_mousePress_accessibilityPressRemovesTheButton() {
     // given: a button that its tap handler removes from its window, with the mouse down on it
-    var tapCount = 0
-    weak var button: ButtonView?
-    let buttonView = makeButtonInWindowAwayFromTheMouse(onTap: {
-      tapCount += 1
-      button?.removeFromSuperview()
-    })
-    button = buttonView
-    buttonView.buttonTest.mouseEventView.mouseDown(with: createMouseEvent(at: CGPoint(x: 50, y: 20), in: buttonView))
+    weak var view: ButtonView?
+    let button = makeButtonInWindowAwayFromTheMouse(onTap: { view?.removeFromSuperview() })
+    view = button.view
+    button.view.buttonTest.mouseEventView.mouseDown(with: createMouseEvent(at: CGPoint(x: 50, y: 20), in: button.view))
 
     // when: an assistive technology presses the button
-    _ = buttonView.accessibilityPerformPress()
+    _ = button.view.accessibilityPerformPress()
 
     // then: the button is tapped once, and the press of the mouse ends with the removal
-    expect(tapCount) == 1
-    expect(buttonView.buttonTest.shownState) == .normal
+    expect(button.tapCount) == 1
+    expect(button.shownState) == .normal
   }
 
   func test_tapThatWaits_buttonLeavesItsWindow() {
     // given: a button with a double tap handler in a window, tapped once, whose tap waits for a second press
-    var tapCount = 0
-    let buttonView = makeButtonInWindowAwayFromTheMouse(onTap: { tapCount += 1 })
-    let clock = ManualClock()
-    buttonView.buttonTest.scheduler = clock
-    buttonView.onDoubleTap = {}
+    let button = makeButtonInWindowAwayFromTheMouse(.doubleTap)
+    let buttonView = button.view
     let event = createMouseEvent(at: CGPoint(x: 50, y: 20), in: buttonView)
     buttonView.buttonTest.mouseEventView.mouseDown(with: event)
     buttonView.buttonTest.mouseEventView.mouseUp(with: event)
 
     // when: the button is removed from the window, and the wait ends
     buttonView.removeFromSuperview()
-    expect(tapCount) == 0
-    clock.advance(by: 10)
+    expect(button.tapCount) == 0
+    button.clock.advance(by: 10)
 
     // then: the button is tapped, since no press was down
-    expect(tapCount) == 1
+    expect(button.tapCount) == 1
   }
 
   func test_multipleHoverEvents() {
@@ -566,16 +668,16 @@ class ButtonMouseEventViewTests: XCTestCase {
 
   /// Makes a button in a parent view, in a window that is away from where the mouse is.
   ///
-  /// - Parameter onTap: The button's tap handler.
-  /// - Returns: The button, 100 by 40 points.
-  private func makeButtonInWindowAwayFromTheMouse(onTap: @escaping () -> Void = {}) -> ButtonView {
-    let buttonView = ButtonView(frame: CGRect(x: 60, y: 80, width: 100, height: 40))
-    buttonView.configure(content: { _, _ in
-      Text("Test Button")
-    }, onTap: onTap)
+  /// - Parameters:
+  ///   - setup: How the button is set up.
+  ///   - onTap: A block that the tap handler calls.
+  /// - Returns: The button, 100 by 100 points.
+  private func makeButtonInWindowAwayFromTheMouse(_ setup: TestButton.Setup = .plain, onTap: (() -> Void)? = nil) -> TestButton {
+    let button = TestButton(setup, onTap: onTap)
+    button.view.frame.origin = CGPoint(x: 60, y: 80)
 
     let parent = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
-    parent.addSubview(buttonView)
+    parent.addSubview(button.view)
     let window = TestWindow()
     window.contentView?.addSubview(parent)
     let mouseLocation = NSEvent.mouseLocation
@@ -584,27 +686,50 @@ class ButtonMouseEventViewTests: XCTestCase {
       // a view doesn't keep its window, so the window stays until the test ends
       withExtendedLifetime(window) {}
     }
-    return buttonView
+    return button
   }
 }
 
 // MARK: - Test Utilities
+
+/// A view that records the mouse events that it gets.
+private final class EventRecordingView: NSView {
+
+  private(set) var events: [String] = []
+
+  override func mouseDown(with event: NSEvent) {
+    events.append("mouse down")
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    events.append("mouse dragged")
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    events.append("mouse up")
+  }
+
+  override func rightMouseDown(with event: NSEvent) {
+    events.append("right mouse down")
+  }
+}
 
 /// Makes a mouse event, for a view that takes any of them as the kind that its method is for.
 ///
 /// - Parameters:
 ///   - point: Where the event happens, in the view's coordinates.
 ///   - view: The view, in a window.
+///   - modifierFlags: The modifier keys that are down with the event.
 /// - Returns: The event.
-private func createMouseEvent(at point: CGPoint, in view: NSView) -> NSEvent {
-  createMouseEvent(locationInWindow: view.convert(point, to: nil))
+private func createMouseEvent(at point: CGPoint, in view: NSView, modifierFlags: NSEvent.ModifierFlags = []) -> NSEvent {
+  createMouseEvent(locationInWindow: view.convert(point, to: nil), modifierFlags: modifierFlags)
 }
 
-private func createMouseEvent(locationInWindow: CGPoint = CGPoint(x: 50, y: 50)) -> NSEvent {
+private func createMouseEvent(locationInWindow: CGPoint = CGPoint(x: 50, y: 50), modifierFlags: NSEvent.ModifierFlags = []) -> NSEvent {
   NSEvent.mouseEvent(
     with: .leftMouseDown,
     location: locationInWindow,
-    modifierFlags: [],
+    modifierFlags: modifierFlags,
     timestamp: 0,
     windowNumber: 0,
     context: nil,
