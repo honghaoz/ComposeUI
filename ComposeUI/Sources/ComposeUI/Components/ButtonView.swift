@@ -58,15 +58,26 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     /// A press was released, and its tap waits for a second press, which would make them a double tap.
     case tapWaiting(ScheduledWork)
 
-    /// The work that is scheduled for the phase.
-    var waits: [ScheduledWork] {
+    /// The wait for a second press, while it runs.
+    var secondPressWait: ScheduledWork? {
       switch self {
       case .idle:
-        return []
+        return nil
       case .pressing(let press):
-        return press.waits
+        return press.secondPressWait
       case .tapWaiting(let wait):
-        return [wait]
+        return wait
+      }
+    }
+
+    /// The wait before the press shows, while it runs.
+    var showWait: ScheduledWork? {
+      switch self {
+      case .pressing(let press):
+        return press.showWait
+      case .idle,
+           .tapWaiting:
+        return nil
       }
     }
   }
@@ -96,14 +107,14 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     /// The work that shows the press, while it waits to show.
     var showWait: ScheduledWork?
 
-    /// The work that is scheduled for the press.
-    var waits: [ScheduledWork] {
+    /// The wait for a second press, while it runs.
+    var secondPressWait: ScheduledWork? {
       switch kind {
       case .first(let wait):
-        return [wait, showWait].compactMap(\.self)
+        return wait
       case .single,
            .second:
-        return [showWait].compactMap(\.self)
+        return nil
       }
     }
   }
@@ -112,8 +123,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   private var phase: Phase = .idle {
     didSet {
       // a wait ends with its phase, unless the next phase goes on with it
-      let waits = phase.waits
-      for wait in oldValue.waits where !waits.contains(where: { $0 === wait }) {
+      if let wait = oldValue.secondPressWait, wait !== phase.secondPressWait {
+        wait.cancel()
+      }
+      if let wait = oldValue.showWait, wait !== phase.showWait {
         wait.cancel()
       }
     }
