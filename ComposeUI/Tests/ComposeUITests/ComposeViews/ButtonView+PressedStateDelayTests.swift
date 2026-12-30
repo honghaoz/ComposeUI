@@ -465,7 +465,7 @@ final class ButtonView_PressedStateDelayTests: XCTestCase {
 
   func test_pressThatWaitsToShow_showsWithAnotherInput() {
     let inputs: [(name: String, send: (TestButton) -> Void, outcome: String)] = [
-      ("key equivalent", { $0.pressKeyEquivalent() }, "pressed | +0.1s tap"),
+      ("key equivalent", { $0.pressKeyEquivalent() }, "pressed, tap"),
       ("accessibility press", { _ = $0.view.accessibilityPerformPress() }, "pressed, tap"),
     ]
     for input in inputs {

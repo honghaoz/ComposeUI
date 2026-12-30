@@ -286,6 +286,27 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // then: it leaves the event to other views
     expect(isHandled) == false
     expect(askedCount) == 0
+
+    // given: another button in the disabled one, which takes the key
+    let innerButton = TestButton(.plain)
+    innerButton.view.shouldPerformKeyEquivalent = { _ in true }
+    button.view.addSubview(innerButton.view)
+
+    // when: the disabled button gets the event
+    let isHandledInside = button.view.performKeyEquivalent(with: event)
+
+    // then: the button in it doesn't get the event, as it gets no click
+    expect(isHandledInside) == false
+    expect(innerButton.tapCount) == 0
+
+    // when: the button is enabled, doesn't take the key, and gets the event
+    button.view.isEnabled = true
+    button.view.shouldPerformKeyEquivalent = nil
+    let isHandledByInnerButton = button.view.performKeyEquivalent(with: event)
+
+    // then: the button in it takes the key
+    expect(isHandledByInnerButton) == true
+    expect(innerButton.tapCount) == 1
   }
   #endif
 
@@ -485,15 +506,14 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(button.shownStatesAtHandlers) == [.normal]
 
     #if canImport(AppKit)
-    // given: a button pressed by a key equivalent
+    // given: a button
     let keyButton = TestButton(.plain)
+
+    // when: a key equivalent presses it
     keyButton.pressKeyEquivalent()
 
-    // when: the key's press ends
-    keyButton.clock.advance(by: 0.1)
-
-    // then: when the tap handler was called, the button already showed its normal state
-    expect(keyButton.shownStatesAtHandlers) == [.normal]
+    // then: when the tap handler was called, the button already showed its pressed state
+    expect(keyButton.shownStatesAtHandlers) == [.pressed]
     #endif
   }
 
@@ -1247,10 +1267,18 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     }
     button.clock.advance(by: 100)
 
-    // then: each event taps the button 0.1 seconds after it, and the button shows its pressed state until the last tap
-    expect(tapCounts) == [0, 0, 1, 2, 3]
+    // then: each event taps the button at once, and the button shows one pressed state
+    expect(tapCounts) == [1, 2, 3, 4, 5]
     expect(button.tapCount) == 5
     expect(button.madeStates) == [.pressed, .normal]
+
+    // when: the key is pressed twice, 0.06 seconds apart
+    button.pressKeyEquivalent()
+    button.clock.advance(by: 0.06)
+    let outcome = button.outcome { button.pressKeyEquivalent(isARepeat: true) }
+
+    // then: the pressed state ends 0.1 seconds after the second event
+    expect(outcome) == "pressed, tap | +0.1s normal"
   }
 
   func test_keyEquivalent_duringAPress() {
@@ -1261,8 +1289,8 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // when: a key equivalent presses the button
     let outcome = button.outcome { button.pressKeyEquivalent() }
 
-    // then: the button is tapped when the key's press ends, and goes on showing the press that is still down
-    expect(outcome) == "pressed | +0.1s tap"
+    // then: the button is tapped at once, and goes on showing the press that is still down
+    expect(outcome) == "pressed, tap"
 
     // when: the press is released
     let releaseOutcome = button.outcome { button.press(.ended) }
@@ -1304,8 +1332,9 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.clock.advance(by: 0.05)
     let outcome = button.outcome { button.press(.ended) }
 
-    // then: the press and the key tap the button once each
-    expect(outcome) == "pressed, tap | +0.05s normal, tap"
+    // then: the release taps the button too, and the pressed state ends with the key's press
+    expect(outcome) == "pressed, tap | +0.05s normal"
+    expect(button.tapCount) == 2
   }
 
   func test_keyEquivalent_isNoPartOfADoubleTap() {
@@ -1330,8 +1359,9 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     button.press(.began)
     let outcome = button.outcome { button.press(.ended) }
 
-    // then: the taps are a double tap, and the key taps on its own
-    expect(outcome) == "pressed, double tap | +0.1s normal, tap"
+    // then: the taps are a double tap, and the key tapped on its own
+    expect(outcome) == "pressed, double tap | +0.1s normal"
+    expect(button.tapCount) == 3
   }
 
   func test_keyEquivalent_doubleTapHandlerSetDuringTheKeysPress() {
@@ -1348,48 +1378,35 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(button.tapCount) == 1
   }
 
-  func test_keyEquivalent_viewReusedDuringTheKeysPress_tapsNothing() {
-    // given: a button pressed twice by a key equivalent, whose view starts showing another button, with handlers of its
-    // own
+  func test_keyEquivalent_viewReusedDuringTheKeysPress() {
+    // given: a button pressed by a key equivalent, whose view starts showing another button, with handlers of its own
     let button = TestButton(.plain)
-    button.pressKeyEquivalent()
-    button.clock.advance(by: 0.05)
     button.pressKeyEquivalent()
     var newButtonTapCount = 0
     button.view.resetInput()
     button.view.configure(content: { _, _ in Empty() }, onTap: { newButtonTapCount += 1 }, onDoubleTap: {})
     button.view.refresh(animated: false)
 
-    // then: the key's presses ended with the button before it
+    // then: the key's press ended with the button before it, which it tapped
     expect(button.clock.hasScheduledWork) == false
+    expect(button.view.buttonTest.shownState) == .normal
+    expect(button.tapCount) == 1
 
-    // when: the time of the key's presses passes
+    // when: the time of the key's press passes
     button.clock.advance(by: 1)
 
-    // then: nothing is called, since the key pressed the button before it, and the new button has its own handler
+    // then: the new button isn't tapped, and has its own handler
     expect(newButtonTapCount) == 0
-    expect(button.tapCount) == 0
     expect(button.view.onDoubleTap != nil) == true
-
-    // when: a key equivalent presses the new button twice, and the view starts showing another button between the ends of
-    // the two presses
-    button.pressKeyEquivalent()
-    button.clock.advance(by: 0.05)
-    button.pressKeyEquivalent()
-    button.clock.advance(by: 0.05)
-    button.view.resetInput()
-    button.clock.advance(by: 1)
-
-    // then: only the first of the presses taps it
-    expect(newButtonTapCount) == 1
-    expect(button.tapCount) == 0
   }
 
-  func test_keyEquivalent_keepsTheButtonUntilTheKeysPressEnds() {
-    // given: a button pressed by a key equivalent, and released
+  func test_keyEquivalent_doesNotKeepTheButton() {
+    // given: a button pressed by a key equivalent
     var tapCount = 0
     var clock: ManualClock?
     weak var view: ButtonView?
+
+    // when: the button is released during the key's press
     autoreleasepool {
       let button = TestButton(.plain, onTap: { tapCount += 1 })
       button.pressKeyEquivalent()
@@ -1397,17 +1414,32 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
       view = button.view
     }
 
-    // then: the key's press keeps the view
-    expect(view) != nil
-
-    // when: the key's press ends
-    autoreleasepool {
-      clock?.advance(by: 0.1)
-    }
-
-    // then: the tap handler is called, and the view is gone
+    // then: it was tapped, and the view is gone
     expect(tapCount) == 1
     expect(view) == nil
+
+    // when: the key's press would end
+    clock?.advance(by: 0.1)
+
+    // then: nothing more is called
+    expect(tapCount) == 1
+  }
+
+  func test_keyEquivalent_tapHandlerDisablesTheButton() {
+    // given: a button that its tap handler disables, such as one that starts some work
+    weak var view: ButtonView?
+    let button = TestButton(.plain, onTap: { view?.isEnabled = false })
+    view = button.view
+
+    // when: a key equivalent presses it twice
+    button.pressKeyEquivalent()
+    button.pressKeyEquivalent()
+    button.view.refresh(animated: false)
+
+    // then: it's tapped once, and shows its disabled state instead of the rest of the key's press
+    expect(button.tapCount) == 1
+    expect(button.shownState) == .disabled
+    expect(button.clock.hasScheduledWork) == false
   }
 
   // MARK: - Assistive Press

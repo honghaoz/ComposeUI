@@ -164,11 +164,12 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
 
   #if canImport(AppKit)
-  /// The presses of a key equivalent that are down, each as the work that ends it with a tap, in the order they began.
-  ///
-  /// There can be more than one while a key is held, since its next event can come before the press of the last one
-  /// ends.
-  private var keyPresses: [ScheduledWork] = []
+  /// The work that ends the pressed state of a key equivalent, while the button shows it.
+  private var keyPress: ScheduledWork? {
+    didSet {
+      oldValue?.cancel()
+    }
+  }
   #endif
 
   /// The content of the button.
@@ -562,8 +563,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   func resetInput() {
     keptPressedState = nil
     #if canImport(AppKit)
-    keyPresses.forEach { $0.cancel() }
-    keyPresses = []
+    keyPress = nil
     #endif
     reset(refreshesNow: false)
   }
@@ -615,10 +615,10 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
   }
 
-  /// Whether a key equivalent's press is down.
+  /// Whether the button shows the pressed state of a key equivalent.
   private var isKeyDown: Bool {
     #if canImport(AppKit)
-    return !keyPresses.isEmpty
+    return keyPress != nil
     #endif
     #if canImport(UIKit)
     return false
@@ -772,31 +772,33 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   ///
   /// The default value is `nil`.
   ///
-  /// When the closure returns `true` for a key event, the button shows `.pressed` for a moment, then calls the tap
-  /// handler. A key equivalent is never a part of a double tap.
+  /// When the closure returns `true` for a key event, the button calls the tap handler at once, and shows `.pressed` for a
+  /// moment. A key equivalent is never a part of a double tap.
   ///
   /// - Note: A key that is held sends its event repeatedly, and the button is tapped for each event that the closure
   ///   accepts.
   public var shouldPerformKeyEquivalent: ((NSEvent) -> Bool)?
 
   override open func performKeyEquivalent(with event: NSEvent) -> Bool {
-    guard isEnabled, let shouldPerformKeyEquivalent = shouldPerformKeyEquivalent, shouldPerformKeyEquivalent(event) else {
+    guard isEnabled else {
+      // super would offer the key to the views in the button, which get no clicks either while it's disabled
+      return false
+    }
+    guard let shouldPerformKeyEquivalent = shouldPerformKeyEquivalent, shouldPerformKeyEquivalent(event) else {
       return super.performKeyEquivalent(with: event)
     }
 
-    // the work keeps the button until it runs, so that a button that is removed during the key's press is still tapped
-    keyPresses.append(scheduler.schedule(after: Constants.briefPressedStateDuration) {
-      self.endKeyPress()
-    })
-    updateShownState()
+    // the next event of a held key replaces the work, so the button shows one pressed state until after the last event
+    keyPress = scheduler.schedule(after: Constants.briefPressedStateDuration) { [weak self] in
+      guard let self else {
+        return
+      }
+      self.keyPress = nil
+      self.updateShownState()
+    }
+    tapWithoutPress()
 
     return true
-  }
-
-  /// Ends the key equivalent's press that began first, with a tap.
-  private func endKeyPress() {
-    keyPresses.removeFirst()
-    tapWithoutPress()
   }
 
   /// Calls the tap handler for an input that isn't the mouse's, such as a key equivalent.

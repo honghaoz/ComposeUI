@@ -687,17 +687,16 @@ final class ButtonViewTests: XCTestCase {
     let keyEvent = createMockKeyEvent()
     let result = buttonView.performKeyEquivalent(with: keyEvent)
 
-    // then: it returns true and the handler receives the event
+    // then: it returns true, the handler receives the event, and the button is tapped and shows its pressed state
     expect(result) == true
     expect(receivedEvent) === keyEvent
-
-    // should trigger button press sequence
+    expect(tapCount) == 1
     expect(buttonView.buttonTest.shownState) == .pressed
 
     // when: the press ends, 0.1 seconds later
     clock.advance(by: 0.1)
 
-    // then: the tap is triggered and the button returns to normal
+    // then: the button returns to normal, without another tap
     expect(tapCount) == 1
     expect(buttonView.buttonTest.shownState) == .normal
   }
