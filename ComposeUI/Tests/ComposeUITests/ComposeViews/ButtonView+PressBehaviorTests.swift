@@ -85,6 +85,53 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(button.shownState) == .normal
   }
 
+  // MARK: - Gesture Recognizers
+
+  #if canImport(UIKit) && !os(tvOS)
+  func test_gestureRecognizer_ofViewAroundTheButton() {
+    func tap(taps: Int = 1, touches: Int = 1) -> UITapGestureRecognizer {
+      let recognizer = UITapGestureRecognizer()
+      recognizer.numberOfTapsRequired = taps
+      recognizer.numberOfTouchesRequired = touches
+      return recognizer
+    }
+
+    // given: a button in a view in another view, next to a sibling, with a view in it
+    let button = TestButton(.plain)
+    let outerView = UIView()
+    let parent = UIView()
+    let sibling = UIView()
+    let innerView = UIView()
+    outerView.addSubview(parent)
+    parent.addSubview(button.view)
+    parent.addSubview(sibling)
+    button.view.addSubview(innerView)
+
+    let cases: [(name: String, recognizer: UIGestureRecognizer, view: UIView?, isAllowed: Bool)] = [
+      ("tap of the parent", tap(), parent, false),
+      ("tap of a view further out", tap(), outerView, false),
+      ("double tap of the parent", tap(taps: 2), parent, true),
+      ("two-finger tap of the parent", tap(touches: 2), parent, true),
+      ("long press of the parent", UILongPressGestureRecognizer(), parent, true),
+      ("pan of the parent", UIPanGestureRecognizer(), parent, true),
+      ("tap of the button", tap(), button.view, true),
+      ("tap of a view in the button", tap(), innerView, true),
+      ("tap of a sibling", tap(), sibling, true),
+      ("tap of no view", tap(), nil, true),
+    ]
+    for testCase in cases {
+      testCase.view?.addGestureRecognizer(testCase.recognizer)
+
+      // when: UIKit asks whether the gesture recognizer can recognize along with the button's press
+      let press = button.view.buttonTest.pressGestureRecognizer
+      let isAllowed = press.delegate?.gestureRecognizer?(press, shouldRecognizeSimultaneouslyWith: testCase.recognizer)
+
+      // then: only a single tap of a view around the button can't, since the tap is the button's
+      expect(isAllowed, testCase.name) == testCase.isAllowed
+    }
+  }
+  #endif
+
   // MARK: - Scroll View
 
   #if canImport(UIKit)
