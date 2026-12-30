@@ -902,40 +902,34 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     expect(button.shownState) == .normal
   }
 
-  func test_pointer_pressThatTheButtonForgot() {
-    let forgets: [(name: String, tapCount: Int, forget: (TestButton) -> Void)] = [
-      ("an assistive press tapped the button", 1, { _ = $0.view.accessibilityPerformPress() }),
-      ("the view was reused", 0, { $0.reuseView() }),
-    ]
-    for forget in forgets {
-      // given: a button under the pointer, with a press that it forgot while the mouse button is still held
-      let button = TestButton(.plain)
-      button.hover(true)
-      button.press(.began)
-      forget.forget(button)
+  func test_pointer_viewReusedDuringAPress() {
+    // given: a button under the pointer, whose view is reused during a press, while the mouse button is still held
+    let button = TestButton(.plain)
+    button.hover(true)
+    button.press(.began)
+    button.reuseView()
 
-      // when: the press moves off the button, and is released there
-      button.press(.changed, at: TestButton.pointOffButton)
-      button.press(.ended, at: TestButton.pointOffButton)
+    // when: the press moves off the button, and is released there
+    button.press(.changed, at: TestButton.pointOffButton)
+    button.press(.ended, at: TestButton.pointOffButton)
 
-      // then: the button shows its normal state, since the pointer is where the press was released
-      expect(button.shownState, forget.name) == .normal
+    // then: the button shows its normal state, since the pointer is where the press was released
+    expect(button.shownState) == .normal
 
-      // given: a button under the pointer, with a press that moved off it, and that it forgot then
-      let otherButton = TestButton(.plain)
-      otherButton.hover(true)
-      otherButton.press(.began)
-      otherButton.press(.changed, at: TestButton.pointOffButton)
-      forget.forget(otherButton)
+    // given: a button under the pointer, whose view is reused during a press that moved off it
+    let otherButton = TestButton(.plain)
+    otherButton.hover(true)
+    otherButton.press(.began)
+    otherButton.press(.changed, at: TestButton.pointOffButton)
+    otherButton.reuseView()
 
-      // when: the press moves back onto the button, and is released there
-      otherButton.press(.changed)
-      otherButton.press(.ended)
+    // when: the press moves back onto the button, and is released there
+    otherButton.press(.changed)
+    otherButton.press(.ended)
 
-      // then: the button shows its hovered state, since the pointer came back with the press, and the release isn't a tap
-      expect(otherButton.shownState, forget.name) == .hovered
-      expect(otherButton.tapCount, forget.name) == forget.tapCount
-    }
+    // then: the button shows its hovered state, since the pointer came back with the press, and the release isn't a tap
+    expect(otherButton.shownState) == .hovered
+    expect(otherButton.tapCount) == 0
   }
 
   func test_pointer_selected() {
@@ -1151,6 +1145,45 @@ final class ButtonView_PressBehaviorTests: XCTestCase {
     // then: the tap handler is called, and the view is gone
     expect(tapCount) == 1
     expect(view) == nil
+  }
+
+  // MARK: - Assistive Press
+
+  func test_accessibilityPress_duringAPress() {
+    // given: a button with a press down
+    let button = TestButton(.plain)
+    button.press(.began)
+
+    // when: an assistive technology presses the button
+    let outcome = button.outcome { _ = button.view.accessibilityPerformPress() }
+
+    // then: the button is tapped at once, and goes on showing the press that is still down
+    expect(outcome) == "pressed, tap"
+
+    // when: the press is released
+    let releaseOutcome = button.outcome { button.press(.ended) }
+
+    // then: the button is tapped again, since the press and the assistive press are two inputs
+    expect(releaseOutcome) == "normal, tap"
+    expect(button.madeStates) == [.pressed, .normal]
+  }
+
+  func test_accessibilityPress_isNoPartOfADoubleTap() {
+    // given: a button with a double tap handler, tapped once, whose tap waits for a second press
+    let button = TestButton(.doubleTap)
+    button.press(.began)
+    button.press(.ended)
+
+    // when: an assistive technology presses the button, and the button is tapped again
+    let outcome = button.outcome {
+      _ = button.view.accessibilityPerformPress()
+      button.press(.began)
+      _ = button.view.accessibilityPerformPress()
+      button.press(.ended)
+    }
+
+    // then: the two taps are a double tap, and each assistive press taps on its own
+    expect(outcome) == "normal, tap, tap, double tap"
   }
   #endif
 }

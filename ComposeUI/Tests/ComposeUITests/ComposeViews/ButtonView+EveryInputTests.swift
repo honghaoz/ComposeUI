@@ -83,7 +83,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .selected: "pressed",
         .pointerEnters: "pressed",
         .keyEquivalent: "pressed | +0.1s tap",
-        .accessibilityPress: "normal, tap",
+        .accessibilityPress: "pressed, tap",
       ],
       .pressDownOffButton: [
         .pressBegins: "pressed",
@@ -148,7 +148,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .selected: "pressed",
         .pointerEnters: "pressed",
         .keyEquivalent: "pressed | +0.1s tap",
-        .accessibilityPress: "pressed, tap | +5s normal",
+        .accessibilityPress: "pressed, tap",
       ],
       .pressDownOffButton: [
         .pressBegins: "pressed",
@@ -231,7 +231,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .selected: "pressed",
         .pointerEnters: "pressed",
         .keyEquivalent: "pressed | +0.1s tap",
-        .accessibilityPress: "normal, tap",
+        .accessibilityPress: "pressed, tap",
       ],
       .pressDownOffButton: [
         .pressBegins: "pressed",
@@ -259,7 +259,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .selected: "pressed",
         .pointerEnters: "pressed",
         .keyEquivalent: "pressed | +0.1s tap",
-        .accessibilityPress: "normal, tap",
+        .accessibilityPress: "pressed, tap",
       ],
       .tapWaitsForASecondPress: [
         .pressBegins: "pressed",
@@ -273,7 +273,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .selected: "selected | +2s tap",
         .pointerEnters: "hovered | +2s tap",
         .keyEquivalent: "pressed | +0.1s normal, tap | +2s tap",
-        .accessibilityPress: "normal, tap",
+        .accessibilityPress: "normal, tap | +2s tap",
       ],
       .secondPressDown: [
         .pressBegins: "pressed",
@@ -287,7 +287,7 @@ final class ButtonView_EveryInputTests: XCTestCase {
         .selected: "pressed",
         .pointerEnters: "pressed",
         .keyEquivalent: "pressed | +0.1s tap",
-        .accessibilityPress: "normal, tap",
+        .accessibilityPress: "pressed, tap",
       ],
       .keyEquivalentDown: [
         .pressBegins: "pressed | +0.1s tap",

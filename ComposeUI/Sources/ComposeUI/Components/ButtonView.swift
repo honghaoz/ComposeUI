@@ -566,6 +566,9 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     shownState = state
     if state == .pressed {
       pressedStateShowTime = scheduler.now
+      // a press that waits to show stops waiting, since the button would blink if a key's pressed state ended before the
+      // press showed its own
+      pressedStateWait = nil
     }
     if refreshesNow {
       refresh()
@@ -736,10 +739,15 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   }
 
   /// Ends the key equivalent's press that began first, with a tap.
-  ///
-  /// A press of the mouse and a tap that waits for a second press go on, since the key isn't a part of them.
   private func endKeyPress() {
     keyPresses.removeFirst()
+    tapWithoutPress()
+  }
+
+  /// Calls the tap handler for an input that isn't the mouse's, such as a key equivalent.
+  ///
+  /// A press of the mouse and a tap that waits for a second press go on, since the input isn't a part of them.
+  private func tapWithoutPress() {
     keepPressedStateAfterTap()
     updateShownState()
     onTap?()
@@ -764,7 +772,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
 
   #if canImport(AppKit)
   override open func accessibilityPerformPress() -> Bool {
-    tap()
+    tapWithoutPress()
     return true
   }
   #endif
