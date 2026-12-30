@@ -145,6 +145,14 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     }
   }
 
+  #if canImport(AppKit)
+  /// The presses of a key equivalent that are down, each as the work that ends it with a tap, in the order they began.
+  ///
+  /// There can be more than one while a key is held, since its next event can come before the press of the last one
+  /// ends.
+  private var keyPresses: [ScheduledWork] = []
+  #endif
+
   /// The content of the button.
   override public final var content: ComposeContent {
     makeButtonContent?(shownState, self) ?? Empty()
@@ -511,11 +519,16 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     updateShownState(refreshesNow: refreshesNow)
   }
 
-  /// Ends the press, the tap that waits for a double tap and the pressed state kept after a tap.
+  /// Ends the press, the tap that waits for a double tap, the pressed state kept after a tap and the presses of a key
+  /// equivalent.
   ///
   /// Used when the view starts showing another button, which is configured next.
   func resetInput() {
     keptPressedState = nil
+    #if canImport(AppKit)
+    keyPresses.forEach { $0.cancel() }
+    keyPresses = []
+    #endif
     reset(refreshesNow: false)
   }
 
@@ -536,7 +549,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   /// - Parameter refreshesNow: Whether the content shows the new state at once, instead of in the next refresh.
   private func updateShownState(refreshesNow: Bool = true) {
     let state: ButtonState
-    if keptPressedState != nil || (buttonState == .pressed && pressedStateWait == nil) {
+    if keptPressedState != nil || isKeyDown || (buttonState == .pressed && pressedStateWait == nil) {
       state = .pressed
     } else if isSelected {
       state = .selected
@@ -559,6 +572,16 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     } else {
       setNeedsRefresh()
     }
+  }
+
+  /// Whether a key equivalent's press is down.
+  private var isKeyDown: Bool {
+    #if canImport(AppKit)
+    return !keyPresses.isEmpty
+    #endif
+    #if canImport(UIKit)
+    return false
+    #endif
   }
 
   /// Whether the button keeps showing `.pressed` after a tap.
@@ -691,9 +714,11 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
   ///
   /// The default value is `nil`.
   ///
-  /// If this value is set, the button will simulate a button press when the closure returns `true`.
+  /// When the closure returns `true` for a key event, the button shows `.pressed` for a moment, then calls the tap
+  /// handler. A key equivalent is never a part of a double tap.
   ///
-  /// - Note: Long press key equivalent will trigger multiple button presses.
+  /// - Note: A key that is held sends its event repeatedly, and the button is tapped for each event that the closure
+  ///   accepts.
   public var shouldPerformKeyEquivalent: ((NSEvent) -> Bool)?
 
   override open func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -701,26 +726,23 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
       return super.performKeyEquivalent(with: event)
     }
 
-    // temporarily disable double tap to avoid triggering double tap action with the key equivalent
-    let onDoubleTap = self.onDoubleTap
-    self.onDoubleTap = nil
-
-    // simulate a button press
-    let pressGestureRecognizer = PressGestureRecognizerMock()
-    pressGestureRecognizer.state = .began
-    _handlePress(with: pressGestureRecognizer)
-    // a key can't start a scroll, so its press shows at once
-    endPressedStateWait()
-
-    _ = scheduler.schedule(after: Constants.briefPressedStateDuration) { // delay to have the button UI show pressed state briefly
-      // the key taps also when something else ended its press, as the key event before it does while a key is held
-      self.tap()
-
-      // restore the double tap handler
-      self.onDoubleTap = onDoubleTap
-    }
+    // the work keeps the button until it runs, so that a button that is removed during the key's press is still tapped
+    keyPresses.append(scheduler.schedule(after: Constants.briefPressedStateDuration) {
+      self.endKeyPress()
+    })
+    updateShownState()
 
     return true
+  }
+
+  /// Ends the key equivalent's press that began first, with a tap.
+  ///
+  /// A press of the mouse and a tap that waits for a second press go on, since the key isn't a part of them.
+  private func endKeyPress() {
+    keyPresses.removeFirst()
+    keepPressedStateAfterTap()
+    updateShownState()
+    onTap?()
   }
   #endif
 
@@ -804,7 +826,7 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     ///   - state: The press's state.
     ///   - point: Where the press is, in the button's coordinates. The default value is `nil`, the button's center.
     func handlePress(with state: GestureRecognizer.State, at point: CGPoint? = nil) {
-      let recognizer = LocatedPressGestureRecognizerMock(point: point)
+      let recognizer = PressGestureRecognizerMock(point: point)
       recognizer.state = state
       host._handlePress(with: recognizer)
     }
@@ -855,25 +877,11 @@ protocol ButtonPressGestureRecognizerType {
 
 extension PressGestureRecognizer: ButtonPressGestureRecognizerType {}
 
-#if canImport(AppKit)
-/// A mock press gesture recognizer.
-private class PressGestureRecognizerMock: ButtonPressGestureRecognizerType {
+#if canImport(AppKit) && DEBUG
+/// A mock press gesture recognizer, whose press is at a point that a test sets.
+private final class PressGestureRecognizerMock: ButtonPressGestureRecognizerType {
 
   var state: GestureRecognizer.State = .possible
-
-  func location(in view: View?) -> CGPoint {
-    guard let view else {
-      return .zero
-    }
-    return CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-  }
-
-  func cancel() {}
-}
-
-#if DEBUG
-/// A mock press gesture recognizer whose press is at a point that a test sets.
-private final class LocatedPressGestureRecognizerMock: PressGestureRecognizerMock {
 
   /// Where the press is, in the coordinates of the view that asks, or `nil` for the view's center.
   private let point: CGPoint?
@@ -882,11 +890,12 @@ private final class LocatedPressGestureRecognizerMock: PressGestureRecognizerMoc
     self.point = point
   }
 
-  override func location(in view: View?) -> CGPoint {
-    point ?? super.location(in: view)
+  func location(in view: View?) -> CGPoint {
+    point ?? view.map { CGPoint(x: $0.bounds.midX, y: $0.bounds.midY) } ?? .zero
   }
+
+  func cancel() {}
 }
-#endif
 #endif
 
 // MARK: - ButtonMouseEventView

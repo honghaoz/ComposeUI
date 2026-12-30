@@ -660,14 +660,14 @@ final class ButtonViewTests: XCTestCase {
     expect(receivedEvent) === keyEvent
 
     // should trigger button press sequence
-    expect(buttonView.buttonTest.buttonState) == .pressed
+    expect(buttonView.buttonTest.shownState) == .pressed
 
     // when: the press ends, 0.1 seconds later
     clock.advance(by: 0.1)
 
     // then: the tap is triggered and the button returns to normal
     expect(tapCount) == 1
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
   }
 
   func test_performKeyEquivalent_withDoubleTap() {
@@ -720,7 +720,7 @@ final class ButtonViewTests: XCTestCase {
 
     buttonView.shouldPerformKeyEquivalent = { _ in true }
 
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
 
     // when: performing a key equivalent
     let keyEvent = createMockKeyEvent()
@@ -728,13 +728,13 @@ final class ButtonViewTests: XCTestCase {
 
     // then: it returns true and the button goes through the pressed state
     expect(result) == true
-    expect(buttonView.buttonTest.buttonState) == .pressed
+    expect(buttonView.buttonTest.shownState) == .pressed
 
     // when: the press ends, 0.1 seconds later
     clock.advance(by: 0.1)
 
     // then: the button returns to normal
-    expect(buttonView.buttonTest.buttonState) == .normal
+    expect(buttonView.buttonTest.shownState) == .normal
   }
 
   func test_performKeyEquivalent_multipleHandlerCalls() {
