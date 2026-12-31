@@ -500,6 +500,22 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     expect(try unwrap(layer.animation(forKey: "transform")).beginTime) == 100.5
   }
 
+  #if canImport(AppKit)
+  func test_updateTransform_delayedSnap_showsTheTransformAfterIt() throws {
+    // given: a rendered layer
+    let renderer = try PausedLayerRenderer(time: 10, size: 100)
+
+    // when: it turns by 90 degrees about its corner at once after a delay, which takes it out of the render
+    renderer.layer.animateTransform(to: CATransform3DMakeRotation(.pi / 2, 0, 0, 1), anchor: .topLeft, timing: .linear(duration: 0, delay: 0.5))
+
+    // then: it's in place until then, and nothing of it is left once the animation ended
+    renderer.move(to: 10.4)
+    expect(renderer.renderedArea()) == 10000
+    renderer.move(to: 10.6)
+    expect(renderer.renderedArea()).to(beApproximatelyEqual(to: 0, within: 1))
+  }
+  #endif
+
   func test_updateTransform_springTiming_followsTheSpring() throws {
     // given: a layer at rest
     let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: Constants.center)

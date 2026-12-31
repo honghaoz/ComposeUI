@@ -227,7 +227,8 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
     keyTimes = keyframes.keyTimes
     duration = keyframes.duration
     isAdditive = true
-    fillMode = .both
+    // a forwards fill would hold the value right before the end, which misses a jump that a change lands with
+    fillMode = .backwards
     applyPreferredFrameRateRange()
 
     // a change that begins later keeps the keyframes on the clock's time, so it begins when it's due

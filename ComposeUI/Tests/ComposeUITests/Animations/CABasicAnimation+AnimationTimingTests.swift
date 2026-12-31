@@ -43,7 +43,7 @@ class CABasicAnimation_AnimationTimingTests: XCTestCase {
       expect(animation.timingFunction) == CAMediaTimingFunction(name: .easeInEaseOut)
       expect(animation.duration) == Animations.defaultAnimationDuration
       expect(animation.speed) == 1
-      expect(animation.fillMode) == .both
+      expect(animation.fillMode) == .backwards
     }
 
     // when: making an animation with a spring timing
@@ -60,7 +60,7 @@ class CABasicAnimation_AnimationTimingTests: XCTestCase {
       expect(springAnimation.duration) == 0.9148578261552982
 
       expect(springAnimation.speed) == 2
-      expect(springAnimation.fillMode) == .both
+      expect(springAnimation.fillMode) == .backwards
     } catch {
       fail("error: \(error)")
     }
@@ -82,6 +82,8 @@ class CABasicAnimation_AnimationTimingTests: XCTestCase {
       expect(animation.duration) > 0
       expect(animation.duration) < 1.0 / 60
       expect(animation.speed) == 1
+      // a forwards fill can hold a value next to the last one
+      expect(animation.fillMode) == .backwards
     }
     expect(animations[2] is CASpringAnimation) == true
   }

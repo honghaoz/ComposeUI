@@ -52,7 +52,7 @@ class CALayer_CrossfadeTests: XCTestCase {
     expect(transition.duration) == 2
     expect(transition.timingFunction) == CAMediaTimingFunction(name: .easeIn)
     expect(transition.speed) == 1
-    expect(transition.fillMode) == .both
+    expect(transition.fillMode) == .backwards
     expect(transition.beginTime) == 1000
   }
 
@@ -116,7 +116,7 @@ class CALayer_CrossfadeTests: XCTestCase {
     // then: the layer changes after the delay, in a fade shorter than a frame at the normal speed
     let transition = try unwrap(layer.animation(forKey: kCATransition) as? CATransition)
     expect(transition.beginTime) == 1000.5
-    expect(transition.duration) == 0.001
+    expect(transition.duration) == 0.0001
     expect(transition.speed) == 1
   }
 

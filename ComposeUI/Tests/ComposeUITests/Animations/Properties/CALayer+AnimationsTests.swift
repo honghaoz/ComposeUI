@@ -57,7 +57,7 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(animation.duration) == 1
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(layer.opacity) == 0.5 // model value should be set
   }
 
@@ -97,7 +97,7 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(animation.duration) == 1
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(layer.bounds.size) == CGSize(width: 200, height: 100) // model value should be set
   }
 
@@ -120,7 +120,7 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(animation.duration) == 1
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(layer.position) == CGPoint(x: 150, y: 200) // model value should be set
   }
 
@@ -148,7 +148,7 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(animation.duration) == 1
     expect(animation.isAdditive) == false
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
   }
 
   func test_animate_delayZero() throws {
@@ -186,7 +186,7 @@ class CALayer_AnimationsTests: XCTestCase {
     let animation = try unwrap(layer.animation(forKey: "opacity") as? CABasicAnimation)
     expect(try unwrap(animation.fromValue as? Float)).to(beApproximatelyEqual(to: -0.8, within: 1e-6))
     expect(animation.toValue as? Float) == 0
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
 
     let now = layer.currentTime
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
@@ -218,7 +218,7 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(layer.opacity) == 1
     let animation = try unwrap(layer.animation(forKey: "opacity") as? CABasicAnimation)
     expect(try unwrap(animation.fromValue as? Float)).to(beApproximatelyEqual(to: -0.8, within: 1e-6))
-    expect(animation.duration).to(beApproximatelyEqual(to: 0.001, within: 1e-6))
+    expect(animation.duration).to(beApproximatelyEqual(to: 0.0001, within: 1e-9))
 
     let now = layer.currentTime
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
@@ -438,6 +438,22 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(isCompleted).toEventually(beTrue(), timeout: 2)
     expect(try unwrap(layer.presentation()).opacity).to(beApproximatelyEqual(to: 1, within: 0.05))
   }
+
+  #if canImport(AppKit)
+  func test_animate_springThatIsCutOff_showsTheEndAfterIt() throws {
+    // given: a rendered layer
+    let renderer = try PausedLayerRenderer(time: 10)
+
+    // when: it fades out with a spring that is cut off long before it settles
+    renderer.layer.animate(keyPath: "opacity", to: Float(0), timing: .spring(dampingRatio: 1, response: 1, duration: 0.2))
+
+    // then: it's partly faded right before the end, and nothing of it shows once the animation ended
+    renderer.move(to: 10.199)
+    expect(renderer.renderedOpacity()) > 0.5
+    renderer.move(to: 10.201)
+    expect(renderer.renderedOpacity()) == 0
+  }
+  #endif
 
   func test_animate_updateAnimation_thatNeverEndsTheAnimation_asserts() {
     let spring = AnimationTiming.spring(dampingRatio: 0.5, response: 0.5)

@@ -61,7 +61,7 @@ class CALayer_FrameAnimationTests: XCTestCase {
     expect(positionAnimation.duration) == 1
     expect(positionAnimation.isAdditive) == true
     expect(positionAnimation.isRemovedOnCompletion) == true
-    expect(positionAnimation.fillMode) == .both
+    expect(positionAnimation.fillMode) == .backwards
 
     let boundsSizeAnimation = try (layer.animation(forKey: "bounds.size") as? CABasicAnimation).unwrap()
     expect(boundsSizeAnimation.fromValue as? CGSize) == CGSize(width: 450, height: 450)
@@ -70,7 +70,7 @@ class CALayer_FrameAnimationTests: XCTestCase {
     expect(boundsSizeAnimation.duration) == 1
     expect(boundsSizeAnimation.isAdditive) == true
     expect(boundsSizeAnimation.isRemovedOnCompletion) == true
-    expect(boundsSizeAnimation.fillMode) == .both
+    expect(boundsSizeAnimation.fillMode) == .backwards
 
     // then: the model frame is the target frame, and the frame is read and set without KVC
     expect(layer.frame) == CGRect(x: 100, y: 100, width: 50, height: 50)

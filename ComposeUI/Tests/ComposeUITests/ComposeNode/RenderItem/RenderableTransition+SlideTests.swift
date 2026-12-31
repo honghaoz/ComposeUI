@@ -76,7 +76,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
   }
 
   func test_insertTransition_bottom() throws {
@@ -117,7 +117,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
   }
 
   func test_insertTransition_left() throws {
@@ -158,7 +158,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
   }
 
   func test_insertTransition_right() throws {
@@ -199,7 +199,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
   }
 
   func test_insertTransition_right_underAScale_startsWithWhatShowsOutside() throws {
@@ -390,7 +390,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.fromValue as? CGPoint) == layer.position(from: removalFrame) - layer.position(from: targetFrame)
     expect(animation.toValue as? CGPoint) == .zero
     expect(animation.isAdditive) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
 
     let now = layer.currentTime
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
@@ -437,7 +437,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(layer.frame) == expectedTargetFrame
   }
 
@@ -480,7 +480,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(layer.frame) == expectedTargetFrame
   }
 
@@ -523,7 +523,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(layer.frame) == expectedTargetFrame
   }
 
@@ -687,7 +687,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(layer.frame) == expectedTargetFrame
   }
 
@@ -817,7 +817,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     let animation = try (layer.addedAnimation as? CABasicAnimation).unwrap()
     expect(animation.keyPath) == "position"
     expect(animation.fromValue as? CGPoint) == layer.position(from: currentFrame) - layer.position(from: expectedTargetFrame)
-    expect(animation.duration).to(beApproximatelyEqual(to: 0.001, within: 1e-6))
+    expect(animation.duration).to(beApproximatelyEqual(to: 0.0001, within: 1e-9))
     expect(completionCallCount) == 0
 
     let now = layer.currentTime
@@ -864,7 +864,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(layer.frame) == expectedTargetFrame
   }
 
@@ -936,7 +936,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
   }
 
   func test_composeViewIntegration_layerScrollsIntoView_slidesInFromJustBelowTheVisibleArea() throws {

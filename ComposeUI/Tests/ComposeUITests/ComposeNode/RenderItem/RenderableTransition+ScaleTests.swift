@@ -67,7 +67,7 @@ class RenderableTransition_ScaleTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
 
     // then: the model transform rests at identity
     expect(CATransform3DIsIdentity(layer.transform)) == true
@@ -220,7 +220,7 @@ class RenderableTransition_ScaleTests: XCTestCase {
     expect(animation.fromValue as? CGFloat) == revivalScale - 1
     expect(animation.toValue as? CGFloat) == 0
     expect(animation.isAdditive) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
 
     let now = layer.currentTime
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
@@ -263,7 +263,7 @@ class RenderableTransition_ScaleTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
 
     // then: the model holds the end scale so the layer stays at the end scale when the animation is removed, and the
     // layout-owned bounds and position are untouched
@@ -365,7 +365,7 @@ class RenderableTransition_ScaleTests: XCTestCase {
     let animation = try (layer.addedAnimation as? CABasicAnimation).unwrap()
     expect(animation.keyPath) == "transform.scale"
     expect(animation.fromValue as? CGFloat) == 1
-    expect(animation.duration).to(beApproximatelyEqual(to: 0.001, within: 1e-6))
+    expect(animation.duration).to(beApproximatelyEqual(to: 0.0001, within: 1e-9))
     expect(completionCallCount) == 0
 
     let now = layer.currentTime
@@ -810,7 +810,7 @@ class RenderableTransition_ScaleTests: XCTestCase {
     expect(animation.duration) == Constants.duration
     expect(animation.isAdditive) == true
     expect(animation.isRemovedOnCompletion) == true
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(CATransform3DIsIdentity(layer.transform)) == true
   }
 
