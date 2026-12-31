@@ -146,7 +146,7 @@ public struct AnimationTiming: Hashable {
 
     /// Makes a timing that runs the same motion faster or slower.
     ///
-    /// A spring without a duration gets the one that its animation has, which is shorter than the timing's `duration`.
+    /// A spring without a duration still has none, so the scaled spring determines it.
     ///
     /// Unlike the speed of an `AnimationTiming`, it changes the motion's duration and spring, so that Core Animation doesn't
     /// scale the animation's frame rate.
@@ -169,10 +169,10 @@ public struct AnimationTiming: Hashable {
             stiffness: spring.stiffness * speed * speed,
             damping: spring.damping * speed
           ),
-          duration: max(0, duration ?? spring.perceptualDuration()) / speed
+          duration: duration.map { $0 / speed }
         )
       case .timingFunction(let duration, let timingFunction):
-        return .timingFunction(max(0, duration) / speed, timingFunction)
+        return .timingFunction(duration / speed, timingFunction)
       }
     }
   }
