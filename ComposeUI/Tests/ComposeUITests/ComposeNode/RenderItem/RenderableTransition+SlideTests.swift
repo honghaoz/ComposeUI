@@ -817,7 +817,7 @@ class RenderableTransition_SlideTests: XCTestCase {
     let animation = try (layer.addedAnimation as? CABasicAnimation).unwrap()
     expect(animation.keyPath) == "position"
     expect(animation.fromValue as? CGPoint) == layer.position(from: currentFrame) - layer.position(from: expectedTargetFrame)
-    expect(animation.duration).to(beApproximatelyEqual(to: 0.001, within: 1e-6))
+    expect(animation.duration).to(beApproximatelyEqual(to: 0.0001, within: 1e-9))
     expect(completionCallCount) == 0
 
     let now = layer.currentTime

@@ -82,6 +82,8 @@ class CABasicAnimation_AnimationTimingTests: XCTestCase {
       expect(animation.duration) > 0
       expect(animation.duration) < 1.0 / 60
       expect(animation.speed) == 1
+      // a forwards fill can hold a value next to the last one
+      expect(animation.fillMode) == .backwards
     }
     expect(animations[2] is CASpringAnimation) == true
   }

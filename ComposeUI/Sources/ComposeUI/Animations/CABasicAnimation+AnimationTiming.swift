@@ -42,6 +42,7 @@ public extension CABasicAnimation {
   /// instant change after the delay, as a zero duration has no timeline for the timing's speed to scale.
   ///
   /// The animation's fill mode is `.both`, so an animation scheduled to begin later holds its from value until it begins.
+  /// With a zero duration it's `.backwards`, since Core Animation can hold a value next to the last one after the end.
   ///
   /// - Parameters:
   ///   - timing: The timing of the animation.
@@ -94,7 +95,7 @@ public extension CABasicAnimation {
     }
     // backwards fill holds the from value while a scheduled animation waits out its delay, and avoids the final frame
     // appearing before the animation starts
-    animation.fillMode = .both
+    animation.fillMode = isSnap ? .backwards : .both
 
     animation.applyPreferredFrameRateRange()
 
@@ -105,7 +106,8 @@ public extension CABasicAnimation {
 
   private enum Constants {
 
-    /// The duration of an animation of a timing with a zero duration.
-    static let snapDuration: TimeInterval = 0.001
+    /// The duration of an animation of a timing with a zero duration, so short that hardly any frame shows a value in
+    /// between. Core Animation doesn't show an animation of a microsecond or less, not even its fill.
+    static let snapDuration: TimeInterval = 0.0001
   }
 }

@@ -365,7 +365,7 @@ class RenderableTransition_ScaleTests: XCTestCase {
     let animation = try (layer.addedAnimation as? CABasicAnimation).unwrap()
     expect(animation.keyPath) == "transform.scale"
     expect(animation.fromValue as? CGFloat) == 1
-    expect(animation.duration).to(beApproximatelyEqual(to: 0.001, within: 1e-6))
+    expect(animation.duration).to(beApproximatelyEqual(to: 0.0001, within: 1e-9))
     expect(completionCallCount) == 0
 
     let now = layer.currentTime

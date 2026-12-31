@@ -218,7 +218,7 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(layer.opacity) == 1
     let animation = try unwrap(layer.animation(forKey: "opacity") as? CABasicAnimation)
     expect(try unwrap(animation.fromValue as? Float)).to(beApproximatelyEqual(to: -0.8, within: 1e-6))
-    expect(animation.duration).to(beApproximatelyEqual(to: 0.001, within: 1e-6))
+    expect(animation.duration).to(beApproximatelyEqual(to: 0.0001, within: 1e-9))
 
     let now = layer.currentTime
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
