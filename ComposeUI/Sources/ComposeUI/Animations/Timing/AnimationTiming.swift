@@ -146,7 +146,7 @@ public struct AnimationTiming: Hashable {
 
     /// Makes a timing that runs the same motion faster or slower.
     ///
-    /// A spring without a duration still has none, so the scaled spring determines it.
+    /// A spring without a duration gets the one that its animation has.
     ///
     /// Unlike the speed of an `AnimationTiming`, it changes the motion's duration and spring, so that Core Animation doesn't
     /// scale the animation's frame rate.
@@ -160,6 +160,11 @@ public struct AnimationTiming: Hashable {
         return self
       }
 
+      func scaled(_ duration: TimeInterval) -> TimeInterval {
+        // Core Animation's duration for forever is a number too
+        CAAnimation.neverFinishes(duration: duration) ? duration : duration / speed
+      }
+
       switch self {
       case .spring(let spring, let duration):
         return .spring(
@@ -169,10 +174,12 @@ public struct AnimationTiming: Hashable {
             stiffness: spring.stiffness * speed * speed,
             damping: spring.damping * speed
           ),
-          duration: duration.map { $0 / speed }
+          // Core Animation gives a spring's duration in steps, and a much longer one just below critical damping, so the
+          // duration of the scaled spring isn't the scaled duration
+          duration: scaled(duration ?? spring.perceptualDuration())
         )
       case .timingFunction(let duration, let timingFunction):
-        return .timingFunction(duration / speed, timingFunction)
+        return .timingFunction(scaled(duration), timingFunction)
       }
     }
   }

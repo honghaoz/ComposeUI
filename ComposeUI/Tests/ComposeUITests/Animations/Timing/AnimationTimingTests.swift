@@ -290,11 +290,25 @@ class AnimationTimingTests: XCTestCase {
     // given: a spring
     let spring = SpringDescriptor(initialVelocity: 3, mass: 1, stiffness: 100, damping: 10)
 
-    // then: the spring is scaled with its duration, and one without a duration still has none
+    // then: the spring is scaled with its duration, and one without a duration gets the one that its animation has
     let fastSpring = SpringDescriptor(initialVelocity: 6, mass: 1, stiffness: 400, damping: 20)
     expect(AnimationTiming.Timing.spring(spring, duration: 3).scaled(by: 2)) == .spring(fastSpring, duration: 1.5)
-    expect(AnimationTiming.Timing.spring(spring, duration: nil).scaled(by: 2)) == .spring(fastSpring, duration: nil)
-    expect(AnimationTiming.Timing.spring(spring, duration: nil).scaled(by: 1)) == .spring(spring, duration: nil)
+    expect(AnimationTiming.Timing.spring(spring, duration: nil).scaled(by: 2)) == .spring(fastSpring, duration: spring.perceptualDuration() / 2)
+    expect(AnimationTiming.Timing.spring(spring, duration: nil).scaled(by: 1)) == .spring(spring, duration: spring.perceptualDuration())
+  }
+
+  func test_scaled_spring_criticallyDamped_duration() {
+    // given: a critically damped spring, whose scaled damping ratio can round to just below 1
+    let spring = AnimationTiming.spring(dampingRatio: 1, response: 0.3).timing
+    let duration = CABasicAnimation.makeAnimation(AnimationTiming(timing: spring)).duration
+
+    for speed in [0.75, 1.5, 3] {
+      // when: making an animation of the scaled spring
+      let animation = CABasicAnimation.makeAnimation(AnimationTiming(timing: spring.scaled(by: speed)))
+
+      // then: its duration is scaled by the speed
+      expect(animation.duration).to(beApproximatelyEqual(to: duration / speed, within: 1e-9))
+    }
   }
 
   func test_scaled_spring_undamped_neverFinishes() {
