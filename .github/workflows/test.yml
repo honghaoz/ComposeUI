@@ -140,3 +140,50 @@ jobs:
         if: ${{ always() && runner.environment == 'self-hosted' }}
         continue-on-error: true
         run: make test-ci OS=${{ matrix.platform }} PHASE=shutdown -C ComposeUI
+
+  # checks beside the tests whether the pull request needs benchmarks, without taking the self-hosted Mac
+  benchmark-changes:
+    name: Check benchmark changes
+    if: ${{ github.event_name == 'pull_request' }}
+    timeout-minutes: 5
+    runs-on: ${{ vars.MACOS }}
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.changes.outputs.changed }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2 # the merge commit and its first parent, the base
+          persist-credentials: false
+      - name: Check for changes that need benchmarks
+        id: changes
+        shell: bash
+        run: |
+          # --no-renames lists both sides of a move, so moving a file out of a benchmarked directory counts too
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- \
+            ComposeUI/Sources/ \
+            ComposeUI/Tests/ComposeUITests/Performance/ \
+            ComposeUI/Package.swift \
+            ComposeUI/Package.resolved \
+            ComposeUI/Makefile \
+            scripts/benchmark/ \
+            .github/workflows/benchmark.yml)
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changes need benchmarks."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # the benchmarks run only after every test job succeeds, so the tests get the self-hosted Mac first and a failed
+  # pull request doesn't spend about 11 minutes of it on benchmarks. Manual benchmarks stay in benchmark.yml.
+  benchmark:
+    name: benchmark
+    needs: [test-codecov, test, benchmark-changes]
+    if: ${{ github.event_name == 'pull_request' && needs.benchmark-changes.outputs.changed == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/benchmark.yml
