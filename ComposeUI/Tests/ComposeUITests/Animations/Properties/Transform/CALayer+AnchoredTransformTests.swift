@@ -1438,6 +1438,28 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     try expectShownTransform(of: layer, Constants.quarterTurn, about: .center, within: 1e-9)
   }
 
+  func test_retargetTransform_duringAnAnimation_glidesOverTheTimeLeft() throws {
+    // given: a layer whose anchor point is at its top left corner, turning a quarter turn over 10 seconds, without an
+    // anchor
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: .zero)
+    let layer = timeline.layer
+    layer.animateTransform(to: Constants.quarterTurn, timing: .linear(duration: 10))
+    let shownTurn = interpolated(from: CATransform3DIdentity, to: Constants.quarterTurn, progress: 0.2)
+    timeline.show(at: 102)
+    try expectShownTransform(of: layer, shownTurn, about: .center, within: 0.01)
+
+    // when: 2 seconds in, retargeting it to a scale
+    layer.retargetTransform(to: Constants.doubleScale)
+
+    // then: it glides from the turn shown to the scale with an ease out, over the 8 seconds the turn had left
+    let easeOut = AnimationCurve(timingFunction: CAMediaTimingFunction(name: .easeOut))
+    for time in [0.0, 2, 4, 8] {
+      timeline.show(at: 102 + time)
+      let progress = easeOut.progress(atFraction: time / 8)
+      try expectShownTransform(of: layer, interpolated(from: shownTurn, to: Constants.doubleScale, progress: progress), about: .center, within: 0.01)
+    }
+  }
+
   func test_animateAndRetargetTransform_resizeAtRest_appliesTheTransformAtTheNewSizeAtOnce() throws {
     // given: a layer of 40 x 20 turned a quarter turn about its top left corner, which remembers its size then
     let timeline = PausedTimeline(frame: CGRect(origin: .zero, size: Constants.smallSize), anchorPoint: Constants.center)

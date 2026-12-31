@@ -130,10 +130,10 @@ extension CALayer {
   /// place while the transform changes and while the layer's size animates, given the size that the layer's transform
   /// was set at.
   ///
-  /// It works as `updateTransform(_:anchor:animationTiming:)` does, for a caller that knows the size that the layer's
-  /// transform was set at, such as the size of the layer's previous frame in a layout pass: the size tells a resize from
-  /// a change of the transform. Unlike that function, it doesn't remember the size, and it doesn't keep a view's layer
-  /// transform through AppKit's resets.
+  /// It works as `animateTransform(to:anchor:timing:)` and `retargetTransform(to:anchor:)` do, for a caller that knows the
+  /// size that the layer's transform was set at, such as the size of the layer's previous frame in a layout pass: the size
+  /// tells a resize from a change of the transform. Unlike them, it doesn't remember the size, and it doesn't keep a
+  /// view's layer transform through AppKit's resets.
   ///
   /// - Parameters:
   ///   - transform: The transform to apply.
@@ -536,8 +536,8 @@ extension CALayer {
 
 extension CALayer {
 
-  /// Restores the layer's model transform to identity, forgets the size that `updateTransform(_:anchor:animationTiming:)`
-  /// remembers, and on AppKit, stops keeping the transform, see `keepTransform(_:)`.
+  /// Restores the layer's model transform to identity, forgets the size that `animateTransform(to:anchor:timing:)` and
+  /// `retargetTransform(to:anchor:)` remember, and on AppKit, stops keeping the transform, see `keepTransform(_:)`.
   func restoreIdentityTransformIfNeeded() {
     guard !CATransform3DIsIdentity(transform) else {
       return

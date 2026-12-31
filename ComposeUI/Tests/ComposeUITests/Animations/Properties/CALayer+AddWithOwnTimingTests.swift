@@ -200,7 +200,7 @@ class CALayer_AddWithOwnTimingTests: XCTestCase {
     expect(keyframes.timingFunction) == nil
   }
 
-  func test_updateTransform_keepsItsTimingFunction() throws {
+  func test_animateTransform_keepsItsTimingFunction() throws {
     // given: a layer
     let layer = CALayer()
     layer.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
@@ -214,7 +214,7 @@ class CALayer_AddWithOwnTimingTests: XCTestCase {
     expect(animation.timingFunction) == CAMediaTimingFunction(name: .linear)
   }
 
-  func test_updateTransform_keyframes_keepNoTimingFunction() throws {
+  func test_animateTransform_keyframes_keepNoTimingFunction() throws {
     // given: a layer
     let layer = CALayer()
     layer.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
