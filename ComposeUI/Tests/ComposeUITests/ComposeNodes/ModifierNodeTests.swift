@@ -1711,11 +1711,16 @@ class ModifierNodeTests: XCTestCase {
       }
       view.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
       view.refresh(animated: false)
-
-      // then: the content is hit
       let contentView = try unwrap(view.contentContainerView.subviews.last, name)
+      contentView.layoutIfNeeded()
+
+      // then: a view in the content is hit
       expect(contentView, name) !== viewBehind
-      expect(hitView(in: view)?.isDescendant(of: contentView), name) == true
+      let contentHitView = try unwrap(hitView(in: view), name)
+      expect(contentHitView.isDescendant(of: contentView), name) == true
+      if contentView is ViewWithSubview {
+        expect(contentHitView, name) !== contentView
+      }
 
       // when: the content isn't interactive
       isInteractive = false
@@ -1728,40 +1733,50 @@ class ModifierNodeTests: XCTestCase {
       isInteractive = true
       view.refresh(animated: false)
 
-      // then: the content is hit again
-      expect(hitView(in: view)?.isDescendant(of: contentView), name) == true
+      // then: the same view is hit again
+      expect(hitView(in: view), name) === contentHitView
     }
   }
 
   func test_interactive_viewsWithSubviews_inFrontOfOthers() {
-    // given: a small button between two wide ones that aren't interactive
+    // given: a small view with a subview between two wide ones that aren't interactive
+    var bottomIsInteractive = false
     var topIsInteractive = false
-    let buttons = [200, 50, 200].map { ButtonView(frame: CGRect(x: 0, y: 0, width: $0, height: 50)) }
+    let views = [200, 50, 200].map { ViewWithSubview(frame: CGRect(x: 0, y: 0, width: $0, height: 50)) }
     let view = ComposeView {
       ZStack {
-        ViewNode(buttons[0]).interactive(false)
-        ViewNode(buttons[1])
-        ViewNode(buttons[2]).interactive(topIsInteractive)
+        ViewNode(views[0]).interactive(bottomIsInteractive)
+        ViewNode(views[1])
+        ViewNode(views[2]).interactive(topIsInteractive)
       }
     }
     view.frame = CGRect(x: 0, y: 0, width: 200, height: 50)
     view.refresh(animated: false)
+    views.forEach { $0.layoutIfNeeded() }
 
-    // then: the small button is hit through the top one, and no button is hit beside it
-    expect(hitView(in: view, at: CGPoint(x: 100, y: 25))?.isDescendant(of: buttons[1])) == true
-    let viewOffButton = hitView(in: view, at: CGPoint(x: 10, y: 25))
-    expect(viewOffButton) != nil
-    for button in buttons {
-      expect(viewOffButton?.isDescendant(of: button)) == false
+    // then: the small view is hit through the top one, and none of them is hit beside it
+    expect(hitView(in: view, at: CGPoint(x: 100, y: 25))?.isDescendant(of: views[1])) == true
+    let viewBesideSmallView = hitView(in: view, at: CGPoint(x: 10, y: 25))
+    expect(viewBesideSmallView) != nil
+    for candidate in views {
+      expect(viewBesideSmallView?.isDescendant(of: candidate)) == false
     }
 
-    // when: the top button is interactive
+    // when: the bottom view is interactive
+    bottomIsInteractive = true
+    view.refresh(animated: false)
+
+    // then: the small view is still hit in front of it, and the bottom one is hit beside it
+    expect(hitView(in: view, at: CGPoint(x: 100, y: 25))?.isDescendant(of: views[1])) == true
+    expect(hitView(in: view, at: CGPoint(x: 10, y: 25))?.isDescendant(of: views[0])) == true
+
+    // when: the top view is interactive
     topIsInteractive = true
     view.refresh(animated: false)
 
     // then: it's hit everywhere
-    expect(hitView(in: view, at: CGPoint(x: 100, y: 25))?.isDescendant(of: buttons[2])) == true
-    expect(hitView(in: view, at: CGPoint(x: 10, y: 25))?.isDescendant(of: buttons[2])) == true
+    expect(hitView(in: view, at: CGPoint(x: 100, y: 25))?.isDescendant(of: views[2])) == true
+    expect(hitView(in: view, at: CGPoint(x: 10, y: 25))?.isDescendant(of: views[2])) == true
   }
 
   /// Returns the view in a compose view that gets a touch or a click at a point, the center by default.

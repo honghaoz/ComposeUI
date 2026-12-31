@@ -47,12 +47,17 @@ extension ComposeView {
     /// `ignoreHitTest` keeps the clicks from the view itself only, and AppKit still gives them to its subviews.
     override func hitTest(_ point: NSPoint) -> NSView? {
       let hitView = super.hitTest(point)
-      guard let hitView, let index = subviews.firstIndex(where: { hitView.isDescendant(of: $0) }), subviews[index].ignoreHitTest else {
+
+      var hitSubview = hitView
+      while let view = hitSubview, view.superview !== self {
+        hitSubview = view.superview
+      }
+      guard let hitSubview, hitSubview.ignoreHitTest else {
         return hitView
       }
 
       let pointInView = convert(point, from: superview)
-      for view in subviews[..<index].reversed() where !view.ignoreHitTest {
+      for view in subviews.prefix(while: { $0 !== hitSubview }).reversed() where !view.ignoreHitTest {
         if let hitView = view.hitTest(pointInView) {
           return hitView
         }
