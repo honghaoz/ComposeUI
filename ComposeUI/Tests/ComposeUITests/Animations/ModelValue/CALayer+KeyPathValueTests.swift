@@ -835,6 +835,20 @@ class CALayer_KeyPathValueTests: XCTestCase {
     }
   }
 
+  func test_transformScale_isTheXScale() {
+    // given: layers scaled in 2D, whose average scales over the three axes are 3 and 2
+    for (x, y, average) in [(4, 4, 3), (1, 4, 2)] as [(CGFloat, CGFloat, CGFloat)] {
+      let layer = CALayer()
+      layer.transform = CATransform3DMakeScale(x, y, 1)
+
+      // then:
+      expect(layer.modelValue(forKeyPath: "transform.scale") as? CGFloat) == x
+      expect(layer.floatingPointValue(forKeyPath: "transform.scale") as CGFloat) == x
+      expect(layer.hasModelValue(x, forKeyPath: "transform.scale")) == true
+      expect(layer.hasModelValue(average, forKeyPath: "transform.scale")) == false
+    }
+  }
+
   func test_hasModelValue_directReads() {
     // given: a layer that counts KVC reads, with a value for each number and structure property compared directly
     let layer = KVCCountingLayer()

@@ -264,7 +264,7 @@ extension CALayer {
     default:
       break
     }
-    return Self.isObject(self.value(forKeyPath: keyPath) as AnyObject?, equalTo: value)
+    return Self.isObject(kvcValue(forKeyPath: keyPath) as AnyObject?, equalTo: value)
   }
 
   /// The layer's model value at a key path.
@@ -276,9 +276,6 @@ extension CALayer {
   /// - Returns: The model value, `nil` for a key path without a value, such as a layer without a background color.
   func modelValue(forKeyPath keyPath: String) -> Any? {
     switch keyPath {
-    case "transform.scale":
-      // Core Animation gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D
-      return value(forKeyPath: "transform.scale.x")
     case "bounds.size":
       return bounds.size
     case "position":
@@ -310,7 +307,7 @@ extension CALayer {
     default:
       break
     }
-    return value(forKeyPath: keyPath)
+    return kvcValue(forKeyPath: keyPath)
   }
 
   // A read through KVC boxes the value in an `NSValue` or `NSNumber` and casts it back, which costs a sizable share of
@@ -386,13 +383,20 @@ extension CALayer {
       if let value = shadowRadius as? T {
         return value
       }
-    case "transform.scale":
-      // the scale along one axis, see `modelValue(forKeyPath:)`
-      return value(forKeyPath: "transform.scale.x") as! T // swiftlint:disable:this force_cast
     default:
       break
     }
-    return value(forKeyPath: keyPath) as! T // swiftlint:disable:this force_cast
+    return kvcValue(forKeyPath: keyPath) as! T // swiftlint:disable:this force_cast
+  }
+
+  /// Reads a value through KVC, with the x scale for `transform.scale`.
+  ///
+  /// Core Animation gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D.
+  ///
+  /// - Parameter keyPath: The key path to read.
+  /// - Returns: The value at the key path.
+  func kvcValue(forKeyPath keyPath: String) -> Any? {
+    value(forKeyPath: keyPath == "transform.scale" ? "transform.scale.x" : keyPath)
   }
 
   /// Whether a model value, as an object, is the given value, compared like KVC compares its boxed values.
