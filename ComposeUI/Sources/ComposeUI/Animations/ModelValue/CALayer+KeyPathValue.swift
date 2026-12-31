@@ -261,19 +261,34 @@ extension CALayer {
       if let shapeLayer = self as? CAShapeLayer {
         return Self.isObject(shapeLayer.path, equalTo: value)
       }
-    case "transform.scale":
-      // setting it sets the scale of every axis, so the layer only has the value when every axis has it, except for the
-      // rounding error of reading a scale from a rotated transform
-      if let value = (value as? NSNumber)?.doubleValue {
-        return ["transform.scale.x", "transform.scale.y", "transform.scale.z"].allSatisfy {
-          let scale = self.value(forKeyPath: $0) as! Double // swiftlint:disable:this force_cast
-          return scale.isApproximatelyEqual(to: value, absoluteTolerance: abs(value) * Constants.relativeScaleTolerance)
-        }
-      }
+    case _ where keyPath.hasPrefix("transform."):
+      return keepsTransform(transform, afterSetting: value, forKeyPath: keyPath, of: \.transform)
+    case _ where keyPath.hasPrefix("sublayerTransform."):
+      return keepsTransform(sublayerTransform, afterSetting: value, forKeyPath: keyPath, of: \.sublayerTransform)
     default:
       break
     }
     return Self.isObject(self.value(forKeyPath: keyPath) as AnyObject?, equalTo: value)
+  }
+
+  /// Whether a transform stays the same when a value in it is set, such as its rotation or its scale.
+  ///
+  /// Core Animation computes these values from the transform. So one reads back with a rounding error, or as another
+  /// number that means the same, such as an angle past a half turn. The scale reads as the average of the axes.
+  ///
+  /// - Parameters:
+  ///   - transform: The transform.
+  ///   - value: The value to set.
+  ///   - keyPath: The key path of the value, such as `transform.rotation`.
+  ///   - property: The transform's property, which the key path starts with.
+  /// - Returns: Whether the transform stays the same.
+  private func keepsTransform(_ transform: CATransform3D, afterSetting value: Any, forKeyPath keyPath: String, of property: ReferenceWritableKeyPath<CALayer, CATransform3D>) -> Bool {
+    let layer = CALayer()
+    CATransaction.disableAnimationsIfNeeded {
+      layer[keyPath: property] = transform
+      layer.setValue(value, forKeyPath: keyPath)
+    }
+    return layer[keyPath: property].isApproximatelyEqual(to: transform, relativeTolerance: Constants.relativeTransformTolerance)
   }
 
   /// The layer's model value at a key path.
@@ -362,9 +377,9 @@ extension CALayer {
   /// Get the layer's model value at a key path whose value is a floating-point number.
   ///
   /// `cornerRadius`, `borderWidth`, `opacity`, `shadowOpacity`, and `shadowRadius` are read directly when `T` is the
-  /// property's type. Other key paths and types are read through KVC.
+  /// property's type. Other key paths and types are read through KVC. A number that isn't exact in a `Float` is rounded.
   ///
-  /// - Important: The key path's value must be a number that casts to `T`. Otherwise, a crash will occur.
+  /// - Important: The key path's value must be a number. Otherwise, a crash will occur.
   ///
   /// - Parameter keyPath: The key path to read.
   /// - Returns: The value at the key path.
@@ -400,14 +415,21 @@ extension CALayer {
     return value as? T ?? (value as! NSNumber).floatValue as! T // swiftlint:disable:this force_cast
   }
 
-  /// Reads a value through KVC, with the x scale for `transform.scale`.
+  /// Reads a value through KVC, with the x scale for the scale of a transform, such as `transform.scale`.
   ///
   /// Core Animation gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D.
   ///
   /// - Parameter keyPath: The key path to read.
   /// - Returns: The value at the key path.
   func kvcValue(forKeyPath keyPath: String) -> Any? {
-    value(forKeyPath: keyPath == "transform.scale" ? "transform.scale.x" : keyPath)
+    switch keyPath {
+    case "transform.scale":
+      return value(forKeyPath: "transform.scale.x")
+    case "sublayerTransform.scale":
+      return value(forKeyPath: "sublayerTransform.scale.x")
+    default:
+      return value(forKeyPath: keyPath)
+    }
   }
 
   /// Whether a model value, as an object, is the given value, compared like KVC compares its boxed values.

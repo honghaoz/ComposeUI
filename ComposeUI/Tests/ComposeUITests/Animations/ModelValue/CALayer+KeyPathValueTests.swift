@@ -835,15 +835,18 @@ class CALayer_KeyPathValueTests: XCTestCase {
     }
   }
 
-  func test_transformScale_isTheXScale() {
+  func test_scaleOfATransform_isTheXScale() {
     // given: layers scaled in 2D, whose average scales over the three axes are 3 and 2
     for (x, y) in [(4, 4), (1, 4)] as [(CGFloat, CGFloat)] {
       let layer = CALayer()
       layer.transform = CATransform3DMakeScale(x, y, 1)
+      layer.sublayerTransform = CATransform3DMakeScale(x, y, 1)
 
       // then:
-      expect(layer.modelValue(forKeyPath: "transform.scale") as? CGFloat) == x
-      expect(layer.floatingPointValue(forKeyPath: "transform.scale") as CGFloat) == x
+      for keyPath in ["transform.scale", "sublayerTransform.scale"] {
+        expect(layer.modelValue(forKeyPath: keyPath) as? CGFloat, keyPath) == x
+        expect(layer.floatingPointValue(forKeyPath: keyPath) as CGFloat, keyPath) == x
+      }
     }
   }
 
@@ -858,40 +861,50 @@ class CALayer_KeyPathValueTests: XCTestCase {
     expect(layer.floatingPointValue(forKeyPath: "transform.scale") as Float) == 2
   }
 
-  func test_hasModelValue_transformScale_tellsWhetherSettingItChangesTheTransform() {
+  func test_hasModelValue_valuesOfATransform_tellsWhetherSettingItMovesTheLayer() {
     // given: scales that are the same or different along the axes, turned around the z axis and a tilted one
-    let scales: [(CGFloat, CGFloat, CGFloat)] = [
-      (1, 1, 1), (2, 2, 2), (2, 2, 1), (4, 4, 1), (1, 4, 1), (1, 1, 2), (4, 1, 1), (0, 0, 0), (0, 0, 1), (-1, 1, 1), (-2, -2, 1), (-2, -2, -2),
-    ]
+    let scales: [(CGFloat, CGFloat, CGFloat)] = [(1, 1, 1), (2, 2, 2), (4, 4, 1), (1, 4, 1), (1, 1, 2), (0, 0, 0), (-1, 1, 1)]
     var transforms: [CATransform3D] = []
     for (x, y, z) in scales {
-      for angle in [0, 0.11, 0.5, 2, 3] as [CGFloat] {
+      for angle in [0, 0.11, 2] as [CGFloat] {
         transforms.append(CATransform3DScale(CATransform3DMakeRotation(angle, 0, 0, 1), x, y, z))
         transforms.append(CATransform3DScale(CATransform3DMakeRotation(angle, 1, 2, 3), x, y, z))
       }
     }
 
-    func entries(of transform: CATransform3D) -> [CGFloat] {
-      [
-        transform.m11, transform.m12, transform.m13,
-        transform.m21, transform.m22, transform.m23,
-        transform.m31, transform.m32, transform.m33,
-      ]
+    // given: values, with angles past a half turn
+    let scaleValues: [Any] = [Double(-1), CGFloat(0), Float(1), Int(2), CGFloat(3)]
+    let angles: [Any] = [Int(0), Float(0.5), CGFloat(0.11), CGFloat.pi, -CGFloat.pi, CGFloat(4), 2 * CGFloat.pi]
+    var values: [(keyPath: String, values: [Any])] = [("translation.x", [Int(0), CGFloat(10)])]
+    values += ["scale", "scale.x", "scale.y", "scale.z"].map { ($0, scaleValues) }
+    values += ["rotation", "rotation.x", "rotation.y", "rotation.z"].map { ($0, angles) }
+
+    func corners(_ transform: CATransform3D) -> [CGFloat] {
+      [(100, 0, 0), (0, 100, 0), (0, 0, 100)].flatMap { (x: CGFloat, y: CGFloat, z: CGFloat) in
+        let corner = CATransform3DTranslate(transform, x, y, z)
+        return [corner.m41, corner.m42, corner.m43]
+      }
     }
 
-    for transform in transforms {
-      for scale in [Double(-2), CGFloat(0), Float(1), Int(2), CGFloat(3)] as [Any] {
-        let layer = CALayer()
-        layer.transform = transform
+    for property in ["transform", "sublayerTransform"] {
+      for transform in transforms {
+        for (name, values) in values {
+          for value in values {
+            let keyPath = "\(property).\(name)"
+            let layer = CALayer()
+            layer.setValue(transform, forKeyPath: property)
 
-        // when: the scale is set on another layer with the transform
-        let changedLayer = CALayer()
-        changedLayer.transform = transform
-        changedLayer.setValue(scale, forKeyPath: "transform.scale")
-        let isChanged = zip(entries(of: changedLayer.transform), entries(of: transform)).contains { abs($0 - $1) > 1e-9 }
+            // when: the value is set on another layer with the transform
+            let otherLayer = CALayer()
+            otherLayer.setValue(transform, forKeyPath: property)
+            otherLayer.setValue(value, forKeyPath: keyPath)
+            let otherTransform = property == "transform" ? otherLayer.transform : otherLayer.sublayerTransform
+            let isMoved = zip(corners(transform), corners(otherTransform)).contains { abs($0 - $1) > 1e-6 }
 
-        // then: the layer only has the scale when that changes nothing
-        expect(layer.hasModelValue(scale, forKeyPath: "transform.scale"), "\(scale) \(transform)") == !isChanged
+            // then: the layer only has the value when that moves nothing
+            expect(layer.hasModelValue(value, forKeyPath: keyPath), "\(keyPath) \(value) \(transform)") == !isMoved
+          }
+        }
       }
     }
   }

@@ -436,6 +436,23 @@ class CALayer_RetargetTests: XCTestCase {
     expect(layer.animation(forKey: "transform.scale")) === animation
   }
 
+  func test_retarget_rotation_inFlightAnimationToSameValue_isKept() throws {
+    // given: angles that are read with a rounding error, and as another angle past a half turn
+    for angle in [0.11, 4, 2 * .pi] as [CGFloat] {
+      let layer = CALayer()
+      layer.animate(keyPath: "transform.rotation", to: angle, timing: .linear(duration: 10))
+      let animation = try unwrap(layer.animation(forKey: "transform.rotation"))
+      expect(layer.value(forKeyPath: "transform.rotation") as? CGFloat, "\(angle)") != angle
+
+      // when: retargeting to the same angle
+      layer.retarget(keyPath: "transform.rotation", to: angle)
+
+      // then: the animation is kept
+      expect(layer.animationKeys(), "\(angle)") == ["transform.rotation"]
+      expect(layer.animation(forKey: "transform.rotation"), "\(angle)") === animation
+    }
+  }
+
   func test_retarget_scale_toTheAverageOfTheAxes_setsEveryAxis() {
     // given: a layer scaled in 2D, whose average scale over the three axes is 3
     let layer = CALayer()
