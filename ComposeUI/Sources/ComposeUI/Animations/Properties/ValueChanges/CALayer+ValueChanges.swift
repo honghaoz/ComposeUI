@@ -43,7 +43,7 @@ extension CALayer {
   ///     when they would go on for longer, instead of only adding to them.
   ///   - updateAnimation: A closure to update the animation of the change alone.
   /// - Returns: `false`, with the layer left alone, when the change overlaps nothing or the key path has no range.
-  func animateOverlapping(keyPath: String, to value: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) -> Bool {
+  func animateOverlapping(keyPath: String, to value: Any, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) -> Bool {
     guard AnimatedValueRange(keyPath: keyPath) != .any,
           timing.timing.duration > 0 || timing.delay > 0,
           let animations = animationSequence(forKeyPath: keyPath),

@@ -121,6 +121,72 @@ public extension CALayer {
     )
   }
 
+  /// Animates a number by a distance, see `animate(keyPath:by:timing:at:)`.
+  @_spi(Private)
+  func animate(keyPath: String, by distance: some BinaryFloatingPoint, timing: AnimationTiming) {
+    animate(keyPath: keyPath, by: AdditiveValue(kind: .number, components: SIMD4(Double(distance), 0, 0, 0)), timing: timing)
+  }
+
+  /// Animates a size by a distance, see `animate(keyPath:by:timing:at:)`.
+  @_spi(Private)
+  func animate(keyPath: String, by distance: CGSize, timing: AnimationTiming) {
+    animate(keyPath: keyPath, by: AdditiveValue(kind: .size, components: SIMD4(distance.width, distance.height, 0, 0)), timing: timing)
+  }
+
+  /// Animates a point by a distance, see `animate(keyPath:by:timing:at:)`.
+  @_spi(Private)
+  func animate(keyPath: String, by distance: CGPoint, timing: AnimationTiming) {
+    animate(keyPath: keyPath, by: AdditiveValue(kind: .point, components: SIMD4(distance.x, distance.y, 0, 0)), timing: timing)
+  }
+
+  /// Animates the layer's value by a distance, additively, see `animate(keyPath:to:timing:updateAnimation:)`.
+  ///
+  /// A property with a range, such as the opacity, ends in it, so it moves by less when it would go past it.
+  ///
+  /// - Important: The distance must be of the key path's kind, such as a point for `position`.
+  ///
+  /// - Parameters:
+  ///   - keyPath: The key path to animate.
+  ///   - distance: The distance.
+  ///   - timing: The animation timing.
+  ///   - time: The time that the change is made at, in the layer's time space, which the timing's delay counts from. `nil`
+  ///     is now. The model value changes now either way.
+  @_spi(Private)
+  func animate(keyPath: String, by distance: AdditiveValue, timing: AnimationTiming, at time: TimeInterval? = nil) {
+    let range = AnimatedValueRange(keyPath: keyPath)
+    let oldValue = modelValue(forKeyPath: keyPath).flatMap { AdditiveValue($0) } ?? distance.zero
+    ComposeUI.assert(oldValue.isSameKind(as: distance), "\(keyPath) can't move by \(distance.value), which is of another kind")
+    let landingValue = range.limiting(oldValue + distance)
+    let newValue = range.value(of: landingValue)
+
+    var timing = timing
+    let beginTime = time.map { CAAnimation.beginTime(at: $0, delay: timing.delay) }
+    if let beginTime {
+      timing = AnimationTiming(timing: timing.timing, delay: max(0, beginTime - currentTime), speed: timing.speed)
+    }
+    let updateAnimation: (CABasicAnimation) -> Void = {
+      if let beginTime {
+        $0.beginTime = beginTime
+      }
+    }
+
+    guard !animateOverlapping(keyPath: keyPath, to: newValue, timing: timing, takesOver: false, updateAnimation: updateAnimation) else {
+      return
+    }
+    let offset = oldValue - landingValue
+    animate(
+      keyPath: keyPath,
+      timing: timing,
+      from: { _ in offset.value },
+      to: { _ in offset.zero.value },
+      model: { _ in newValue },
+      updateAnimation: {
+        $0.isAdditive = true
+        updateAnimation($0)
+      }
+    )
+  }
+
   /// Add an animation to the layer.
   ///
   /// See `animate(key:keyPath:timing:from:to:model:updateAnimation:)` for the scheduling behavior of a delayed timing.
