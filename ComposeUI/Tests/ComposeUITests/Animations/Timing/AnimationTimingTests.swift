@@ -30,7 +30,7 @@
 
 import ChouTiTest
 
-@testable import ComposeUI
+@_spi(Private) @testable import ComposeUI
 
 class AnimationTimingTests: XCTestCase {
 
@@ -269,5 +269,106 @@ class AnimationTimingTests: XCTestCase {
     expect(timings.map(\.timing)) == [.timingFunction(0), .timingFunction(-.infinity), .timingFunction(1), .timingFunction(1), .timingFunction(1), .spring(undampedSpring, duration: nil)]
     expect(timings.map(\.delay)) == [0, 0, -.infinity, 0, 0, 0]
     expect(timings.map(\.speed)) == [1, 1, 1, .infinity, slowestSpeed, 1]
+  }
+
+  func test_scaled_spring_keepsTheMotion() {
+    // given: a spring with an initial velocity
+    let spring = AnimationTiming.spring(dampingRatio: 0.4, response: 1, initialVelocity: 3).timing
+    let animation = CABasicAnimation.makeAnimation(AnimationTiming(timing: spring))
+
+    // when: its timing is made 4 times as fast
+    let fastAnimation = CABasicAnimation.makeAnimation(AnimationTiming(timing: spring.scaled(by: 4)))
+
+    // then: it's at the same progress at the same fraction of its duration
+    expect(fastAnimation.duration).to(beApproximatelyEqual(to: animation.duration / 4, within: 1e-6))
+    for fraction: Float in [0.05, 0.1, 0.2, 0.5, 0.9] {
+      expect(AnimationCurve(fastAnimation).progress(atFraction: Double(fraction))).to(beApproximatelyEqual(to: AnimationCurve(animation).progress(atFraction: Double(fraction)), within: 1e-3))
+    }
+  }
+
+  func test_scaled_spring() {
+    // given: a spring
+    let spring = SpringDescriptor(initialVelocity: 3, mass: 1, stiffness: 100, damping: 10)
+
+    // then: the spring is scaled with its duration, and one without a duration gets the one that its animation has
+    let fastSpring = SpringDescriptor(initialVelocity: 6, mass: 1, stiffness: 400, damping: 20)
+    expect(AnimationTiming.Timing.spring(spring, duration: 3).scaled(by: 2)) == .spring(fastSpring, duration: 1.5)
+    expect(AnimationTiming.Timing.spring(spring, duration: nil).scaled(by: 2)) == .spring(fastSpring, duration: spring.perceptualDuration() / 2)
+    expect(AnimationTiming.Timing.spring(spring, duration: nil).scaled(by: 1)) == .spring(spring, duration: spring.perceptualDuration())
+  }
+
+  func test_scaled_spring_criticallyDamped_duration() {
+    // given: a critically damped spring, whose scaled damping ratio can round to just below 1
+    let spring = AnimationTiming.spring(dampingRatio: 1, response: 0.3).timing
+    let duration = CABasicAnimation.makeAnimation(AnimationTiming(timing: spring)).duration
+
+    for speed in [0.75, 1.5, 3] {
+      // when: making an animation of the scaled spring
+      let animation = CABasicAnimation.makeAnimation(AnimationTiming(timing: spring.scaled(by: speed)))
+
+      // then: its duration is scaled by the speed
+      expect(animation.duration).to(beApproximatelyEqual(to: duration / speed, within: 1e-9))
+    }
+  }
+
+  func test_scaled_spring_undamped_neverFinishes() {
+    // given: a spring without damping, which never settles
+    let spring = AnimationTiming.spring(dampingRatio: 0, response: 0.5).timing
+
+    for speed in [0.5, 2] {
+      // when: making an animation of the scaled spring
+      let animation = CABasicAnimation.makeAnimation(AnimationTiming(timing: spring.scaled(by: speed)))
+
+      // then: it still never finishes
+      expect(CAAnimation.neverFinishes(duration: animation.duration)) == true
+    }
+  }
+
+  func test_scaled_timingFunction() {
+    // given: a timing function
+    let easeIn = CAMediaTimingFunction(name: .easeIn)
+
+    // then: the duration changes
+    expect(AnimationTiming.Timing.timingFunction(4, easeIn).scaled(by: 2)) == .timingFunction(2, easeIn)
+    expect(AnimationTiming.Timing.timingFunction(4, easeIn).scaled(by: 0.5)) == .timingFunction(8, easeIn)
+  }
+
+  func test_scaled_durationNaN_isStillReported() {
+    // given: an assertion handler that records the messages
+    var assertionMessages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessages.append(message)
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+
+    // when: creating a timing from a scaled one with an invalid duration
+    let timing = AnimationTiming(timing: AnimationTiming.Timing.timingFunction(.nan).scaled(by: 2))
+
+    // then: it asserts and falls back to the default duration, as without scaling
+    expect(assertionMessages) == ["the timing function's duration must be finite, got nan"]
+    expect(timing.timing) == .timingFunction(Animations.defaultAnimationDuration)
+  }
+
+  func test_scaled_invalidSpeed_assertsAndKeepsTheTiming() {
+    // given: an assertion handler that records the messages
+    var assertionMessages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      assertionMessages.append(message)
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+
+    for speed in [0, -1, Double.infinity, .nan] {
+      // when: scaling a timing by a speed that gives it no valid duration
+      assertionMessages = []
+      let timing = AnimationTiming.Timing.timingFunction(4).scaled(by: speed)
+
+      // then: it asserts and keeps the timing
+      expect(assertionMessages) == ["the speed must be finite and greater than 0, got \(speed)"]
+      expect(timing) == .timingFunction(4)
+    }
   }
 }
