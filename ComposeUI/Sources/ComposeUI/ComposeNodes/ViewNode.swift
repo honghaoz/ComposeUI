@@ -56,6 +56,9 @@ public struct ViewNode<T: View>: ComposeNode, IntrinsicSizableComposeNode {
   private let willRemove: ((T, RenderableRemoveContext) -> Void)?
   private let didRemove: ((T, RenderableRemoveContext) -> Void)?
 
+  /// Resets the view before it waits for its next item, for a built-in node that shows its view with a view node.
+  var resetForReuse: ((T) -> Void)?
+
   /// The node's slot in the item cache of its content, so scroll render passes reuse its item instead of rebuilding it.
   private var itemSlot = RenderableItemCache.Slot.unassigned
 
@@ -278,7 +281,8 @@ public struct ViewNode<T: View>: ComposeNode, IntrinsicSizableComposeNode {
         willUpdate: willUpdate,
         update: update,
         willRemove: willRemove,
-        didRemove: didRemove
+        didRemove: didRemove,
+        resetForReuse: resetForReuse
       )
       .eraseToRenderableItem()
     }

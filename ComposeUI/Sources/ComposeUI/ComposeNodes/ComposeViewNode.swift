@@ -116,6 +116,7 @@ public struct ComposeViewNode: ComposeNode, IntrinsicSizableComposeNode {
         }
       )
       viewNode?.id = id
+      viewNode?.resetForReuse = { $0.resetForReuse() }
     }
 
     // a length that the node takes from its content depends on what the content's layout read, and a length that it

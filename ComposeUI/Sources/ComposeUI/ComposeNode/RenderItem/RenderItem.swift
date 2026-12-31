@@ -1285,6 +1285,7 @@ extension ViewItem {
   ///   - update: The block to update the view.
   ///   - willRemove: The block to call when the view is about to be removed.
   ///   - didRemove: The block to call when the view is removed.
+  ///   - resetForReuse: The block to reset the view before it waits for its next item. Default is `nil`.
   init(id: ComposeNodeId,
        frame: CGRect,
        make: ((RenderableMakeContext) -> T)?,
@@ -1293,7 +1294,8 @@ extension ViewItem {
        willUpdate: ((T, RenderableUpdateContext) -> Void)?,
        update: @escaping (T, RenderableUpdateContext) -> Void,
        willRemove: ((T, RenderableRemoveContext) -> Void)?,
-       didRemove: ((T, RenderableRemoveContext) -> Void)?)
+       didRemove: ((T, RenderableRemoveContext) -> Void)?,
+       resetForReuse: ((T) -> Void)? = nil)
   {
     let source: Storage.Source
     if let make {
@@ -1316,7 +1318,7 @@ extension ViewItem {
       didRemove: didRemove,
       reuseId: nil,
       renderableType: ObjectIdentifier(T.self),
-      resetForReuse: nil,
+      resetForReuse: resetForReuse,
       transition: nil,
       animationTiming: nil,
       zIndex: nil

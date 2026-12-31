@@ -25,6 +25,7 @@
 - Fixed a repeating additive animation that an app adds itself stopping when ComposeUI changes the same property. ([#396](https://github.com/honghaoz/ComposeUI/pull/396))
 - Interrupted fades, such as of a view that's shown and hidden quickly, turn around smoothly instead of changing their speed at once. ([#397](https://github.com/honghaoz/ComposeUI/pull/397))
 - An animation timing can be made faster or slower with `scaled(by:)`. ([#418](https://github.com/honghaoz/ComposeUI/pull/418))
+- Fixed a nested `ComposeView` or a button with a `reuseId` showing its next item at the scroll position, or with the running animations, of the last one. Its content starts new for each item, so give the views in it that are expensive to make a `reuseId` too. ([#419](https://github.com/honghaoz/ComposeUI/pull/419))
 
 ### Performance
 
