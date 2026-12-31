@@ -276,6 +276,9 @@ extension CALayer {
   /// - Returns: The model value, `nil` for a key path without a value, such as a layer without a background color.
   func modelValue(forKeyPath keyPath: String) -> Any? {
     switch keyPath {
+    case "transform.scale":
+      // Core Animation gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D
+      return value(forKeyPath: "transform.scale.x")
     case "bounds.size":
       return bounds.size
     case "position":
@@ -383,6 +386,9 @@ extension CALayer {
       if let value = shadowRadius as? T {
         return value
       }
+    case "transform.scale":
+      // the scale along one axis, see `modelValue(forKeyPath:)`
+      return value(forKeyPath: "transform.scale.x") as! T // swiftlint:disable:this force_cast
     default:
       break
     }

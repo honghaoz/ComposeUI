@@ -224,6 +224,24 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
   }
 
+  func test_animate_scale_layerScaledIn2D_startsFromItsScale() throws {
+    // given: a layer scaled in 2D, whose scale along the z axis stays 1
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5))
+    timeline.layer.disableActions(for: "transform") {
+      timeline.layer.transform = CATransform3DMakeScale(2, 2, 1)
+    }
+    CATransaction.flush()
+
+    // when:
+    timeline.layer.animate(keyPath: "transform.scale", to: CGFloat(4), timing: .linear(duration: 2))
+
+    // then: it goes from 2 to 4
+    for (time, scale) in [(100, 2), (101, 3), (101.999, 4)] as [(TimeInterval, CGFloat)] {
+      timeline.show(at: time)
+      expect(try timeline.layer.presentation().unwrap().transform.m11, "\(time)").to(beApproximatelyEqual(to: scale, within: 0.01))
+    }
+  }
+
   func test_animate_delayed_beginTime_usesLayerTimeSpace() throws {
     // given: a layer with a doubled time speed and partial opacity
     let layer = CALayer()
