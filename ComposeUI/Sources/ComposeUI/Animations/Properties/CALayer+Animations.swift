@@ -219,7 +219,7 @@ public extension CALayer {
     if timing.delay > 0, isFromValueUnresolved, !animation.isAdditive {
       // a scheduled to-only animation can't backwards-fill an unresolved from value (the fill would show the target),
       // so resolve it at dispatch the way Core Animation would at activation
-      animation.fromValue = shownValue(forKeyPath: keyPath) ?? value(forKeyPath: objectiveCKeyPath)
+      animation.fromValue = shownValue(forKeyPath: keyPath) ?? kvcValue(forKeyPath: objectiveCKeyPath)
     }
 
     let rawKey = key ?? objectiveCKeyPath

@@ -120,7 +120,7 @@ extension CALayer {
       break
     }
     // an animation that can't be evaluated, so Core Animation's own evaluation, which is for another time
-    return presentation()?.value(forKeyPath: keyPath)
+    return presentation()?.kvcValue(forKeyPath: keyPath)
   }
 
   /// The offset that an additive animation to a new value starts from, so that the layer goes on from the value it shows

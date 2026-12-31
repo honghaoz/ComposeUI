@@ -261,6 +261,15 @@ extension CALayer {
       if let shapeLayer = self as? CAShapeLayer {
         return Self.isObject(shapeLayer.path, equalTo: value)
       }
+    case "transform.scale":
+      // setting it sets the scale of every axis, so the layer only has the value when every axis has it, except for the
+      // rounding error of reading a scale from a rotated transform
+      if let value = (value as? NSNumber)?.doubleValue {
+        return ["transform.scale.x", "transform.scale.y", "transform.scale.z"].allSatisfy {
+          let scale = self.value(forKeyPath: $0) as! Double // swiftlint:disable:this force_cast
+          return scale.isApproximatelyEqual(to: value, absoluteTolerance: abs(value) * Constants.relativeScaleTolerance)
+        }
+      }
     default:
       break
     }
@@ -307,7 +316,7 @@ extension CALayer {
     default:
       break
     }
-    return value(forKeyPath: keyPath)
+    return kvcValue(forKeyPath: keyPath)
   }
 
   // A read through KVC boxes the value in an `NSValue` or `NSNumber` and casts it back, which costs a sizable share of
@@ -386,7 +395,19 @@ extension CALayer {
     default:
       break
     }
-    return value(forKeyPath: keyPath) as! T // swiftlint:disable:this force_cast
+    let value = kvcValue(forKeyPath: keyPath)
+    // a number only casts to `Float` when it has the exact value, which a scale read from a rotated transform may not have
+    return value as? T ?? (value as! NSNumber).floatValue as! T // swiftlint:disable:this force_cast
+  }
+
+  /// Reads a value through KVC, with the x scale for `transform.scale`.
+  ///
+  /// Core Animation gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D.
+  ///
+  /// - Parameter keyPath: The key path to read.
+  /// - Returns: The value at the key path.
+  func kvcValue(forKeyPath keyPath: String) -> Any? {
+    value(forKeyPath: keyPath == "transform.scale" ? "transform.scale.x" : keyPath)
   }
 
   /// Whether a model value, as an object, is the given value, compared like KVC compares its boxed values.

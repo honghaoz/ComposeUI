@@ -420,6 +420,34 @@ class CALayer_RetargetTests: XCTestCase {
     expect(layer.backgroundColor) == Color.blue.cgColor
   }
 
+  func test_retarget_scale_rotatedLayer_inFlightAnimationToSameValue_isKept() throws {
+    // given: a rotated layer, whose scale is read with a rounding error, with an animation to a scale
+    let layer = CALayer()
+    layer.transform = CATransform3DMakeRotation(0.11, 0, 0, 1)
+    layer.animate(keyPath: "transform.scale", to: CGFloat(2), timing: .linear(duration: 10))
+    let animation = try unwrap(layer.animation(forKey: "transform.scale"))
+    expect(layer.value(forKeyPath: "transform.scale.x") as? CGFloat) != 2
+
+    // when: retargeting to the same scale
+    layer.retarget(keyPath: "transform.scale", to: CGFloat(2))
+
+    // then: the animation is kept
+    expect(layer.animationKeys()) == ["transform.scale"]
+    expect(layer.animation(forKey: "transform.scale")) === animation
+  }
+
+  func test_retarget_scale_toTheAverageOfTheAxes_setsEveryAxis() {
+    // given: a layer scaled in 2D, whose average scale over the three axes is 3
+    let layer = CALayer()
+    layer.transform = CATransform3DMakeScale(4, 4, 1)
+
+    // when:
+    layer.retarget(keyPath: "transform.scale", to: CGFloat(3))
+
+    // then:
+    expect(CATransform3DEqualToTransform(layer.transform, CATransform3DMakeScale(3, 3, 3))) == true
+  }
+
   func test_retarget_inFlightAnimationToNil_nilValue_isKept() throws {
     // given: a layer with a linear background color animation heading to a nil model color
     let layer = CALayer()

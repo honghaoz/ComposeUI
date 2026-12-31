@@ -45,8 +45,8 @@ class CALayer_CrossfadeTests: XCTestCase {
       layer.animateCrossfade(timing: .easeIn(duration: 2))
     }
 
-    // then: the layer fades for the timing's duration, along its timing function, from the clock's time, and fills both
-    // ways, as an animation of the timing does
+    // then: the layer fades for the timing's duration, along its timing function, from the clock's time, and fills
+    // backwards, as an animation of the timing does
     let transition = try unwrap(layer.animation(forKey: kCATransition) as? CATransition)
     expect(transition.type) == .fade
     expect(transition.duration) == 2

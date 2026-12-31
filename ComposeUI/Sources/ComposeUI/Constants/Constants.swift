@@ -63,4 +63,10 @@ public enum Constants {
   /// that can differ from a viewport size converted through backing coordinates. The tolerance is far above that noise
   /// and far below a pixel, so it never hides a real difference.
   static let geometryTolerance: CGFloat = 1e-6
+
+  /// The difference in proportion to a layer's scale below which two scales are the same.
+  ///
+  /// Core Animation computes a scale from the transform, with an error of about 1e-15 for a rotated one, and up to 1e-12
+  /// for a strongly skewed one. The tolerance moves the edge of a layer that is 10,000 points wide by 0.00001 points.
+  static let relativeScaleTolerance: Double = 1e-9
 }

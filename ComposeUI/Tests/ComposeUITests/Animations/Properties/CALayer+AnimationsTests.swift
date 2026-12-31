@@ -224,6 +224,55 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
   }
 
+  func test_animate_scale_layerScaledIn2D_startsFromItsScale() throws {
+    // given: a layer scaled in 2D, whose scale along the z axis stays 1
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5))
+    timeline.layer.disableActions(for: "transform") {
+      timeline.layer.transform = CATransform3DMakeScale(2, 2, 1)
+    }
+    CATransaction.flush()
+
+    // when:
+    timeline.layer.animate(keyPath: "transform.scale", to: CGFloat(4), timing: .linear(duration: 2))
+
+    // then: it goes from 2 to 4
+    for (time, scale) in [(100, 2), (101, 3), (101.999, 4)] as [(TimeInterval, CGFloat)] {
+      timeline.show(at: time)
+      expect(try timeline.layer.presentation().unwrap().transform.m11, "\(time)").to(beApproximatelyEqual(to: scale, within: 0.01))
+    }
+  }
+
+  func test_animate_delayedScale_withoutAFromValue_layerScaledIn2D_startsFromItsScale() throws {
+    // an animation of the whole transform can't be evaluated for the scale, so it's read from the presentation layer, or
+    // from the model layer before a commit
+    for (hasTransformAnimation, isCommitted, scale) in [(false, true, 2), (true, true, 4), (true, false, 2)] as [(Bool, Bool, CGFloat)] {
+      // given: a layer scaled in 2D, and an animation that scales it by 2 more
+      let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5))
+      let layer = isCommitted ? timeline.layer : CALayer()
+      layer.disableActions(for: "transform") {
+        layer.transform = CATransform3DMakeScale(2, 2, 1)
+      }
+      if hasTransformAnimation {
+        let animation = CABasicAnimation(keyPath: "transform")
+        animation.isAdditive = true
+        animation.fromValue = CATransform3DMakeScale(2, 2, 1)
+        animation.toValue = CATransform3DMakeScale(2, 2, 1)
+        animation.duration = 4
+        layer.add(animation, forKey: "transform")
+      }
+      if isCommitted {
+        CATransaction.flush()
+      }
+
+      // when:
+      layer.animate(keyPath: "transform.scale", timing: .linear(duration: 1, delay: 1), from: { _ in nil as CGFloat? }, to: { _ in 4 as CGFloat? })
+
+      // then: it holds the scale that the layer shows during the delay
+      let animation = try unwrap(layer.animation(forKey: "transform.scale") as? CABasicAnimation)
+      expect(animation.fromValue as? CGFloat, "\(hasTransformAnimation) \(isCommitted)") == scale
+    }
+  }
+
   func test_animate_delayed_beginTime_usesLayerTimeSpace() throws {
     // given: a layer with a doubled time speed and partial opacity
     let layer = CALayer()

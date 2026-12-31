@@ -835,6 +835,67 @@ class CALayer_KeyPathValueTests: XCTestCase {
     }
   }
 
+  func test_transformScale_isTheXScale() {
+    // given: layers scaled in 2D, whose average scales over the three axes are 3 and 2
+    for (x, y) in [(4, 4), (1, 4)] as [(CGFloat, CGFloat)] {
+      let layer = CALayer()
+      layer.transform = CATransform3DMakeScale(x, y, 1)
+
+      // then:
+      expect(layer.modelValue(forKeyPath: "transform.scale") as? CGFloat) == x
+      expect(layer.floatingPointValue(forKeyPath: "transform.scale") as CGFloat) == x
+    }
+  }
+
+  func test_floatingPointValue_transformScale_rotatedLayer_asFloat() {
+    // given: a rotated layer, whose scale is read with a rounding error
+    let layer = CALayer()
+    layer.transform = CATransform3DMakeRotation(0.11, 0, 0, 1)
+    layer.setValue(2, forKeyPath: "transform.scale")
+    expect(layer.value(forKeyPath: "transform.scale.x") as? CGFloat) != 2
+
+    // then:
+    expect(layer.floatingPointValue(forKeyPath: "transform.scale") as Float) == 2
+  }
+
+  func test_hasModelValue_transformScale_tellsWhetherSettingItChangesTheTransform() {
+    // given: scales that are the same or different along the axes, turned around the z axis and a tilted one
+    let scales: [(CGFloat, CGFloat, CGFloat)] = [
+      (1, 1, 1), (2, 2, 2), (2, 2, 1), (4, 4, 1), (1, 4, 1), (1, 1, 2), (4, 1, 1), (0, 0, 0), (0, 0, 1), (-1, 1, 1), (-2, -2, 1), (-2, -2, -2),
+    ]
+    var transforms: [CATransform3D] = []
+    for (x, y, z) in scales {
+      for angle in [0, 0.11, 0.5, 2, 3] as [CGFloat] {
+        transforms.append(CATransform3DScale(CATransform3DMakeRotation(angle, 0, 0, 1), x, y, z))
+        transforms.append(CATransform3DScale(CATransform3DMakeRotation(angle, 1, 2, 3), x, y, z))
+      }
+    }
+
+    func entries(of transform: CATransform3D) -> [CGFloat] {
+      [
+        transform.m11, transform.m12, transform.m13,
+        transform.m21, transform.m22, transform.m23,
+        transform.m31, transform.m32, transform.m33,
+      ]
+    }
+
+    for transform in transforms {
+      for scale in [Double(-2), CGFloat(0), Float(1), Int(2), CGFloat(3)] as [Any] {
+        let layer = CALayer()
+        layer.transform = transform
+
+        // when: the scale is set on another layer with the transform
+        let changedLayer = CALayer()
+        changedLayer.transform = transform
+        changedLayer.setValue(scale, forKeyPath: "transform.scale")
+        let isChanged = zip(entries(of: changedLayer.transform), entries(of: transform)).contains { abs($0 - $1) > 1e-9 }
+
+        // then: the layer only has the scale when that changes nothing
+        expect(layer.hasModelValue(scale, forKeyPath: "transform.scale"), "\(scale) \(transform)") == !isChanged
+      }
+    }
+  }
+
   func test_hasModelValue_directReads() {
     // given: a layer that counts KVC reads, with a value for each number and structure property compared directly
     let layer = KVCCountingLayer()
