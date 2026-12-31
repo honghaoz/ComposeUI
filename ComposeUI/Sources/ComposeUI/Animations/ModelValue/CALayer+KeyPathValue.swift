@@ -262,9 +262,13 @@ extension CALayer {
         return Self.isObject(shapeLayer.path, equalTo: value)
       }
     case "transform.scale":
-      // setting it sets the scale of every axis, so the layer only has the value when every axis has it
-      return ["transform.scale.x", "transform.scale.y", "transform.scale.z"].allSatisfy {
-        Self.isObject(self.value(forKeyPath: $0) as AnyObject?, equalTo: value)
+      // setting it sets the scale of every axis, so the layer only has the value when every axis has it, except for the
+      // rounding error of reading a scale from a rotated transform
+      if let value = (value as? NSNumber)?.doubleValue {
+        return ["transform.scale.x", "transform.scale.y", "transform.scale.z"].allSatisfy {
+          let scale = self.value(forKeyPath: $0) as! Double // swiftlint:disable:this force_cast
+          return scale.isApproximatelyEqual(to: value, absoluteTolerance: abs(value) * Constants.relativeScaleTolerance)
+        }
       }
     default:
       break
@@ -391,7 +395,9 @@ extension CALayer {
     default:
       break
     }
-    return kvcValue(forKeyPath: keyPath) as! T // swiftlint:disable:this force_cast
+    let value = kvcValue(forKeyPath: keyPath)
+    // a number only casts to `Float` when it has the exact value, which a scale read from a rotated transform may not have
+    return value as? T ?? (value as! NSNumber).floatValue as! T // swiftlint:disable:this force_cast
   }
 
   /// Reads a value through KVC, with the x scale for `transform.scale`.

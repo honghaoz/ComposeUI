@@ -847,30 +847,52 @@ class CALayer_KeyPathValueTests: XCTestCase {
     }
   }
 
-  func test_hasModelValue_transformScale_comparesEveryAxis() {
-    // given: a scale, and layers with it on every axis, on all but one, and only as the average
-    let scale: CGFloat = 3
-    let cases: [(x: CGFloat, y: CGFloat, z: CGFloat, hasScale: Bool)] = [
-      (3, 3, 3, true),
-      (1, 3, 3, false),
-      (3, 1, 3, false),
-      (3, 3, 1, false),
-      (4, 4, 1, false),
+  func test_floatingPointValue_transformScale_rotatedLayer_asFloat() {
+    // given: a rotated layer, whose scale is read with a rounding error
+    let layer = CALayer()
+    layer.transform = CATransform3DMakeRotation(0.11, 0, 0, 1)
+    layer.setValue(2, forKeyPath: "transform.scale")
+    expect(layer.value(forKeyPath: "transform.scale.x") as? CGFloat) != 2
+
+    // then:
+    expect(layer.floatingPointValue(forKeyPath: "transform.scale") as Float) == 2
+  }
+
+  func test_hasModelValue_transformScale_tellsWhetherSettingItChangesTheTransform() {
+    // given: scales that are the same or different along the axes, turned around the z axis and a tilted one
+    let scales: [(CGFloat, CGFloat, CGFloat)] = [
+      (1, 1, 1), (2, 2, 2), (2, 2, 1), (4, 4, 1), (1, 4, 1), (1, 1, 2), (4, 1, 1), (0, 0, 0), (0, 0, 1), (-1, 1, 1), (-2, -2, 1), (-2, -2, -2),
     ]
-    for (x, y, z, hasScale) in cases {
-      let layer = CALayer()
-      layer.transform = CATransform3DMakeScale(x, y, z)
+    var transforms: [CATransform3D] = []
+    for (x, y, z) in scales {
+      for angle in [0, 0.11, 0.5, 2, 3] as [CGFloat] {
+        transforms.append(CATransform3DScale(CATransform3DMakeRotation(angle, 0, 0, 1), x, y, z))
+        transforms.append(CATransform3DScale(CATransform3DMakeRotation(angle, 1, 2, 3), x, y, z))
+      }
+    }
 
-      // then:
-      expect(layer.hasModelValue(scale, forKeyPath: "transform.scale"), "\(x) \(y) \(z)") == hasScale
+    func entries(of transform: CATransform3D) -> [CGFloat] {
+      [
+        transform.m11, transform.m12, transform.m13,
+        transform.m21, transform.m22, transform.m23,
+        transform.m31, transform.m32, transform.m33,
+      ]
+    }
 
-      // when: it's retargeted to the scale
-      layer.retarget(keyPath: "transform.scale", to: scale)
+    for transform in transforms {
+      for scale in [Double(-2), CGFloat(0), Float(1), Int(2), CGFloat(3)] as [Any] {
+        let layer = CALayer()
+        layer.transform = transform
 
-      // then: every axis has it
-      expect(layer.transform.m11, "\(x) \(y) \(z)") == scale
-      expect(layer.transform.m22, "\(x) \(y) \(z)") == scale
-      expect(layer.transform.m33, "\(x) \(y) \(z)") == scale
+        // when: the scale is set on another layer with the transform
+        let changedLayer = CALayer()
+        changedLayer.transform = transform
+        changedLayer.setValue(scale, forKeyPath: "transform.scale")
+        let isChanged = zip(entries(of: changedLayer.transform), entries(of: transform)).contains { abs($0 - $1) > 1e-9 }
+
+        // then: the layer only has the scale when that changes nothing
+        expect(layer.hasModelValue(scale, forKeyPath: "transform.scale"), "\(scale) \(transform)") == !isChanged
+      }
     }
   }
 
