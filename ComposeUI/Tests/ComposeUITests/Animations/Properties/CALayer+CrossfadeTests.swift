@@ -52,7 +52,7 @@ class CALayer_CrossfadeTests: XCTestCase {
     expect(transition.duration) == 2
     expect(transition.timingFunction) == CAMediaTimingFunction(name: .easeIn)
     expect(transition.speed) == 1
-    expect(transition.fillMode) == .both
+    expect(transition.fillMode) == .backwards
     expect(transition.beginTime) == 1000
   }
 

@@ -54,7 +54,7 @@ class CALayer_AdditivePathTests: XCTestCase {
     expect(try pathValue(animation.toValue)) == rect(inset: 10)
     expect(animation.duration) == 2
     expect(animation.timingFunction) == CAMediaTimingFunction(name: .easeIn)
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(animation.beginTime) == 1000
     expect(layer.path) == rect(inset: 10)
   }
@@ -597,7 +597,7 @@ class CALayer_AdditivePathTests: XCTestCase {
     // then: the animation begins after the delay, and fills backwards to hold the rect until then
     let animation = try (layer.animation(forKey: "path") as? CABasicAnimation).unwrap()
     expect(animation.beginTime).to(beApproximatelyEqual(to: layer.currentTime + 0.5, within: 0.05))
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(try PathPoints(pathValue(animation.fromValue))) == PathPoints(rect())
   }
 

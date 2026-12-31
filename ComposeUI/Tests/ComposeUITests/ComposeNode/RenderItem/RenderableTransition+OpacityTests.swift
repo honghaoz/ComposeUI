@@ -341,7 +341,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     let animation = try unwrap(animations.first)
     expect(try unwrap(animation.fromValue as? Float)) == -1
     expect(animation.toValue as? Float) == 0
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
 
     // the animation is scheduled in the future by the delay, and the layer shows the start value until then
     let now = layer.currentTime

@@ -495,7 +495,7 @@ class CALayer_RetargetTests: XCTestCase {
     expect(animation.duration) == 10
     expect(animation.timingFunction) == CAMediaTimingFunction(name: .easeOut)
     expect(animation.isAdditive) == false
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(animation.isRemovedOnCompletion) == true
     // a Core Foundation type can't be checked at runtime, so the cast is forced
     expect(animation.toValue as! CGColor) == Color.green.cgColor // swiftlint:disable:this force_cast
@@ -871,7 +871,7 @@ class CALayer_RetargetTests: XCTestCase {
     expect(glide.duration) == 10
     expect(glide.beginTime) == layer.currentTime
     expect(glide.timingFunction) == CAMediaTimingFunction(name: .easeOut)
-    expect(glide.fillMode) == .both
+    expect(glide.fillMode) == .backwards
     expect(glide.isRemovedOnCompletion) == true
   }
 
