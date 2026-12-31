@@ -480,6 +480,28 @@ class ComposeView_RenderHandlerTests: XCTestCase {
     expect(requestedVisibleBounds) == CGRect(x: -25, y: 100, width: 150, height: 150)
   }
 
+  func test_boundsChange_fromADidRenderHandler_rendersAgainEachTime() {
+    // given: a view that a render handler scrolls in its first three passes
+    let view = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    view.setContent { ColorNode(.red).frame(width: 100, height: 500) }
+    var renderedOffsets: [CGFloat] = []
+    view.onDidRender { view, _ in
+      renderedOffsets.append(view.contentOffset.y)
+      if renderedOffsets.count <= 3 {
+        view.contentOffset.y += 10
+      }
+    }
+
+    // when: it renders twice before the next run loop iteration
+    view.refresh(animated: false)
+    view.refresh(animated: false)
+    expect(renderedOffsets) == [0, 10]
+
+    // then: it renders once for both changes, and again for the change that this pass makes
+    expect(renderedOffsets).toEventually(beEqual(to: [0, 10, 20, 30]))
+    expect(view.test.lastRenderBounds?.origin.y) == 30
+  }
+
   func test_boundsChange_renderTypeMatchesTheViewportWhenReported() throws {
     // given: a view whose dynamic animation policy uses the bounds supplied with the render type
     var willLayoutType: ComposeView.RenderType?
