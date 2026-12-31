@@ -361,28 +361,61 @@ open class ComposeView: BaseScrollView {
 
   /// Removes the content, so that the view can wait in a pool and show its next item as a new view does.
   ///
-  /// The parent's render pass calls it on a nested view that left the content, which is detached by then, so the views
-  /// in the content that have a reuse id are pooled now, instead of on a later run loop iteration, when the view can
-  /// already show its next item.
+  /// The parent's render pass calls it on a nested view that left the content. The view can show its next item in the
+  /// same pass, so its views leave now, instead of in a refresh, which would wait for a later run loop iteration.
   func resetForReuse() {
-    makeContent = { $0.content }
-    preparedContent = nil
-    if contentOffset != .zero {
-      contentOffset = .zero
-    }
+    isResettingForReuse = true
 
     // the views that leave with a transition leave now, since the transition would go on over the next item
     for removingRenderable in removingRenderableMap.values {
       removingRenderable.completion.execute()
     }
+    for insertCompletion in insertingRenderableTransitionCompletionMap.values {
+      insertCompletion.cancel()
+    }
 
-    isResettingForReuse = true
-    _refresh(animated: false)
-    isResettingForReuse = false
+    let oldRenderableItems = renderableItems
+    let oldRenderableMap = renderableMap
+    renderableItems = []
+    renderableItemIds = []
+    renderableItemIndexMap = [:]
+    renderableMap = [:]
 
-    // the next render is the first one of the next item, which has no last bounds to compare with
+    performWithOwnAppearance {
+      CATransaction.disableAnimations {
+        inPlaceReuse.startKeeping(hasPool: renderablePool != nil)
+        for item in oldRenderableItems {
+          guard let renderable = oldRenderableMap[item.id] else {
+            continue
+          }
+          let oldFrame = item.frame.rounded(scaleFactor: lastRenderScaleFactor)
+          item.performWillRemove(renderable, RenderableRemoveContext(oldFrame: oldFrame, contentView: self))
+          remove(renderable, of: item, oldFrame: oldFrame, removeTransition: nil)
+        }
+        inPlaceReuse.stopKeeping(addingTo: renderablePool)
+      }
+    }
+
+    makeContent = { $0.content }
+    contentNode = nil
+    contentEvaluation = nil
+    preparedContent = nil
+    contentUpdateContext = nil
+    // a block of a view that left can request a refresh, which has nothing to show
+    pendingRefresh = nil
+    restartPrefetching()
+
+    willLayoutHandler = nil
+    willRenderHandler = nil
+    didRenderHandler = nil
+
+    if contentOffset != .zero {
+      contentOffset = .zero
+    }
     lastRenderBounds = nil
     lastBoundsSize = nil
+
+    isResettingForReuse = false
   }
 
   /// Makes the content node.
@@ -1242,6 +1275,11 @@ open class ComposeView: BaseScrollView {
       return
     }
 
+    guard !isResettingForReuse else {
+      // the view has nothing to show until its next item, which renders the bounds then
+      return
+    }
+
     guard canStartRenderPass else {
       // a layout during another view's render pass runs after that pass, on the next run loop iteration like a deferred
       // refresh
@@ -1289,15 +1327,9 @@ open class ComposeView: BaseScrollView {
   /// first. That covers the rendering view itself, whose renderables are mid-update, an ancestor, whose pass would
   /// update the rendering view mid-update, and an unrelated view. So a render handler never interrupts the pass that
   /// calls it.
-  ///
-  /// The pass that resets the view for reuse is a part of the removal that the rendering view performs, so it doesn't
-  /// wait, though the view is detached by then.
   private var canStartRenderPass: Bool {
-    guard !isRendering else {
+    guard !isRendering, !isResettingForReuse else {
       return false
-    }
-    guard !isResettingForReuse else {
-      return true
     }
     guard let renderingView = ComposeView.renderingView else {
       return true
@@ -1654,58 +1686,6 @@ open class ComposeView: BaseScrollView {
 
         let removeTransition = !isReplaced && animationDecision.allowsTransitions ? oldRenderableItem.transition?.remove : nil
 
-        // the view is an argument instead of a capture, since a removal transition keeps this block until it completes,
-        // and mustn't keep the view alive, as an insert transition doesn't
-        let removeBlock = { (contentView: ComposeView) in
-          // the reuse is decided before the item's callbacks, so that they can't change it midway. a reusable view that
-          // can stay in place does, for an insertion of its kind in the pass, see `InPlaceReuse`
-          let reuseKey = oldRenderableItem.reuseKey
-          let renderablePool = reuseKey == nil ? nil : contentView.renderablePool
-          let keepsInPlace: Bool
-          if let reuseKey, renderablePool != nil {
-            keepsInPlace = contentView.inPlaceReuse.canKeep(oldRenderable, key: reuseKey)
-          } else {
-            keepsInPlace = false
-          }
-          if !keepsInPlace {
-            contentView.removeFromContent(oldRenderable)
-          }
-          oldRenderableItem.performDidRemove(oldRenderable, RenderableRemoveContext(oldFrame: oldFrame, contentView: contentView))
-
-          // if the item opts into reuse, reset the renderable so that a future insertion of the same kind can reuse it
-          // instead of creating a new renderable.
-          // the cancel path (re-insertion during a remove transition) does not run this block, so a revived renderable is never pooled.
-          if let reuseKey, let renderablePool {
-            // implicit animations are back on when a removal transition completes, and one that the reset starts would go on
-            // in the next use
-            CATransaction.disableAnimationsIfNeeded {
-              removeTransition?.resetForReuse(renderable: oldRenderable)
-              oldRenderableItem.performResetForReuse(oldRenderable)
-            }
-
-            // a renderable may have in-flight animations, must clear them here to avoid leaking into the next reuse.
-            // animations in sublayers should be cleared by the node's `resetForReuse` block.
-            oldRenderable.layer.removeAllAnimations()
-
-            // the render pass owns the renderable layer's `zPosition` (see `ZOrderPass.updateZPosition(of:zIndex:index:)`),
-            // reset it so the pooled renderable is freshly-made-equivalent.
-            if oldRenderable.layer.zPosition != 0 {
-              oldRenderable.layer.disableActions(for: "zPosition") {
-                oldRenderable.layer.zPosition = 0
-              }
-            }
-
-            // the item's node owns the transform, and the next item's node may not set one
-            oldRenderable.layer.restoreIdentityTransformIfNeeded()
-
-            if keepsInPlace {
-              contentView.inPlaceReuse.keep(oldRenderable, key: reuseKey)
-            } else {
-              renderablePool.enqueue(oldRenderable, key: reuseKey)
-            }
-          }
-        }
-
         if let removeTransition {
           let removingKey = RemovingRenderableKey(id: oldId, renderableType: oldRenderableItem.renderableType)
           let completion = CancellableBlock { [weak self] in
@@ -1717,7 +1697,9 @@ open class ComposeView: BaseScrollView {
 
             self.removingRenderableMap.removeValue(forKey: removingKey)
 
-            self.performWithOwnAppearance { removeBlock(self) }
+            self.performWithOwnAppearance {
+              self.remove(oldRenderable, of: oldRenderableItem, oldFrame: oldFrame, removeTransition: removeTransition)
+            }
 
             #if DEBUG
             debug?.onEvent(.renderDidRemoveRenderable(item: oldRenderableItem, renderable: oldRenderable))
@@ -1755,7 +1737,7 @@ open class ComposeView: BaseScrollView {
           debug?.onEvent(.renderWillRemoveRenderable(item: oldRenderableItem, renderable: oldRenderable))
           #endif
 
-          removeBlock(self)
+          remove(oldRenderable, of: oldRenderableItem, oldFrame: oldFrame, removeTransition: nil)
 
           #if DEBUG
           debug?.onEvent(.renderDidRemoveRenderable(item: oldRenderableItem, renderable: oldRenderable))
@@ -2060,7 +2042,68 @@ open class ComposeView: BaseScrollView {
     reusedItemOldIndices = reusedOldIndices
   }
 
-  /// Removes the renderable of an item that left the content.
+  /// Removes the renderable of an item that left the content, and keeps it for reuse if the item opts into it.
+  ///
+  /// - Parameters:
+  ///   - renderable: The renderable.
+  ///   - item: The item.
+  ///   - oldFrame: The frame that the last render pass applied.
+  ///   - removeTransition: The transition that the renderable left with, or `nil` for none.
+  private func remove(_ renderable: Renderable,
+                      of item: RenderableItem,
+                      oldFrame: CGRect,
+                      removeTransition: RenderableTransition.RemoveTransition?)
+  {
+    // the reuse is decided before the item's callbacks, so that they can't change it midway. a reusable view that can
+    // stay in place does, for an insertion of its kind in the pass, see `InPlaceReuse`
+    let reuseKey = item.reuseKey
+    let renderablePool = reuseKey == nil ? nil : self.renderablePool
+    let keepsInPlace: Bool
+    if let reuseKey, renderablePool != nil {
+      keepsInPlace = inPlaceReuse.canKeep(renderable, key: reuseKey)
+    } else {
+      keepsInPlace = false
+    }
+    if !keepsInPlace {
+      removeFromContent(renderable)
+    }
+    item.performDidRemove(renderable, RenderableRemoveContext(oldFrame: oldFrame, contentView: self))
+
+    // if the item opts into reuse, reset the renderable so that a future insertion of the same kind can reuse it
+    // instead of creating a new renderable.
+    // the cancel path (re-insertion during a remove transition) does not call this method, so a revived renderable is never pooled.
+    if let reuseKey, let renderablePool {
+      // implicit animations are back on when a removal transition completes, and one that the reset starts would go on
+      // in the next use
+      CATransaction.disableAnimationsIfNeeded {
+        removeTransition?.resetForReuse(renderable: renderable)
+        item.performResetForReuse(renderable)
+      }
+
+      // a renderable may have in-flight animations, must clear them here to avoid leaking into the next reuse.
+      // animations in sublayers should be cleared by the node's `resetForReuse` block.
+      renderable.layer.removeAllAnimations()
+
+      // the render pass owns the renderable layer's `zPosition` (see `ZOrderPass.updateZPosition(of:zIndex:index:)`),
+      // reset it so the pooled renderable is freshly-made-equivalent.
+      if renderable.layer.zPosition != 0 {
+        renderable.layer.disableActions(for: "zPosition") {
+          renderable.layer.zPosition = 0
+        }
+      }
+
+      // the item's node owns the transform, and the next item's node may not set one
+      renderable.layer.restoreIdentityTransformIfNeeded()
+
+      if keepsInPlace {
+        inPlaceReuse.keep(renderable, key: reuseKey)
+      } else {
+        renderablePool.enqueue(renderable, key: reuseKey)
+      }
+    }
+  }
+
+  /// Removes a renderable from the content.
   ///
   /// On macOS, the keyboard focus in the renderable's view stays in the scroll views, see
   /// `ScrollDocumentView.keepKeyboardFocus(leaving:)`.

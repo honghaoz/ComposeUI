@@ -2,35 +2,6 @@
 //  ComposeView+ResetForReuseTests.swift
 //  ComposéUI
 //
-//  Copyright © 2024 Honghao Zhang.
-//
-//  MIT License
-//
-//  Copyright (c) 2024 Honghao Zhang (github.com/honghaoz)
-//
-//  Permission is hereby granted, free of charge, to any person obtaining a copy
-//  of this software and associated documentation files (the "Software"), to
-//  deal in the Software without restriction, including without limitation the
-//  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
-//  sell copies of the Software, and to permit persons to whom the Software is
-//  furnished to do so, subject to the following conditions:
-//
-//  The above copyright notice and this permission notice shall be included in
-//  all copies or substantial portions of the Software.
-//
-//  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-//  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-//  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-//  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-//  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-//  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
-//  IN THE SOFTWARE.
-//
-
-//
-//  ComposeView+ResetForReuseTests.swift
-//  ComposéUI
-//
 //  Created by Honghao Zhang on 12/30/26.
 //  Copyright © 2024 Honghao Zhang.
 //
@@ -294,6 +265,209 @@ class ComposeView_ResetForReuseTests: XCTestCase {
   }
   #endif
 
+  func test_insertTransition_endsWithTheItem() throws {
+    // given: a reusable nested view, whose content has an insert transition that the test completes
+    var complete: (() -> Void)?
+    var insertedCount = 0
+    let transition = RenderableTransition(
+      insert: RenderableTransition.InsertTransition(animate: { _, _, completion in complete = completion }),
+      remove: nil
+    )
+    let host = Host { id in
+      ComposeViewNode {
+        ViewNode<BaseView>()
+          .frame(width: 100, height: 50)
+          .transition(transition)
+          .onInsert { _, _ in insertedCount += 1 }
+      }
+      .id(id)
+      .reuseId("nested")
+    }
+    host.id = "second"
+    host.view.refresh(animated: true)
+    let completeInsert = try complete.unwrap()
+    insertedCount = 0
+
+    // when: the item leaves, and the transition completes
+    host.id = nil
+    host.view.refresh(animated: false)
+    completeInsert()
+
+    // then: the view that left isn't told that it was inserted
+    expect(host.pool.count) == 1
+    expect(insertedCount) == 0
+  }
+
+  func test_dynamicAnimationBehavior_doesNotKeepTheLastViews() throws {
+    // given: a reusable nested view that always animates, whose content has a removal transition that doesn't complete
+    let transition = RenderableTransition(insert: nil, remove: RenderableTransition.RemoveTransition(animate: { _, _, _ in }))
+    let host = Host { id in
+      ComposeViewNode {
+        if id == "first" {
+          ViewNode<BaseView>().frame(width: 100, height: 50).transition(transition)
+        } else {
+          Spacer(width: 100, height: 50)
+        }
+      }
+      .id(id)
+      .reuseId("nested")
+    }
+    let nested = try host.nestedView.unwrap()
+    nested.animationBehavior = .dynamic { _, _ in true }
+    expect(host.contentViews(of: nested).count) == 1
+
+    // when: another item replaces it in an animated refresh
+    host.id = "second"
+    host.view.refresh(animated: true)
+
+    // then: the nested view is reused, without the view of the last item
+    expect(host.nestedView) === nested
+    expect(host.contentViews(of: nested).count) == 0
+  }
+
+  func test_scrollIndicators_doNotFlashForTheNextItem() throws {
+    // given: a view that counts its flashes, with content that overflows
+    let view = FlashCountingComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    view.scrollIndicatorBehavior = .auto
+    view.showsVerticalScrollIndicator = true
+    view.setContent { ColorNode(.red).frame(width: 100, height: 500) }
+    view.refresh(animated: false)
+    let flashCount = view.flashCount
+
+    // when: it's reset, and shows other content that overflows
+    view.resetForReuse()
+    view.setContent { ColorNode(.blue).frame(width: 100, height: 500) }
+    view.refresh(animated: false)
+
+    // then: the scroll indicators show without a flash
+    expect(view.showsVerticalScrollIndicator) == true
+    expect(view.flashCount) == flashCount
+  }
+
+  func test_renderHandlers_areReleasedWithoutACall() throws {
+    // given: a reusable nested view with render handlers that capture an object
+    var callCount = 0
+    weak var captured: NSObject?
+    let host = Host { id in
+      ComposeViewNode {
+        ColorNode(.red).frame(width: 100, height: 50)
+      }
+      .id(id)
+      .onInsert { renderable, _ in
+        let object = NSObject()
+        captured = object
+        (renderable.view as? ComposeView)?
+          .onWillLayout { _, _ in
+            _ = object
+            callCount += 1
+          }
+          .onWillRender { _, _ in
+            _ = object
+            callCount += 1
+          }
+          .onDidRender { _, _ in
+            _ = object
+            callCount += 1
+          }
+      }
+      .reuseId("nested")
+    }
+    expect(captured) != nil
+    callCount = 0
+
+    // when: the item leaves
+    host.id = nil
+    autoreleasepool { host.view.refresh(animated: false) }
+
+    // then: the view waits in the pool without the handlers, which weren't called
+    expect(host.pool.count) == 1
+    expect(callCount) == 0
+    expect(captured) == nil
+  }
+
+  func test_inPlace_doesNotRenderTheLastContentAgain() throws {
+    // given: a nested view reused in place, which scrolled past its first view
+    var insertedNames: [String] = []
+    let host = Host { id in
+      ComposeViewNode {
+        VStack {
+          ViewNode<BaseView>()
+            .frame(width: 100, height: 50)
+            .onInsert { _, _ in insertedNames.append(id) }
+          Spacer(width: 100, height: 450)
+        }
+      }
+      .fixedSize(width: true, height: false)
+      .id(id)
+      .reuseId("nested", inPlace: true)
+    }
+    let nested = try host.nestedView.unwrap()
+    nested.contentOffset = CGPoint(x: 0, y: 300)
+    nested.layoutIfNeeded()
+    expect(host.contentViews(of: nested).count) == 0
+    expect(insertedNames) == ["first"]
+
+    // when: another item replaces it
+    host.id = "second"
+    host.view.refresh(animated: false)
+
+    // then: the nested view is reused, and only renders the content of the next item, from its top
+    expect(host.nestedView) === nested
+    expect(nested.contentOffset) == .zero
+    expect(insertedNames) == ["first", "second"]
+  }
+
+  func test_waitingView_doesNotRender() throws {
+    // given: a reusable nested view that scrolled
+    var renderCount = 0
+    let host = Host { id in
+      ComposeViewNode {
+        ColorNode(.red).frame(width: 100, height: 500)
+      }
+      .fixedSize(width: true, height: false)
+      .id(id)
+      .reuseId("nested")
+    }
+    let nested = try host.nestedView.unwrap()
+    nested.contentOffset = CGPoint(x: 0, y: 120)
+    nested.layoutIfNeeded()
+
+    // when: the item leaves, and the run loop runs
+    host.id = nil
+    host.view.refresh(animated: false)
+    nested.onDidRender { _, _ in renderCount += 1 }
+    wait(timeout: 0.05)
+
+    // then: the waiting view renders nothing
+    expect(host.pool.count) == 1
+    expect(renderCount) == 0
+  }
+
+  func test_refreshInARemovalBlock_doesNotBringTheLastContentBack() throws {
+    // given: a reusable button, whose content refreshes the button when it leaves
+    var nestedView: ComposeView?
+    let host = Host { id in
+      ButtonNode(content: { _ in
+        ViewNode<BaseView>()
+          .frame(width: 100, height: 50)
+          .onRemove { _, _ in nestedView?.refresh(animated: false) }
+      }, onTap: {})
+        .id(id)
+        .reuseId("button")
+    }
+    let button = try host.nestedView.unwrap()
+    nestedView = button
+
+    // when: the item leaves, and the run loop runs
+    host.id = nil
+    host.view.refresh(animated: false)
+    wait(timeout: 0.05)
+
+    // then: the button waits in the pool without its content
+    expect(host.pool.count) == 1
+    expect(host.contentViews(of: button).count) == 0
+  }
+
   func test_removalTransition_clearsTheContentAsItCompletes() throws {
     // given: a reusable nested view with a removal transition that the test completes
     var complete: (() -> Void)?
@@ -380,4 +554,23 @@ class ComposeView_ResetForReuseTests: XCTestCase {
     animation.duration = 60
     return animation
   }
+}
+
+/// A compose view that counts how often its scroll indicators flash.
+private final class FlashCountingComposeView: ComposeView {
+
+  private(set) var flashCount = 0
+
+  #if canImport(AppKit)
+  override func flashScrollers() {
+    flashCount += 1
+    super.flashScrollers()
+  }
+  #endif
+  #if canImport(UIKit)
+  override func flashScrollIndicators() {
+    flashCount += 1
+    super.flashScrollIndicators()
+  }
+  #endif
 }

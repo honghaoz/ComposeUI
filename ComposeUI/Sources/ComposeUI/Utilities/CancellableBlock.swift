@@ -53,8 +53,11 @@ final class CancellableBlock {
     self.cancelBlock = cancel
   }
 
-  /// Cancels the block execution.
+  /// Cancels the block execution, unless the block is cancelled or executed already.
   func cancel() {
+    guard !isCancelled, !isExecuted else {
+      return
+    }
     isCancelled = true
     cancelBlock?()
   }
