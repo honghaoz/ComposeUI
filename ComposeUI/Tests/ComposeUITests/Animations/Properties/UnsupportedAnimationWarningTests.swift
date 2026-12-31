@@ -85,8 +85,8 @@ class UnsupportedAnimationWarningTests: XCTestCase {
       ("cornerRadius", { $0.retarget(keyPath: "cornerRadius", to: CGFloat(2)) }),
       ("opacity", { $0.animateOpacity(to: 0.5, timing: timing) }),
       ("opacity", { $0.retargetOpacity(to: 0.5) }),
-      ("transform", { $0.updateTransform(CATransform3DMakeScale(2, 2, 1), animationTiming: timing) }),
-      ("transform", { $0.updateTransform(CATransform3DMakeScale(2, 2, 1), animationTiming: nil) }),
+      ("transform", { $0.animateTransform(to: CATransform3DMakeScale(2, 2, 1), timing: timing) }),
+      ("transform", { $0.retargetTransform(to: CATransform3DMakeScale(2, 2, 1)) }),
     ]
     for (index, (keyPath, change)) in changes.enumerated() {
       // given: a layer with an app's animation
@@ -207,7 +207,7 @@ class UnsupportedAnimationWarningTests: XCTestCase {
       layer.animatePath(keyPath: "path", to: CGPath(rect: CGRect(x: 0, y: 0, width: size, height: size), transform: nil), timing: .linear(duration: 1))
       layer.animateFrame(to: CGRect(x: 0, y: 0, width: size, height: size), timing: .linear(duration: 1))
       layer.animateCrossfade(timing: .linear(duration: 1))
-      layer.updateTransform(CATransform3DMakeScale(size / 100, 1, 1), animationTiming: .linear(duration: 1))
+      layer.animateTransform(to: CATransform3DMakeScale(size / 100, 1, 1), timing: .linear(duration: 1))
       layer.retarget(keyPath: "backgroundColor", to: Color.green.cgColor)
       layer.retarget(keyPath: "cornerRadius", to: size / 2)
       layer.retargetOpacity(to: Float(size / 200))

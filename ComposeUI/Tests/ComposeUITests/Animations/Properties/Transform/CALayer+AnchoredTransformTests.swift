@@ -1423,30 +1423,52 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     try expectShownTransform(of: layer, Constants.doubleScale, about: .topLeft, within: 0.01)
   }
 
-  // MARK: - Without an Old Size
+  // MARK: - Animate and Retarget
 
-  func test_updateTransform_withoutAnOldSize_withoutAnAnchor_appliesAboutTheCenter() throws {
+  func test_animateAndRetargetTransform_withoutAnAnchor_appliesAboutTheCenter() throws {
     // given: a layer whose anchor point is at its top left corner
     let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: .zero)
     let layer = timeline.layer
 
     // when: a quarter turn applies without an anchor
-    layer.updateTransform(Constants.quarterTurn, animationTiming: nil)
+    layer.retargetTransform(to: Constants.quarterTurn)
 
     // then: the layer shows the turn about its center
     timeline.show(at: 100)
     try expectShownTransform(of: layer, Constants.quarterTurn, about: .center, within: 1e-9)
   }
 
-  func test_updateTransform_withoutAnOldSize_resizeAtRest_appliesTheTransformAtTheNewSizeAtOnce() throws {
+  func test_retargetTransform_duringAnAnimation_glidesOverTheTimeLeft() throws {
+    // given: a layer whose anchor point is at its top left corner, turning a quarter turn over 10 seconds, without an
+    // anchor
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: .zero)
+    let layer = timeline.layer
+    layer.animateTransform(to: Constants.quarterTurn, timing: .linear(duration: 10))
+    let shownTurn = interpolated(from: CATransform3DIdentity, to: Constants.quarterTurn, progress: 0.2)
+    timeline.show(at: 102)
+    try expectShownTransform(of: layer, shownTurn, about: .center, within: 0.01)
+
+    // when: 2 seconds in, retargeting it to a scale
+    layer.retargetTransform(to: Constants.doubleScale)
+
+    // then: it glides from the turn shown to the scale with an ease out, over the 8 seconds the turn had left
+    let easeOut = AnimationCurve(timingFunction: CAMediaTimingFunction(name: .easeOut))
+    for time in [0.0, 2, 4, 8] {
+      timeline.show(at: 102 + time)
+      let progress = easeOut.progress(atFraction: time / 8)
+      try expectShownTransform(of: layer, interpolated(from: shownTurn, to: Constants.doubleScale, progress: progress), about: .center, within: 0.01)
+    }
+  }
+
+  func test_animateAndRetargetTransform_resizeAtRest_appliesTheTransformAtTheNewSizeAtOnce() throws {
     // given: a layer of 40 x 20 turned a quarter turn about its top left corner, which remembers its size then
     let timeline = PausedTimeline(frame: CGRect(origin: .zero, size: Constants.smallSize), anchorPoint: Constants.center)
     let layer = timeline.layer
-    layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
+    layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
 
     // when: the layer grows to 80 x 40 at once, and an animated update keeps the transform
     layer.retargetFrame(to: CGRect(origin: .zero, size: Constants.largeSize))
-    layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: .linear(duration: 1))
+    layer.animateTransform(to: Constants.quarterTurn, anchor: .topLeft, timing: .linear(duration: 1))
 
     // then: the turn applies about the corner at the new size at once, as only the size changed
     expect(layer.animation(forKey: "transform")) == nil
@@ -1454,18 +1476,18 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     try expectShownTransform(of: layer, Constants.quarterTurn, about: .topLeft, within: 0.01)
   }
 
-  func test_updateTransform_withoutAnOldSize_resizeDuringAChangeToATransformThatTheSizeDoesntMove_followsTheResize() throws {
+  func test_animateAndRetargetTransform_resizeDuringAChangeToATransformThatTheSizeDoesntMove_followsTheResize() throws {
     // given: a layer of 40 x 20 turning back from a quarter turn to no turn about its top left corner over 2 seconds,
     // whose transform at the end, the identity, the size doesn't move
     let timeline = PausedTimeline(frame: CGRect(origin: .zero, size: Constants.smallSize), anchorPoint: Constants.center)
     let layer = timeline.layer
-    layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
-    layer.updateTransform(CATransform3DIdentity, anchor: .topLeft, animationTiming: .linear(duration: 2))
+    layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
+    layer.animateTransform(to: CATransform3DIdentity, anchor: .topLeft, timing: .linear(duration: 2))
 
     // when: a second in, an update without a timing makes it 80 x 40, keeping the transform
     timeline.move(to: 101)
     layer.retargetFrame(to: CGRect(origin: .zero, size: Constants.largeSize))
-    layer.updateTransform(CATransform3DIdentity, anchor: .topLeft, animationTiming: nil)
+    layer.retargetTransform(to: CATransform3DIdentity, anchor: .topLeft)
 
     // then: the turn keeps its course about the corner at the new size
     for time in [101.0, 101.5] {
@@ -1474,7 +1496,7 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     }
   }
 
-  func test_updateTransform_withoutAnOldSize_afterTheTransformWasSetAnotherWay_asserts() throws {
+  func test_animateAndRetargetTransform_afterTheTransformWasSetAnotherWay_asserts() throws {
     // given: the ways to set a layer's transform other than the function, and a handler that records the assertions
     let setTransformAnotherWay: [(CALayer) -> Void] = [
       { $0.transform = Constants.doubleScale },
@@ -1491,27 +1513,27 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     for setTransform in setTransformAnotherWay {
       // given: a layer turned a quarter turn about its top left corner by the function, then updated with the same turn
       let layer = PausedTimeline(frame: CGRect(origin: .zero, size: Constants.smallSize), anchorPoint: Constants.center).layer
-      layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
-      layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
+      layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
+      layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
       expect(assertionMessages) == []
 
       // when: the transform is set another way, and the function updates the layer
       setTransform(layer)
-      layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
+      layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
 
       // then: the update asserts
-      expect(assertionMessages) == ["the layer's transform was set other than through updateTransform(_:anchor:animationTiming:)"]
+      expect(assertionMessages) == ["the layer's transform was set other than through animateTransform(to:anchor:timing:) or retargetTransform(to:anchor:)"]
       assertionMessages.removeAll()
     }
   }
 
-  func test_updateTransform_withoutAnOldSize_afterTheFrameworkRestoresTheIdentity_doesNotAssert() throws {
+  func test_animateAndRetargetTransform_afterTheFrameworkRestoresTheIdentity_doesNotAssert() throws {
     // given: a layer turned a quarter turn about its top left corner by the function, whose transform the framework then
     // restores to the identity, as for a renderable going back to the reuse pool, and a handler that records the
     // assertions
     let timeline = PausedTimeline(frame: CGRect(origin: .zero, size: Constants.smallSize), anchorPoint: Constants.center)
     let layer = timeline.layer
-    layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
+    layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
     layer.restoreIdentityTransformIfNeeded()
     var assertionMessages: [String] = []
     ComposeUI.Assert.setTestAssertionFailureHandler { message, _, _, _ in
@@ -1522,7 +1544,7 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     }
 
     // when: the function turns it again
-    layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
+    layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
 
     // then: nothing asserts, and the layer shows the turn about the corner
     expect(assertionMessages) == []
@@ -1531,14 +1553,14 @@ class CALayer_AnchoredTransformTests: XCTestCase {
   }
 
   #if canImport(AppKit)
-  func test_updateTransform_withoutAnOldSize_appKitViewInAWindow_keepsTheTransformThroughAppKitsResets() throws {
+  func test_animateAndRetargetTransform_appKitViewInAWindow_keepsTheTransformThroughAppKitsResets() throws {
     // given: a layer-backed view of 40 x 20 in a window, turned a quarter turn about its top left corner
     let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
     let view = NSView(frame: CGRect(origin: .zero, size: Constants.smallSize))
     view.wantsLayer = true
     try unwrap(window.contentView).addSubview(view)
     let layer = try unwrap(view.layer)
-    layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
+    layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
     let turnAtTheOldSize = layer.transform
 
     // when: the run loop turns, committing the transaction, the first since the view joined the window, and the view
@@ -1552,7 +1574,7 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     expect(CATransform3DEqualToTransform(layer.transform, turnAtTheOldSize)) == true
 
     // when: an update keeps the transform, and the view moves
-    layer.updateTransform(Constants.quarterTurn, anchor: .topLeft, animationTiming: nil)
+    layer.retargetTransform(to: Constants.quarterTurn, anchor: .topLeft)
     view.frame = CGRect(origin: CGPoint(x: 10, y: 10), size: Constants.largeSize)
     RunLoop.main.run(until: Date())
 
@@ -1560,7 +1582,7 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     try expectShownTransform(of: layer, Constants.quarterTurn, about: .topLeft, within: 0.01)
 
     // when: an update turns it back to no turn, and the view moves again
-    layer.updateTransform(CATransform3DIdentity, anchor: .topLeft, animationTiming: nil)
+    layer.retargetTransform(to: CATransform3DIdentity, anchor: .topLeft)
     view.frame = CGRect(origin: CGPoint(x: 20, y: 20), size: Constants.largeSize)
 
     // then: the view's layer stays at no turn, as the update stopped keeping the turn
