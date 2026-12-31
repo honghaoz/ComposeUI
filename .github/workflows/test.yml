@@ -146,7 +146,7 @@ jobs:
     name: Check benchmark changes
     if: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 5
-    runs-on: ${{ vars.MACOS }}
+    runs-on: ubuntu-latest # only git and bash, so it doesn't take a macOS runner
     permissions:
       contents: read
     outputs:
@@ -162,6 +162,7 @@ jobs:
         shell: bash
         run: |
           # --no-renames lists both sides of a move, so moving a file out of a benchmarked directory counts too
+          # test.yml isn't listed on purpose: it changes for many CI edits, and each would spend the Mac on benchmarks
           changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- \
             ComposeUI/Sources/ \
             ComposeUI/Tests/ComposeUITests/Performance/ \
