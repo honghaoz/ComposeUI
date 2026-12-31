@@ -1691,6 +1691,91 @@ class ModifierNodeTests: XCTestCase {
     }
   }
 
+  func test_interactive_viewsWithSubviews_leaveTouchesAndClicksToTheContentBehind() throws {
+    let contents: [(name: String, content: ComposeContent)] = [
+      ("button", ButtonNode { _ in ColorNode(.red) } onTap: {}),
+      ("compose view", ComposeViewNode { ViewNode() }),
+      ("view with a subview", ViewNode(make: { _ in ViewWithSubview() })),
+      ("stack", VStack { ButtonNode { _ in ColorNode(.red) } onTap: {} }),
+    ]
+
+    for (name, content) in contents {
+      // given: content that is interactive over a view
+      var isInteractive = true
+      let viewBehind = View(frame: CGRect(x: 0, y: 0, width: 100, height: 50))
+      let view = ComposeView {
+        ZStack {
+          ViewNode(viewBehind)
+          VStack { content }.interactive(isInteractive)
+        }
+      }
+      view.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+      view.refresh(animated: false)
+
+      // then: the content is hit
+      let contentView = try unwrap(view.contentContainerView.subviews.last, name)
+      expect(contentView, name) !== viewBehind
+      expect(hitView(in: view)?.isDescendant(of: contentView), name) == true
+
+      // when: the content isn't interactive
+      isInteractive = false
+      view.refresh(animated: false)
+
+      // then: the view behind it is hit instead
+      expect(hitView(in: view), name) === viewBehind
+
+      // when: the content is interactive again
+      isInteractive = true
+      view.refresh(animated: false)
+
+      // then: the content is hit again
+      expect(hitView(in: view)?.isDescendant(of: contentView), name) == true
+    }
+  }
+
+  func test_interactive_viewsWithSubviews_inFrontOfOthers() {
+    // given: a small button between two wide ones that aren't interactive
+    var topIsInteractive = false
+    let buttons = [200, 50, 200].map { ButtonView(frame: CGRect(x: 0, y: 0, width: $0, height: 50)) }
+    let view = ComposeView {
+      ZStack {
+        ViewNode(buttons[0]).interactive(false)
+        ViewNode(buttons[1])
+        ViewNode(buttons[2]).interactive(topIsInteractive)
+      }
+    }
+    view.frame = CGRect(x: 0, y: 0, width: 200, height: 50)
+    view.refresh(animated: false)
+
+    // then: the small button is hit through the top one, and no button is hit beside it
+    expect(hitView(in: view, at: CGPoint(x: 100, y: 25))?.isDescendant(of: buttons[1])) == true
+    let viewOffButton = hitView(in: view, at: CGPoint(x: 10, y: 25))
+    expect(viewOffButton) != nil
+    for button in buttons {
+      expect(viewOffButton?.isDescendant(of: button)) == false
+    }
+
+    // when: the top button is interactive
+    topIsInteractive = true
+    view.refresh(animated: false)
+
+    // then: it's hit everywhere
+    expect(hitView(in: view, at: CGPoint(x: 100, y: 25))?.isDescendant(of: buttons[2])) == true
+    expect(hitView(in: view, at: CGPoint(x: 10, y: 25))?.isDescendant(of: buttons[2])) == true
+  }
+
+  /// Returns the view in a compose view that gets a touch or a click at a point, the center by default.
+  private func hitView(in view: ComposeView, at point: CGPoint? = nil) -> View? {
+    let point = point ?? CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+    #if canImport(AppKit)
+    return view.hitTest(point)
+    #endif
+
+    #if canImport(UIKit)
+    return view.hitTest(point, with: nil)
+    #endif
+  }
+
   // MARK: - Rasterization
 
   func test_rasterize() {
@@ -3510,5 +3595,26 @@ private extension Renderable {
     #if canImport(UIKit)
     return view?.isUserInteractionEnabled != false
     #endif
+  }
+}
+
+/// A view whose subview fills it.
+private final class ViewWithSubview: BaseView {
+
+  private let subview = View()
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    addSubview(subview)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) is unavailable") // swiftlint:disable:this fatal_error
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    subview.frame = bounds
   }
 }

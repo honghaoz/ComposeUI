@@ -34,13 +34,31 @@ import AppKit
 
 extension ComposeView {
 
-  /// The view that holds a ComposeView's renderables, which tells assistive technologies its children in the items
-  /// order.
+  /// The view that holds a ComposeView's renderables, which keeps clicks from the ones that aren't interactive, and tells
+  /// assistive technologies its children in the items order.
   ///
   /// AppKit tells a view's children in the subview order, while a render pass leaves a view that passes every click
   /// through anywhere in it, see `ClickThroughView`, so the views of the items among AppKit's children come in the items
   /// order instead, as the subview order would have them if the pass kept every view in the items order.
   final class DocumentView: ScrollDocumentView {
+
+    /// Leaves a click on a view that isn't interactive to the views behind it.
+    ///
+    /// `ignoreHitTest` keeps the clicks from the view itself only, and AppKit still gives them to its subviews.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      let hitView = super.hitTest(point)
+      guard let hitView, let index = subviews.firstIndex(where: { hitView.isDescendant(of: $0) }), subviews[index].ignoreHitTest else {
+        return hitView
+      }
+
+      let pointInView = convert(point, from: superview)
+      for view in subviews[..<index].reversed() where !view.ignoreHitTest {
+        if let hitView = view.hitTest(pointInView) {
+          return hitView
+        }
+      }
+      return self
+    }
 
     override func accessibilityChildren() -> [Any]? {
       let children = super.accessibilityChildren()
