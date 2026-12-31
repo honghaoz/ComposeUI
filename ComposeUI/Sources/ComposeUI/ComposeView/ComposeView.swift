@@ -401,8 +401,9 @@ open class ComposeView: BaseScrollView {
     contentEvaluation = nil
     preparedContent = nil
     contentUpdateContext = nil
-    // a block of a view that left can request a refresh, which has nothing to show
+    // a render that was requested before, or by a block of a view that left, has nothing to show
     pendingRefresh = nil
+    isBoundsChangeRenderPending = false
     restartPrefetching()
 
     willLayoutHandler = nil
@@ -414,6 +415,7 @@ open class ComposeView: BaseScrollView {
     }
     lastRenderBounds = nil
     lastBoundsSize = nil
+    lastRenderInsets = nil
 
     isResettingForReuse = false
   }
@@ -1261,6 +1263,25 @@ open class ComposeView: BaseScrollView {
     #endif
   }
 
+  /// Whether a render for changed bounds waits for the next run loop iteration.
+  private var isBoundsChangeRenderPending = false
+
+  /// Requests a render for changed bounds on the next run loop iteration.
+  private func setNeedsBoundsChangeRender() {
+    guard !isBoundsChangeRenderPending else {
+      return
+    }
+    isBoundsChangeRenderPending = true
+
+    onNextRunLoop { [weak self] in
+      guard let self, self.isBoundsChangeRenderPending else {
+        return
+      }
+      self.isBoundsChangeRenderPending = false
+      self.renderBoundsChangeIfNeeded()
+    }
+  }
+
   /// Performs a pending refresh, or renders the content for the current bounds if they changed since the last render.
   ///
   /// A parent's render pass calls this on a nested `ComposeView` it inserted or resized, so the nested content follows
@@ -1283,9 +1304,7 @@ open class ComposeView: BaseScrollView {
     guard canStartRenderPass else {
       // a layout during another view's render pass runs after that pass, on the next run loop iteration like a deferred
       // refresh
-      onNextRunLoop { [weak self] in
-        self?.renderBoundsChangeIfNeeded()
-      }
+      setNeedsBoundsChangeRender()
       return
     }
 
@@ -1388,9 +1407,7 @@ open class ComposeView: BaseScrollView {
     // a render handler or a renderable lifecycle block can change the bounds after the pass read them, so render the
     // current bounds after the pass if they differ
     if boundsChangedSinceLastRender() {
-      onNextRunLoop { [weak self] in
-        self?.renderBoundsChangeIfNeeded()
-      }
+      setNeedsBoundsChangeRender()
     }
   }
 
