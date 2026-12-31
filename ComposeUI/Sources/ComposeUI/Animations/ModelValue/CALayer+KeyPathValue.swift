@@ -262,8 +262,10 @@ extension CALayer {
         return Self.isObject(shapeLayer.path, equalTo: value)
       }
     case "transform.scale":
-      // setting it sets the scale of every axis, so a layer with different x and y scales doesn't have the value
-      return ["transform.scale.x", "transform.scale.y"].allSatisfy { Self.isObject(self.value(forKeyPath: $0) as AnyObject?, equalTo: value) }
+      // setting it sets the scale of every axis, so the layer only has the value when every axis has it
+      return ["transform.scale.x", "transform.scale.y", "transform.scale.z"].allSatisfy {
+        Self.isObject(self.value(forKeyPath: $0) as AnyObject?, equalTo: value)
+      }
     default:
       break
     }

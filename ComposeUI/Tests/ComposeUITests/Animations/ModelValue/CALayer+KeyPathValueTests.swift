@@ -837,15 +837,40 @@ class CALayer_KeyPathValueTests: XCTestCase {
 
   func test_transformScale_isTheXScale() {
     // given: layers scaled in 2D, whose average scales over the three axes are 3 and 2
-    for (x, y, average) in [(4, 4, 3), (1, 4, 2)] as [(CGFloat, CGFloat, CGFloat)] {
+    for (x, y) in [(4, 4), (1, 4)] as [(CGFloat, CGFloat)] {
       let layer = CALayer()
       layer.transform = CATransform3DMakeScale(x, y, 1)
 
       // then:
       expect(layer.modelValue(forKeyPath: "transform.scale") as? CGFloat) == x
       expect(layer.floatingPointValue(forKeyPath: "transform.scale") as CGFloat) == x
-      expect(layer.hasModelValue(x, forKeyPath: "transform.scale")) == (x == y)
-      expect(layer.hasModelValue(average, forKeyPath: "transform.scale")) == false
+    }
+  }
+
+  func test_hasModelValue_transformScale_comparesEveryAxis() {
+    // given: a scale, and layers with it on every axis, on all but one, and only as the average
+    let scale: CGFloat = 3
+    let cases: [(x: CGFloat, y: CGFloat, z: CGFloat, hasScale: Bool)] = [
+      (3, 3, 3, true),
+      (1, 3, 3, false),
+      (3, 1, 3, false),
+      (3, 3, 1, false),
+      (4, 4, 1, false),
+    ]
+    for (x, y, z, hasScale) in cases {
+      let layer = CALayer()
+      layer.transform = CATransform3DMakeScale(x, y, z)
+
+      // then:
+      expect(layer.hasModelValue(scale, forKeyPath: "transform.scale"), "\(x) \(y) \(z)") == hasScale
+
+      // when: it's retargeted to the scale
+      layer.retarget(keyPath: "transform.scale", to: scale)
+
+      // then: every axis has it
+      expect(layer.transform.m11, "\(x) \(y) \(z)") == scale
+      expect(layer.transform.m22, "\(x) \(y) \(z)") == scale
+      expect(layer.transform.m33, "\(x) \(y) \(z)") == scale
     }
   }
 
