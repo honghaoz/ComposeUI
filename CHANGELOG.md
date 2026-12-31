@@ -24,6 +24,7 @@
 - Debug builds print a warning when an animation that the app added itself, and that isn't additive, runs on a property that ComposeUI changes, since the layer can jump. ([#395](https://github.com/honghaoz/ComposeUI/pull/395))
 - Fixed a repeating additive animation that an app adds itself stopping when ComposeUI changes the same property. ([#396](https://github.com/honghaoz/ComposeUI/pull/396))
 - Interrupted fades, such as of a view that's shown and hidden quickly, turn around smoothly instead of changing their speed at once. ([#397](https://github.com/honghaoz/ComposeUI/pull/397))
+- An animation timing can be made faster or slower with `scaled(by:)`. ([#418](https://github.com/honghaoz/ComposeUI/pull/418))
 
 ### Performance
 

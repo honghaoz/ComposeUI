@@ -143,6 +143,38 @@ public struct AnimationTiming: Hashable {
         return duration
       }
     }
+
+    /// Makes a timing that runs the same motion faster or slower.
+    ///
+    /// A spring without a duration gets the one that its animation has, which is shorter than the timing's `duration`.
+    ///
+    /// Unlike the speed of an `AnimationTiming`, it changes the motion's duration and spring, so that Core Animation doesn't
+    /// scale the animation's frame rate.
+    ///
+    /// - Parameter speed: How many times as fast the motion runs, such as 2 for half the duration. A speed that isn't finite
+    ///   and greater than 0 asserts in debug builds and changes nothing.
+    /// - Returns: The timing.
+    public func scaled(by speed: Double) -> Timing {
+      guard speed > 0, speed.isFinite else {
+        ComposeUI.assertFailure("the speed must be finite and greater than 0, got \(speed)")
+        return self
+      }
+
+      switch self {
+      case .spring(let spring, let duration):
+        return .spring(
+          SpringDescriptor(
+            initialVelocity: spring.initialVelocity * speed,
+            mass: spring.mass,
+            stiffness: spring.stiffness * speed * speed,
+            damping: spring.damping * speed
+          ),
+          duration: max(0, duration ?? spring.perceptualDuration()) / speed
+        )
+      case .timingFunction(let duration, let timingFunction):
+        return .timingFunction(max(0, duration) / speed, timingFunction)
+      }
+    }
   }
 
   /// The timing type.
