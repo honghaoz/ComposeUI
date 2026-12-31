@@ -78,4 +78,17 @@ class CancellableBlockTests: XCTestCase {
     expect(isExecuted) == nil
     expect(isCancelled) == true
   }
+
+  func test_executedTwice() {
+    // given: a cancellable block
+    var executionCount = 0
+    let block = CancellableBlock { executionCount += 1 }
+
+    // when: executing the block twice
+    block.execute()
+    block.execute()
+
+    // then: the execute block is called once
+    expect(executionCount) == 1
+  }
 }

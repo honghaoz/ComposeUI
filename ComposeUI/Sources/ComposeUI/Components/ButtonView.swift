@@ -610,6 +610,18 @@ open class ButtonView: ComposeView, GestureRecognizerDelegate {
     updateShownState(refreshesNow: false)
   }
 
+  /// Removes the content, the blocks and the input of the button.
+  override func resetForReuse() {
+    resetInput()
+    makeButtonContent = nil
+    onTap = nil
+    onDoubleTap = nil
+    #if canImport(AppKit)
+    shouldPerformKeyEquivalent = nil
+    #endif
+    super.resetForReuse()
+  }
+
   #if canImport(AppKit)
   /// Moves the pointer with a press: off the button with a press that is off it, and back onto the button with a press
   /// that comes back.

@@ -359,6 +359,32 @@ open class ComposeView: BaseScrollView {
     refresh(animated: animationDecision.allowsTransitions || animationDecision.allowsAnimations)
   }
 
+  /// Removes the content, so that the view can wait in a pool and show its next item as a new view does.
+  ///
+  /// The parent's render pass calls it on a nested view that left the content, which is detached by then, so the views
+  /// in the content that have a reuse id are pooled now, instead of on a later run loop iteration, when the view can
+  /// already show its next item.
+  func resetForReuse() {
+    makeContent = { $0.content }
+    preparedContent = nil
+    if contentOffset != .zero {
+      contentOffset = .zero
+    }
+
+    // the views that leave with a transition leave now, since the transition would go on over the next item
+    for removingRenderable in removingRenderableMap.values {
+      removingRenderable.completion.execute()
+    }
+
+    isResettingForReuse = true
+    _refresh(animated: false)
+    isResettingForReuse = false
+
+    // the next render is the first one of the next item, which has no last bounds to compare with
+    lastRenderBounds = nil
+    lastBoundsSize = nil
+  }
+
   /// Makes the content node.
   private func _makeContent() -> ComposeNode {
     performWithOwnAppearance {
@@ -1263,9 +1289,15 @@ open class ComposeView: BaseScrollView {
   /// first. That covers the rendering view itself, whose renderables are mid-update, an ancestor, whose pass would
   /// update the rendering view mid-update, and an unrelated view. So a render handler never interrupts the pass that
   /// calls it.
+  ///
+  /// The pass that resets the view for reuse is a part of the removal that the rendering view performs, so it doesn't
+  /// wait, though the view is detached by then.
   private var canStartRenderPass: Bool {
     guard !isRendering else {
       return false
+    }
+    guard !isResettingForReuse else {
+      return true
     }
     guard let renderingView = ComposeView.renderingView else {
       return true
@@ -1275,6 +1307,9 @@ open class ComposeView: BaseScrollView {
 
   /// Whether a render pass is in progress.
   private var isRendering = false
+
+  /// Whether the view removes its content for reuse, see `resetForReuse()`.
+  private var isResettingForReuse = false
 
   /// The view whose render pass is in progress. Main thread only.
   ///

@@ -661,6 +661,8 @@ public extension ComposeNode {
   ///   Prefer calling this method on the innermost node that produces a single renderable to avoid accidentally sharing.
   /// - Note: Reused renderables can carry states from their previous usage, either ensure the same set of properties
   ///   are set on the reused renderable, or use ``onResetForReuse(_:)`` to reset the renderable's modified properties.
+  /// - Note: A `ComposeViewNode` or `ButtonNode` starts its next item without the content of the last one, so give the
+  ///   nodes in the content that are expensive to create a reuse identifier too.
   /// - Note: The inner node's reuse identifier (closer to the leaf) has higher priority, together with its `inPlace`.
   ///
   /// - Parameters:

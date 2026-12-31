@@ -109,7 +109,7 @@ public struct ButtonNode: ComposeNode {
       update: { view, context in
         switch context.updateType {
         case .insert:
-          // a view from the pool may still have the input of the button that it showed before
+          // a view that comes back during its removal transition may still have input from before
           view.resetInput()
         case .refresh:
           break
@@ -129,7 +129,8 @@ public struct ButtonNode: ComposeNode {
         #if canImport(AppKit)
         view.shouldPerformKeyEquivalent = shouldPerformKeyEquivalent
         #endif
-      }
+      },
+      resetForReuse: { $0.resetForReuse() }
     )
 
     items.append(viewItem.eraseToRenderableItem())

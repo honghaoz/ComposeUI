@@ -30,10 +30,12 @@
 
 import Foundation
 
-/// A cancellable block that can be used to cancel a block execution.
+/// A block that runs at most once, and can be cancelled before it runs.
 final class CancellableBlock {
 
   private var isCancelled = false
+
+  private var isExecuted = false
 
   /// The block to be executed.
   private let workBlock: () -> Void
@@ -57,9 +59,10 @@ final class CancellableBlock {
     cancelBlock?()
   }
 
-  /// Executes the block if it is not cancelled.
+  /// Executes the block if it is not cancelled or executed yet.
   func execute() {
-    if !isCancelled {
+    if !isCancelled, !isExecuted {
+      isExecuted = true
       workBlock()
     }
   }
