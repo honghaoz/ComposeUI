@@ -680,6 +680,21 @@ class CALayer_ValueChangesTests: XCTestCase {
     ])
   }
 
+  func test_render_lastChangeJumpsAtItsEnd_showsTheEndAfterIt() throws {
+    for timing in [AnimationTiming.linear(duration: 0, delay: 0.5), .spring(dampingRatio: 1, response: 1, duration: 0.2, delay: 0.3)] {
+      // given: an opacity at 1 that fades to 0.9
+      let renderer = try PausedLayerRenderer(time: 10)
+      renderer.layer.animate(keyPath: "opacity", to: Float(0.9), timing: .linear(duration: 0.3))
+
+      // when: a snap or a spring that is cut off takes it to 0 later
+      renderer.layer.animate(keyPath: "opacity", to: Float(0), timing: timing)
+
+      // then: it shows 0 once the animation ended, not the value right before
+      renderer.move(to: 10.6)
+      expect(renderer.renderedOpacity()) == 0
+    }
+  }
+
   func test_render_foreignBasicAnimation() throws {
     // given: an opacity of 1 that an app's own animation fades in, halfway
     let renderer = try PausedLayerRenderer(time: 10)

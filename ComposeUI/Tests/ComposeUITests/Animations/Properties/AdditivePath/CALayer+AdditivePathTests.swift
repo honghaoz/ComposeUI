@@ -233,7 +233,7 @@ class CALayer_AdditivePathTests: XCTestCase {
     expect(animation.keyTimes) == nil
     expect(animation.calculationMode) == .linear
     expect(animation.duration) == 2
-    expect(animation.fillMode) == .both
+    expect(animation.fillMode) == .backwards
     expect(animation.beginTime) == 1000
     expect(try values.first.unwrap().maxPointDistance(to: rect(inset: 0))) < 1e-9
     expect(values[60].maxPointDistance(to: rect(inset: 15))) < 1e-3 // at one second
@@ -513,6 +513,30 @@ class CALayer_AdditivePathTests: XCTestCase {
       expect(try shownWidth(at: time), "time: \(time)").to(beApproximatelyEqual(to: 300 - 100 * (1 - time / 2), within: 0.5))
     }
   }
+
+  #if canImport(AppKit)
+  func test_animatePath_lastChangeJumpsAtItsEnd_showsThePathAfterIt() throws {
+    for timing in [AnimationTiming.linear(duration: 0, delay: 0.5), .spring(dampingRatio: 1, response: 1, duration: 0.2, delay: 0.3)] {
+      // given: a rendered shape layer whose rect path shrinks from 100 to 80 points wide
+      let renderer = try PausedLayerRenderer(time: 10, size: 100)
+      renderer.layer.disableActions(for: "backgroundColor") {
+        renderer.layer.backgroundColor = nil
+      }
+      let layer = makeLayer()
+      layer.fillColor = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+      renderer.layer.addSublayer(layer)
+      renderer.commit()
+      layer.animatePath(keyPath: "path", to: rect(width: 80), timing: .linear(duration: 0.3))
+
+      // when: a snap or a spring that is cut off takes it to 10 points wide later
+      layer.animatePath(keyPath: "path", to: rect(width: 10), timing: timing)
+
+      // then: it's 10 points wide once the animation ended, not as wide as right before
+      renderer.move(to: 10.6)
+      expect(renderer.renderedArea() / 50).to(beApproximatelyEqual(to: 10, within: 0.01))
+    }
+  }
+  #endif
 
   func test_animatePath_otherSegments_setsThePathAtOnce() {
     // given: a shape layer whose rect path changes to an inset rect

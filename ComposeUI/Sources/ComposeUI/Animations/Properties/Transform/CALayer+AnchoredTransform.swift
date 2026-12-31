@@ -481,8 +481,9 @@ extension CALayer {
     animation.values = sampler.keyframes().map { NSValue(caTransform3D: $0) }
     animation.duration = sampler.duration
 
-    // backwards fill holds the first keyframe until the transform or the size begins to move
-    animation.fillMode = .both
+    // backwards fill holds the first keyframe until the transform or the size begins to move. a forwards fill would hold
+    // the transform right before the end, which misses a jump that a change lands with
+    animation.fillMode = .backwards
 
     animation.applyPreferredFrameRateRange()
 

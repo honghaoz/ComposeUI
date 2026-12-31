@@ -306,7 +306,8 @@ private extension CALayer {
       keyframeAnimation.keyTimes = keyframes.keyTimes
       keyframeAnimation.calculationMode = .linear
       keyframeAnimation.duration = keyframes.duration
-      keyframeAnimation.fillMode = .both
+      // a forwards fill would hold the path right before the end, which misses a jump that a change lands with
+      keyframeAnimation.fillMode = .backwards
       keyframeAnimation.applyPreferredFrameRateRange()
 
       // a change that begins later keeps the keyframes on the clock's time, so it begins when it's due

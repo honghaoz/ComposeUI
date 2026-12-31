@@ -546,7 +546,7 @@ class RenderableTransition_OpacityTests: XCTestCase {
     // then: a zero-duration timing with a delay is a scheduled snap
     // the removal goes on during the delay, then the opacity snaps to the target, completing through the animation
     let now = layer.currentTime
-    try layer.expectOneFade(from: 0.5, to: 1, duration: 0.501)
+    try layer.expectOneFade(from: 0.5, to: 1, duration: 0.5001)
     expect(try layer.shownOpacity(at: now + 0.4)).to(beApproximatelyEqual(to: 0.46, within: 0.002))
     expect(insertCompletionCallCount) == 0
   }
