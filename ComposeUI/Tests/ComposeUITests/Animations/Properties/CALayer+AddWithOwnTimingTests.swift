@@ -207,7 +207,7 @@ class CALayer_AddWithOwnTimingTests: XCTestCase {
 
     // when: scaling the layer about its center in a transaction with a timing function
     beginEaseInTransaction()
-    layer.updateTransform(CATransform3DMakeScale(2, 2, 1), animationTiming: .linear(duration: 1))
+    layer.animateTransform(to: CATransform3DMakeScale(2, 2, 1), timing: .linear(duration: 1))
 
     // then: the animation of the transform has its own timing function
     let animation = try (layer.animation(forKey: "transform") as? CABasicAnimation).unwrap()
@@ -221,7 +221,7 @@ class CALayer_AddWithOwnTimingTests: XCTestCase {
 
     // when: turning the layer about its corner in a transaction with a timing function
     beginEaseInTransaction()
-    layer.updateTransform(CATransform3DMakeRotation(.pi / 2, 0, 0, 1), anchor: .topLeft, animationTiming: .linear(duration: 1))
+    layer.animateTransform(to: CATransform3DMakeRotation(.pi / 2, 0, 0, 1), anchor: .topLeft, timing: .linear(duration: 1))
 
     // then: the keyframes, which already follow the change's timing, have no timing function
     let keyframes = try (layer.animation(forKey: "transform") as? CAKeyframeAnimation).unwrap()

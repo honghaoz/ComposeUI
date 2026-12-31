@@ -32,38 +32,64 @@ import QuartzCore
 
 public extension CALayer {
 
-  /// Applies a transform about a point of the layer, animating a change with the timing if given, and keeps the point in
-  /// place while the transform changes and while the layer's size animates.
+  /// Animates the layer's transform to a transform about a point of the layer, and keeps the point in place while the
+  /// transform changes and while the layer's size animates.
   ///
-  /// A change animates from the transform that the layer shows, and a change made during another one about the same
-  /// point adds to it, so that the motion in flight carries on. Without a timing, a transform animation in flight glides
-  /// to the new transform over the time that it has left, and a layer at rest takes the new transform at once.
+  /// The change animates from the transform that the layer shows, and a change made during another one about the same
+  /// point adds to it, so that the motion in flight carries on. A transform that the layer already has leaves its
+  /// animations alone.
   ///
-  /// The layer remembers its size on each call, so that the next call tells a resize from a change of the transform.
-  /// After the layer's size changes, call it again with the same transform, as a layout pass does, and the transform
-  /// applies about the point at the new size, following the size's animations.
+  /// The layer remembers its size on each call of this function and `retargetTransform(to:anchor:)`, so that the next
+  /// call tells a resize from a change of the transform. After the layer's size changes, call one of them again with the
+  /// same transform, as a layout pass does, and the transform applies about the point at the new size, following the
+  /// size's animations.
   ///
-  /// Set the layer's transform only through this function: it remembers the size it set the transform at, which a
+  /// Set the layer's transform only through these functions: they remember the size they set the transform at, which a
   /// transform set another way, such as through the `transform` property or the transform modifier, leaves out of date.
-  /// Debug builds assert when the layer's transform isn't the one that the function last set.
+  /// Debug builds assert when the layer's transform isn't the one that they last set.
   ///
   /// On AppKit, a view's layer keeps the transform when AppKit resets it to the identity, as AppKit does when the view
   /// moves or resizes, which also undoes setting the `transform` property to the identity.
   ///
   /// - Parameters:
-  ///   - transform: The transform to apply.
+  ///   - transform: The transform to animate to.
   ///   - anchor: The point of the layer to apply the transform about, in the unit space of its bounds with the origin
   ///     at the top left.
-  ///   - animationTiming: The timing to animate a changed transform with, or `nil` to apply it without starting an
-  ///     animation.
+  ///   - timing: The animation timing.
   @_spi(Private)
-  func updateTransform(_ transform: CATransform3D, anchor: UnitPoint = .center, animationTiming: AnimationTiming?) {
+  func animateTransform(to transform: CATransform3D, anchor: UnitPoint = .center, timing: AnimationTiming) {
+    updateTransform(transform, anchor: anchor, animationTiming: timing)
+  }
+
+  /// Sets the layer's transform to a transform about a point of the layer and retargets its in-flight animation to it, so
+  /// the transform glides from where it shows to the new one and lands when the animation would have, as
+  /// `retarget(keyPath:to:)` does for a key path. A layer at rest takes the new transform at once.
+  ///
+  /// See `animateTransform(to:anchor:timing:)` for resizes and for the other ways to set the transform.
+  ///
+  /// - Parameters:
+  ///   - transform: The transform to set.
+  ///   - anchor: The point of the layer to apply the transform about, in the unit space of its bounds with the origin
+  ///     at the top left.
+  @_spi(Private)
+  func retargetTransform(to transform: CATransform3D, anchor: UnitPoint = .center) {
+    updateTransform(transform, anchor: anchor, animationTiming: nil)
+  }
+
+  /// Applies a transform about a point of the layer, and remembers the layer's size, see
+  /// `animateTransform(to:anchor:timing:)`.
+  ///
+  /// - Parameters:
+  ///   - transform: The transform to apply.
+  ///   - anchor: The point of the layer to apply the transform about.
+  ///   - animationTiming: The timing to animate a changed transform with, or `nil` to retarget the animation in flight.
+  private func updateTransform(_ transform: CATransform3D, anchor: UnitPoint, animationTiming: AnimationTiming?) {
     let transformSize = self.transformSize
     #if DEBUG
     if let transformSize {
       ComposeUI.assert(
         CATransform3DEqualToTransform(self.transform, transformSize.transform),
-        "the layer's transform was set other than through updateTransform(_:anchor:animationTiming:)"
+        "the layer's transform was set other than through animateTransform(to:anchor:timing:) or retargetTransform(to:anchor:)"
       )
     }
     #endif
