@@ -466,8 +466,29 @@ class ComposeView_ResetForReuseTests: XCTestCase {
     nested.onDidRender { _, _ in renderCount += 1 }
     wait(timeout: 0.05)
 
-    // then: the waiting view renders nothing
+    // then: the waiting view renders nothing, so its content size stays
     expect(host.pool.count) == 1
+    expect(renderCount) == 0
+    expect(nested.contentSize.height) == 500
+  }
+
+  func test_viewWithoutASize_doesNotRenderForItsInsets() {
+    // given: a view that rendered, then was reset
+    let view = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    view.setContent { ColorNode(.red).frame(width: 100, height: 500) }
+    view.refresh(animated: false)
+    view.resetForReuse()
+
+    // when: it has no size, and its insets change
+    var renderCount = 0
+    view.onDidRender { _, _ in renderCount += 1 }
+    view.frame = .zero
+    view.contentInset.left = 10
+    view.contentOffset = .zero
+    view.setNeedsLayout()
+    view.layoutIfNeeded()
+
+    // then: it renders nothing, as a new view
     expect(renderCount) == 0
   }
 
