@@ -525,6 +525,16 @@ open class ComposeView: BaseScrollView {
   /// The scroll indicator behavior the scroll indicators were last updated for, or nil before the first render.
   private var lastScrollIndicatorBehavior: ScrollIndicatorBehavior?
 
+  // MARK: - Hit Testing
+
+  #if canImport(AppKit)
+  override open func hitTest(_ point: NSPoint) -> NSView? {
+    // a view over this one can pass a click on with a hit test of this view alone, which skips the document view around
+    // it, so this view also keeps the click from its content itself
+    ignoreHitTest ? nil : super.hitTest(point)
+  }
+  #endif
+
   // MARK: - Clipping
 
   /// The view's clipping behavior. The default value is `.auto`. Requires a refresh to take effect.

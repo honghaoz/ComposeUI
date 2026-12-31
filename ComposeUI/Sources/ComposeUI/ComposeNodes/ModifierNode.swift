@@ -870,6 +870,8 @@ public extension ComposeNode {
 
   /// Set whether the node's renderables are interactive.
   ///
+  /// Content that isn't interactive leaves touches and clicks to the content behind it.
+  ///
   /// - Note: All renderables provided by the node will have the `isUserInteractionEnabled` set.
   /// - Note: The outermost `interactive` wins, the inner ones are not applied.
   ///

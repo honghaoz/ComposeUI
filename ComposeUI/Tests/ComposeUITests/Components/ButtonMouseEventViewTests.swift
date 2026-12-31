@@ -549,6 +549,43 @@ class ButtonMouseEventViewTests: XCTestCase {
     }
   }
 
+  func test_click_throughAView_onAButtonThatIsNotInteractive() throws {
+    // given: a button in a compose view, under a view that takes no clicks itself
+    var isInteractive = false
+    let button = makeButtonInWindowAwayFromTheMouse()
+    let frame = button.view.frame
+    let parent = try button.view.superview.unwrap()
+    let cover = ClickThroughView(frame: CGRect(origin: .zero, size: frame.size))
+    let composeView = ComposeView {
+      ZStack {
+        ViewNode(button.view).interactive(isInteractive)
+        ViewNode(cover)
+      }
+    }
+    composeView.frame = frame
+    parent.addSubview(composeView)
+    composeView.refresh(animated: false)
+    let mouse = try makeMouse(on: button.view)
+    expect(mouse.clickedView) === cover
+
+    // when: the view is clicked
+    mouse.down()
+    expect(button.shownState) == .normal
+    mouse.up(at: mouse.onButton)
+
+    // then: the button isn't tapped
+    expect(button.tapCount) == 0
+
+    // when: the view is clicked with the button interactive
+    isInteractive = true
+    composeView.refresh(animated: false)
+    mouse.down()
+    mouse.up(at: mouse.onButton)
+
+    // then: the button is tapped
+    expect(button.tapCount) == 1
+  }
+
   func test_click_throughAViewThatLeavesDuringThePress() throws {
     // given: a button with the mouse down on it, through a view over it
     let button = makeButtonInWindowAwayFromTheMouse()
