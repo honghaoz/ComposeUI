@@ -245,17 +245,18 @@ class CALayer_AnimationsTests: XCTestCase {
   func test_animate_delayedScale_withoutAFromValue_layerScaledIn2D_startsFromItsScale() throws {
     // an animation of the whole transform can't be evaluated for the scale, so it's read from the presentation layer, or
     // from the model layer before a commit
-    for (hasTransformAnimation, isCommitted) in [(false, true), (true, true), (true, false)] {
-      // given: a layer scaled in 2D
-      let layer = isCommitted ? PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5)).layer : CALayer()
+    for (hasTransformAnimation, isCommitted, scale) in [(false, true, 2), (true, true, 4), (true, false, 2)] as [(Bool, Bool, CGFloat)] {
+      // given: a layer scaled in 2D, and an animation that scales it by 2 more
+      let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5))
+      let layer = isCommitted ? timeline.layer : CALayer()
       layer.disableActions(for: "transform") {
         layer.transform = CATransform3DMakeScale(2, 2, 1)
       }
       if hasTransformAnimation {
         let animation = CABasicAnimation(keyPath: "transform")
         animation.isAdditive = true
-        animation.fromValue = CATransform3DIdentity
-        animation.toValue = CATransform3DIdentity
+        animation.fromValue = CATransform3DMakeScale(2, 2, 1)
+        animation.toValue = CATransform3DMakeScale(2, 2, 1)
         animation.duration = 4
         layer.add(animation, forKey: "transform")
       }
@@ -266,9 +267,9 @@ class CALayer_AnimationsTests: XCTestCase {
       // when:
       layer.animate(keyPath: "transform.scale", timing: .linear(duration: 1, delay: 1), from: { _ in nil as CGFloat? }, to: { _ in 4 as CGFloat? })
 
-      // then: it holds the layer's scale during the delay
+      // then: it holds the scale that the layer shows during the delay
       let animation = try unwrap(layer.animation(forKey: "transform.scale") as? CABasicAnimation)
-      expect(animation.fromValue as? CGFloat, "\(hasTransformAnimation) \(isCommitted)") == 2
+      expect(animation.fromValue as? CGFloat, "\(hasTransformAnimation) \(isCommitted)") == scale
     }
   }
 

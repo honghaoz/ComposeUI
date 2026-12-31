@@ -844,7 +844,7 @@ class CALayer_KeyPathValueTests: XCTestCase {
       // then:
       expect(layer.modelValue(forKeyPath: "transform.scale") as? CGFloat) == x
       expect(layer.floatingPointValue(forKeyPath: "transform.scale") as CGFloat) == x
-      expect(layer.hasModelValue(x, forKeyPath: "transform.scale")) == true
+      expect(layer.hasModelValue(x, forKeyPath: "transform.scale")) == (x == y)
       expect(layer.hasModelValue(average, forKeyPath: "transform.scale")) == false
     }
   }

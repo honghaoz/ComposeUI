@@ -261,10 +261,13 @@ extension CALayer {
       if let shapeLayer = self as? CAShapeLayer {
         return Self.isObject(shapeLayer.path, equalTo: value)
       }
+    case "transform.scale":
+      // setting it sets the scale of every axis, so a layer with different x and y scales doesn't have the value
+      return ["transform.scale.x", "transform.scale.y"].allSatisfy { Self.isObject(self.value(forKeyPath: $0) as AnyObject?, equalTo: value) }
     default:
       break
     }
-    return Self.isObject(kvcValue(forKeyPath: keyPath) as AnyObject?, equalTo: value)
+    return Self.isObject(self.value(forKeyPath: keyPath) as AnyObject?, equalTo: value)
   }
 
   /// The layer's model value at a key path.
