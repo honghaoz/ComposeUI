@@ -443,6 +443,55 @@ class ComposeView_ResetForReuseTests: XCTestCase {
     expect(renderCount) == 0
   }
 
+  func test_waitingView_doesNotRenderForABoundsChangeBeforeTheReset() throws {
+    // given: a reusable nested view that a render handler scrolls, so that it renders again on the next run loop iteration
+    let host = Host { id in
+      ComposeViewNode {
+        ColorNode(.red).frame(width: 100, height: 500)
+      }
+      .fixedSize(width: true, height: false)
+      .id(id)
+      .willInsert { renderable, _ in
+        (renderable.view as? ComposeView)?.onDidRender { view, _ in view.contentOffset = CGPoint(x: 0, y: 50) }
+      }
+      .reuseId("nested")
+    }
+    let nested = try host.nestedView.unwrap()
+    expect(nested.contentOffset.y) == 50
+
+    // when: the item leaves before the next run loop iteration, and the run loop runs
+    host.id = nil
+    host.view.refresh(animated: false)
+    var renderCount = 0
+    nested.onDidRender { _, _ in renderCount += 1 }
+    wait(timeout: 0.05)
+
+    // then: the waiting view renders nothing, so its content size stays
+    expect(host.pool.count) == 1
+    expect(renderCount) == 0
+    expect(nested.contentSize.height) == 500
+  }
+
+  func test_viewWithoutASize_doesNotRenderForItsInsets() {
+    // given: a view that rendered, then was reset
+    let view = ComposeView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    view.setContent { ColorNode(.red).frame(width: 100, height: 500) }
+    view.refresh(animated: false)
+    view.resetForReuse()
+
+    // when: it has no size, and its insets change
+    var renderCount = 0
+    view.onDidRender { _, _ in renderCount += 1 }
+    view.frame = .zero
+    view.contentInset.left = 10
+    view.contentOffset = .zero
+    view.setNeedsLayout()
+    view.layoutIfNeeded()
+
+    // then: it renders nothing, as a new view
+    expect(renderCount) == 0
+  }
+
   func test_refreshInARemovalBlock_doesNotBringTheLastContentBack() throws {
     // given: a reusable button, whose content refreshes the button when it leaves
     var nestedView: ComposeView?
