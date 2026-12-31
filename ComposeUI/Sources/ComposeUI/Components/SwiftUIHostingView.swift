@@ -126,6 +126,12 @@ public class SwiftUIHostingView<ContentView: SwiftUI.View>: NSHostingView<AnyVie
     }
   }
 
+  override public func hitTest(_ point: NSPoint) -> NSView? {
+    // `ignoreHitTest` doesn't keep the clicks from the views that SwiftUI puts in this one, such as a text field, and a
+    // view over this one can pass a click on with a hit test of this view alone
+    ignoreHitTest ? nil : super.hitTest(point)
+  }
+
   private static func makeWrappedRootView(rootView: ContentView) -> AnyView {
     if #available(macOS 11.0, *) {
       return SwiftUI.ZStack {

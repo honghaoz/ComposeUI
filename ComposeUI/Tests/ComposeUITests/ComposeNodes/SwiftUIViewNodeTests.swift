@@ -406,6 +406,59 @@ class SwiftUIViewNodeTests: XCTestCase {
     }
   }
 
+  #if canImport(AppKit)
+
+  // MARK: - Hit Testing
+
+  func test_interactive_clickThroughAViewOverTheNode() throws {
+    for isInteractive in [true, false] {
+      // given: a SwiftUI text field in a window, under a view that takes no clicks itself
+      let frame = CGRect(x: 0, y: 0, width: 200, height: 60)
+      let cover = ClickThroughView(frame: frame)
+      let view = ComposeView {
+        ZStack {
+          SwiftUIViewNode { TextField("Name", text: .constant("Text")) }
+            .interactive(isInteractive)
+          ViewNode(cover)
+        }
+      }
+      view.frame = frame
+      let window = TestWindow()
+      window.contentView().addSubview(view)
+      view.refresh(animated: false)
+      window.orderFront(nil)
+      window.contentView().layoutSubtreeIfNeeded()
+      window.display()
+      window.makeFirstResponder(nil)
+
+      let point = cover.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil)
+      func makeEvent(_ type: NSEvent.EventType) throws -> NSEvent {
+        try NSEvent.mouseEvent(
+          with: type,
+          location: point,
+          modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: window.windowNumber,
+          context: nil,
+          eventNumber: 0,
+          clickCount: 1,
+          pressure: 1
+        ).unwrap()
+      }
+
+      // when: the view is clicked, with the release queued for the text field, which waits for it in its mouse down
+      try NSApplication.shared.postEvent(makeEvent(.leftMouseUp), atStart: false)
+      try NSApplication.shared.sendEvent(makeEvent(.leftMouseDown))
+      NSApplication.shared.discardEvents(matching: .leftMouseUp, before: nil)
+
+      // then: the text field takes the focus only when it's interactive
+      expect(window.firstResponder is NSTextView, "isInteractive: \(isInteractive)") == isInteractive
+
+      window.orderOut(nil)
+    }
+  }
+  #endif
+
   #if canImport(UIKit)
 
   // MARK: - Content Size Category
@@ -515,6 +568,17 @@ class SwiftUIViewNodeTests: XCTestCase {
 
   #endif
 }
+
+#if canImport(AppKit)
+/// A view that passes the clicks on it on, as `NSView` does.
+private final class ClickThroughView: NSView {
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    // the test runner's app isn't active
+    true
+  }
+}
+#endif
 
 private struct NativeColorContent {
 
