@@ -199,7 +199,10 @@ extension CALayer {
         return
       }
     default:
-      break
+      if let transformValue = TransformValue(keyPath: keyPath) {
+        transformValue.set(value, on: self)
+        return
+      }
     }
     setValue(value, forKeyPath: keyPath)
   }
@@ -261,34 +264,12 @@ extension CALayer {
       if let shapeLayer = self as? CAShapeLayer {
         return Self.isObject(shapeLayer.path, equalTo: value)
       }
-    case _ where keyPath.hasPrefix("transform."):
-      return keepsTransform(transform, afterSetting: value, forKeyPath: keyPath, of: \.transform)
-    case _ where keyPath.hasPrefix("sublayerTransform."):
-      return keepsTransform(sublayerTransform, afterSetting: value, forKeyPath: keyPath, of: \.sublayerTransform)
     default:
-      break
+      if let transformValue = TransformValue(keyPath: keyPath) {
+        return transformValue.isValue(value, of: self)
+      }
     }
     return Self.isObject(self.value(forKeyPath: keyPath) as AnyObject?, equalTo: value)
-  }
-
-  /// Whether a transform stays the same when a value in it is set, such as its rotation or its scale.
-  ///
-  /// Core Animation computes these values from the transform. So one reads back with a rounding error, or as another
-  /// number that means the same, such as an angle past a half turn. The scale reads as the average of the axes.
-  ///
-  /// - Parameters:
-  ///   - transform: The transform.
-  ///   - value: The value to set.
-  ///   - keyPath: The key path of the value, such as `transform.rotation`.
-  ///   - property: The transform's property, which the key path starts with.
-  /// - Returns: Whether the transform stays the same.
-  private func keepsTransform(_ transform: CATransform3D, afterSetting value: Any, forKeyPath keyPath: String, of property: ReferenceWritableKeyPath<CALayer, CATransform3D>) -> Bool {
-    let layer = CALayer()
-    CATransaction.disableAnimationsIfNeeded {
-      layer[keyPath: property] = transform
-      layer.setValue(value, forKeyPath: keyPath)
-    }
-    return layer[keyPath: property].isApproximatelyEqual(to: transform, relativeTolerance: Constants.relativeTransformTolerance)
   }
 
   /// The layer's model value at a key path.
@@ -415,13 +396,18 @@ extension CALayer {
     return value as? T ?? (value as! NSNumber).floatValue as! T // swiftlint:disable:this force_cast
   }
 
-  /// Reads a value through KVC, with the x scale for the scale of a transform, such as `transform.scale`.
+  /// Reads a value through KVC, or the value that was set for one that Core Animation computes, see `TransformValue`.
   ///
-  /// Core Animation gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D.
+  /// A scale that wasn't set reads as the x scale, such as the scale of a layer whose transform is set. Core Animation
+  /// gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D.
   ///
   /// - Parameter keyPath: The key path to read.
   /// - Returns: The value at the key path.
   func kvcValue(forKeyPath keyPath: String) -> Any? {
+    if let rememberedValue = TransformValue(keyPath: keyPath)?.rememberedValue(of: self) {
+      // as an object, as a number casts to another type of number only as an `NSNumber`
+      return rememberedValue as AnyObject
+    }
     switch keyPath {
     case "transform.scale":
       return value(forKeyPath: "transform.scale.x")
