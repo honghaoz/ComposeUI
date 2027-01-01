@@ -464,6 +464,10 @@ class CALayer_ValueChangesTests: XCTestCase {
 
         // then:
         try timeline.expectShown(keyPath, shown, at: 102, within: 1e-3)
+        if time == 103, AnimatedValueRange(keyPath: keyPath) != .any {
+          // the change that begins later goes to the new value, and still waits until then
+          try timeline.expectShown(keyPath, start + distance.scaled(by: 0.375), at: 103, within: 1e-3)
+        }
         try timeline.expectShown(keyPath, end, at: 110)
       }
     }
