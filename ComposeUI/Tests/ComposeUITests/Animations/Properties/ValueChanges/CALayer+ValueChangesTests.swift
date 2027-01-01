@@ -453,9 +453,9 @@ class CALayer_ValueChangesTests: XCTestCase {
       for (time, duration) in [(100, 4), (90, 1), (102, 4), (103, 4)] as [(TimeInterval, TimeInterval)] {
         // given: a change halfway through, and another one that was just added
         let timeline = PausedTimeline(keyPath, start)
-        timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4))
+        try timeline.animate(keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4))
         timeline.show(at: 102)
-        timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.25), timing: .linear(duration: duration), at: time)
+        try timeline.animate(keyPath, by: distance.scaled(by: 0.25), timing: .linear(duration: duration), at: time)
         let shown = try AdditiveValue(timeline.layer.shownValue(forKeyPath: keyPath, at: 102).unwrap()).unwrap()
 
         // when:
@@ -477,9 +477,9 @@ class CALayer_ValueChangesTests: XCTestCase {
     for keyPath in ["opacity", "shadowOpacity", "cornerRadius"] {
       // given: a change that begins later, and one that is over when it's made
       let timeline = PausedTimeline(keyPath, .number(0))
-      timeline.layer.animate(keyPath: keyPath, by: .number(0.5), timing: .linear(duration: 4, delay: 4))
+      try timeline.animate(keyPath, by: .number(0.5), timing: .linear(duration: 4, delay: 4))
       timeline.show(at: 102)
-      timeline.layer.animate(keyPath: keyPath, by: .number(0.25), timing: .linear(duration: 1), at: 90)
+      try timeline.animate(keyPath, by: .number(0.25), timing: .linear(duration: 1), at: 90)
       try timeline.expectShown(keyPath, .number(0.25), at: 102)
 
       // when:
@@ -604,13 +604,13 @@ class CALayer_ValueChangesTests: XCTestCase {
       for (time, duration, progress) in [(100, 4, 0.375), (90, 1, 0.5)] as [(TimeInterval, TimeInterval, Double)] {
         // given: a change halfway through, and another one that was made earlier
         let timeline = PausedTimeline(keyPath, start)
-        timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4))
+        try timeline.animate(keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4))
         timeline.show(at: 102)
-        timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.25), timing: .linear(duration: duration), at: time)
+        try timeline.animate(keyPath, by: distance.scaled(by: 0.25), timing: .linear(duration: duration), at: time)
 
         // when: the value is set, and another change is made
         timeline.layer.setKeyPathValue(keyPath, AnimatedValueRange(keyPath: keyPath).value(of: start + distance.scaled(by: 0.85)))
-        timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.1), timing: .linear(duration: 4))
+        try timeline.animate(keyPath, by: distance.scaled(by: 0.1), timing: .linear(duration: 4))
 
         // then:
         try timeline.expectShown(keyPath, start + distance.scaled(by: progress + 0.1), at: 102, within: 1e-3)
@@ -623,13 +623,13 @@ class CALayer_ValueChangesTests: XCTestCase {
     for (keyPath, start, distance) in PausedTimeline.changes {
       // given: a change that begins later, and one that is over when it's made
       let timeline = PausedTimeline(keyPath, start)
-      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4, delay: 4))
+      try timeline.animate(keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4, delay: 4))
       timeline.show(at: 102)
-      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.25), timing: .linear(duration: 1), at: 90)
+      try timeline.animate(keyPath, by: distance.scaled(by: 0.25), timing: .linear(duration: 1), at: 90)
 
       // when: the value is set, and another change is made
       timeline.layer.setKeyPathValue(keyPath, AnimatedValueRange(keyPath: keyPath).value(of: start + distance.scaled(by: 0.85)))
-      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.1), timing: .linear(duration: 4))
+      try timeline.animate(keyPath, by: distance.scaled(by: 0.1), timing: .linear(duration: 4))
 
       // then:
       try timeline.expectShown(keyPath, start + distance.scaled(by: 0.35), at: 102, within: 1e-3)

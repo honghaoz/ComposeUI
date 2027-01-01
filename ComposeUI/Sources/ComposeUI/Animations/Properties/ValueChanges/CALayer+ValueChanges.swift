@@ -39,19 +39,12 @@ extension CALayer {
   ///   - keyPath: The key path to animate.
   ///   - value: The value to animate to.
   ///   - timing: The animation timing.
-  ///   - time: The time that the timing's delay counts from, in the layer's time space. `nil` is now.
   ///   - takesOver: Whether the change takes the place of the ones that haven't begun, and the running ones land with it
   ///     when they would go on for longer, instead of only adding to them.
   ///   - updateAnimation: A closure to update the animation of the change alone.
   /// - Returns: `false`, with the layer left alone, when the change overlaps nothing, the key path has no range, or setting
   ///   the value is enough.
-  func animateOverlapping(keyPath: String,
-                          to value: Any,
-                          timing: AnimationTiming,
-                          at time: TimeInterval? = nil,
-                          takesOver: Bool,
-                          updateAnimation: ((CABasicAnimation) -> Void)?) -> Bool
-  {
+  func animateOverlapping(keyPath: String, to value: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) -> Bool {
     guard AnimatedValueRange(keyPath: keyPath) != .any,
           let animations = animationSequence(forKeyPath: keyPath),
           let oldValue = modelValue(forKeyPath: keyPath).flatMap({ AdditiveValue($0) }),
@@ -61,7 +54,7 @@ extension CALayer {
     }
 
     let now = currentTime
-    guard !isInstant(timing, at: time) else {
+    guard timing.timing.duration > 0 || timing.delay > 0 else {
       // changes made just now take a value that is only set for where they go, so they're put in again to land on it
       for (key, animation) in animations {
         if let animation = animation.animation as? ValueChangesAnimation,
@@ -96,7 +89,6 @@ extension CALayer {
       over: changes,
       hasLoops: hasLoops,
       timing: timing,
-      setTime: time,
       landsLast: takesOver,
       at: now,
       updateAnimation: updateAnimation
@@ -167,7 +159,6 @@ extension CALayer {
                                  over changes: ValueChanges?,
                                  hasLoops: Bool,
                                  timing: AnimationTiming,
-                                 setTime: TimeInterval? = nil,
                                  landsLast: Bool,
                                  at now: TimeInterval,
                                  updateAnimation: ((CABasicAnimation) -> Void)? = nil)
@@ -175,7 +166,7 @@ extension CALayer {
     let changeAnimation = CABasicAnimation.makeAnimation(timing)
     changeAnimation.keyPath = LayerKeyPath.objectiveC(keyPath)
     changeAnimation.isAdditive = true
-    changeAnimation.beginTime = CAAnimation.addedBeginTime(at: now, setTime: setTime, delay: timing.delay)
+    changeAnimation.beginTime = CAAnimation.addedBeginTime(at: now, delay: timing.delay)
     updateAnimation?(changeAnimation)
     #if DEBUG
     changeAnimation.assertUpdateIsSupported()

@@ -55,6 +55,33 @@ extension PausedTimeline {
     CATransaction.flush()
   }
 
+  /// Animates a property by a distance, within its range.
+  ///
+  /// - Parameters:
+  ///   - keyPath: The key path of the property.
+  ///   - distance: The distance.
+  ///   - timing: The timing.
+  ///   - time: The time that the delay counts from. `nil` is now.
+  func animate(_ keyPath: String, by distance: AdditiveValue, timing: AnimationTiming, at time: TimeInterval? = nil) throws {
+    let now = layer.currentTime
+    let value = try AnimatedValueRange(keyPath: keyPath).limiting(AdditiveValue(layer.modelValue(forKeyPath: keyPath).unwrap()).unwrap() + distance)
+    let timing = AnimationTiming(timing: timing.timing, delay: (time ?? now) + timing.delay - now, speed: timing.speed)
+    let updateAnimation = time.map { _ in { (animation: CABasicAnimation) in animation.beginTime = now + timing.delay } }
+
+    switch value.value {
+    case let point as CGPoint:
+      layer.animate(keyPath: keyPath, to: point, timing: timing, updateAnimation: updateAnimation)
+    case let size as CGSize:
+      layer.animate(keyPath: keyPath, to: size, timing: timing, updateAnimation: updateAnimation)
+    default:
+      if AnimatedValueRange(keyPath: keyPath) == .unit {
+        layer.animate(keyPath: keyPath, to: Float(value.components.x), timing: timing, updateAnimation: updateAnimation)
+      } else {
+        layer.animate(keyPath: keyPath, to: CGFloat(value.components.x), timing: timing, updateAnimation: updateAnimation)
+      }
+    }
+  }
+
   /// What Core Animation shows, after checking that ComposeUI computes the same.
   func shown(_ keyPath: String, at time: TimeInterval? = nil, within tolerance: Double = 1e-3) throws -> AdditiveValue {
     if let time {
