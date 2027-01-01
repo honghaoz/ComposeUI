@@ -53,6 +53,9 @@ public struct ValueChanges {
     /// Whether the change was made just now, when the animation that keeps it was made, so that the layer hasn't shown it.
     var isNew = false
 
+    /// What made the change, see `CAAnimation.animationOwner`.
+    var owner: AnyObject?
+
     /// Creates a change.
     ///
     /// - Parameters:
@@ -137,6 +140,7 @@ public struct ValueChanges {
         return nil
       }
       changes = [Change(offset: from - end, timing: timing, endsOthers: false, beginsAtCommit: animation.beginsAtCommit)]
+      changes[0].owner = animation.animationOwner
     } else {
       return nil
     }
