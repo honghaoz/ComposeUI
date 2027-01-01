@@ -107,8 +107,8 @@ extension CALayer {
   /// Replaces the animations of a key path that Core Animation keeps in a range with one that glides to a new value, see
   /// `retarget(keyPath:to:)`.
   ///
-  /// Running springs keep going under the glide, and the other changes fold into it. A change that was made just now goes
-  /// to the new value instead.
+  /// Running springs keep going under the glide, and the other changes fold into it. A change that was made just now and
+  /// hasn't moved goes to the new value instead.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to retarget.
@@ -197,6 +197,7 @@ extension CALayer {
       let newChanges = change.changes.map { change in
         var change = change
         change.endsOthers = endsOthers
+        change.isNew = true
         return change
       }
       animation = ValueChangesAnimation(ValueChanges(changes.changes + newChanges), ofKeyPath: keyPath, landingValue: newValue, at: now)
@@ -268,14 +269,19 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
     beginTime = changes.changes.allSatisfy(\.beginsAtCommit) ? 0 : recordedAt
   }
 
+  /// Whether the animation was made at a time, so the layer hasn't shown it yet then.
+  func isMade(at now: TimeInterval) -> Bool {
+    let now = CAAnimation.beginTime(at: now)
+    return recordedAt == now || beginTime(committedAt: now) == now
+  }
+
   /// Whether the last change was made at a time and still shows its whole offset then, so that it can go to another value
   /// without a jump.
   func canRedirectLast(at now: TimeInterval) -> Bool {
-    let now = CAAnimation.beginTime(at: now)
-    guard recordedAt == now || beginTime(committedAt: now) == now, let last = changes.changes.last else {
+    guard isMade(at: now), let last = changes.changes.last, last.isNew else {
       return false
     }
-    // a change can be made at an earlier time, so it can have moved, or even landed, when it's added
+    // a change can begin at an earlier time, so it can have moved when it's added
     return last.timing.remainingFactor(at: 0, now: recordedAt) == 1
   }
 

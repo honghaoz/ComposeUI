@@ -469,6 +469,25 @@ class CALayer_ValueChangesTests: XCTestCase {
     }
   }
 
+  func test_retarget_rightAfterAChangeThatIsOver_duringAWaitingOne_glidesNow() throws {
+    for keyPath in ["opacity", "shadowOpacity", "cornerRadius"] {
+      // given: a change that begins later, and one that is over when it's made
+      let timeline = PausedTimeline(keyPath, .number(0))
+      timeline.layer.animate(keyPath: keyPath, by: .number(0.5), timing: .linear(duration: 4, delay: 4))
+      timeline.show(at: 102)
+      timeline.layer.animate(keyPath: keyPath, by: .number(0.25), timing: .linear(duration: 1), at: 90)
+      try timeline.expectShown(keyPath, .number(0.25), at: 102)
+
+      // when:
+      timeline.layer.retarget(keyPath: keyPath, to: AnimatedValueRange(keyPath: keyPath).value(of: .number(0.85)))
+
+      // then: it doesn't wait for the change that begins later, and ends when that would have ended
+      try timeline.expectShown(keyPath, .number(0.25), at: 102)
+      expect(try timeline.shown(keyPath, at: 103).components.x, keyPath) > 0.3
+      try timeline.expectShown(keyPath, .number(0.85), at: 108)
+    }
+  }
+
   func test_retarget_overAnimationsThatCannotBeAddedUp_replacesThemFromTheShownValue() throws {
     let fade = CABasicAnimation(keyPath: "cornerRadius")
     fade.fromValue = 4.0
@@ -593,6 +612,24 @@ class CALayer_ValueChangesTests: XCTestCase {
         try timeline.expectShown(keyPath, start + distance.scaled(by: progress + 0.1), at: 102, within: 1e-3)
         try timeline.expectShown(keyPath, start + distance.scaled(by: 0.95), at: 110)
       }
+    }
+  }
+
+  func test_setValue_rightAfterAChangeThatIsOver_duringAWaitingOne_movesTheShownValueAlong() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes {
+      // given: a change that begins later, and one that is over when it's made
+      let timeline = PausedTimeline(keyPath, start)
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4, delay: 4))
+      timeline.show(at: 102)
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.25), timing: .linear(duration: 1), at: 90)
+
+      // when: the value is set, and another change is made
+      timeline.layer.setKeyPathValue(keyPath, AnimatedValueRange(keyPath: keyPath).value(of: start + distance.scaled(by: 0.85)))
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.1), timing: .linear(duration: 4))
+
+      // then:
+      try timeline.expectShown(keyPath, start + distance.scaled(by: 0.35), at: 102, within: 1e-3)
+      try timeline.expectShown(keyPath, start + distance.scaled(by: 0.95), at: 110)
     }
   }
 
