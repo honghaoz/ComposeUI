@@ -60,6 +60,7 @@ public extension CALayer {
   func retarget(keyPath: String, to value: Any) {
     // the model already has the value, so the in-flight animations already head to it, nothing to change
     if hasModelValue(value, forKeyPath: keyPath) {
+      takeOverChanges(ofKeyPaths: [keyPath])
       return
     }
     retargetToChangedValue(keyPath: keyPath, to: value)

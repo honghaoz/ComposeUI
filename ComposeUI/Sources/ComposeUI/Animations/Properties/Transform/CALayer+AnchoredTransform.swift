@@ -102,6 +102,7 @@ public extension CALayer {
     let mayBeKeeping = keepsTransform && pauseKeepingTransform()
     #endif
 
+    takeOverChanges(ofKeyPaths: ["transform"])
     updateTransform(transform, anchor: anchor, oldSize: oldSize, animationTiming: animationTiming)
 
     #if canImport(AppKit)

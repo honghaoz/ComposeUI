@@ -128,6 +128,23 @@ enum KeyPathAnimation {
     }
   }
 
+  /// Whether the animation shows its own value for the whole key path at a time, which hides what's below it.
+  ///
+  /// It's `false` for a group, whatever its animations show.
+  ///
+  /// - Parameters:
+  ///   - keyPath: The key path.
+  ///   - now: The time, in the layer's time space.
+  /// - Returns: `false` for an animation that is additive, that doesn't show, or that changes only a component.
+  func covers(_ keyPath: String, at now: TimeInterval) -> Bool {
+    guard let animation = animation as? CAPropertyAnimation, !animation.isAdditive, let animatedKeyPath = animation.keyPath,
+          animatedKeyPath == keyPath || Self.isKeyPath(keyPath, aComponentOf: animatedKeyPath)
+    else {
+      return false
+    }
+    return AnimationPlayback(animation, commitTime: now).progress(at: now) != nil
+  }
+
   /// Whether a group changes what a key path shows, with an animation in it or in a group of its own.
   private static func group(_ group: CAAnimationGroup, changes keyPath: String) -> Bool {
     group.animations?.contains { KeyPathAnimation($0, keyPath: keyPath) != nil } ?? false

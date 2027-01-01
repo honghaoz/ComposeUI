@@ -326,6 +326,7 @@ extension RenderablePropertyUpdate {
       let layer = renderable.layer
       let opacity = Float(opacity.resolve(for: context.contentView.theme))
       if let animationTiming = context.animationTiming {
+        layer.takeOverChanges(ofKeyPaths: ["opacity"])
         if layer.opacity != opacity {
           layer.animateOpacity(to: opacity, timing: animationTiming)
         }
@@ -338,6 +339,7 @@ extension RenderablePropertyUpdate {
       let color = CGColorCache.cgColor(of: color.resolve(for: context.contentView.theme))
       let width: CGFloat = width.resolve(for: context.contentView.theme)
       if let animationTiming = context.animationTiming {
+        layer.takeOverChanges(ofKeyPaths: ["borderWidth"])
         if layer.borderColor != color {
           layer.animate(
             keyPath: "borderColor",
@@ -358,6 +360,7 @@ extension RenderablePropertyUpdate {
       layer.cornerCurve = cornerCurve
 
       if let animationTiming = context.animationTiming {
+        layer.takeOverChanges(ofKeyPaths: ["cornerRadius"])
         if layer.cornerRadius != radius {
           layer.animate(keyPath: "cornerRadius", to: radius, timing: animationTiming)
         }
@@ -379,6 +382,7 @@ extension RenderablePropertyUpdate {
       layer.masksToBounds = false
 
       if let animationTiming = context.animationTiming {
+        layer.takeOverChanges(ofKeyPaths: ["shadowOpacity", "shadowRadius", "shadowOffset"])
         if layer.shadowColor != color {
           layer.animate(
             keyPath: "shadowColor",
@@ -450,7 +454,9 @@ extension RenderablePropertyUpdate {
         layer.rasterizationScale = 1
       }
     case .transform(let transform, let anchor):
-      renderable.layer.updateTransform(
+      let layer = renderable.layer
+      layer.takeOverChanges(ofKeyPaths: ["transform"])
+      layer.updateTransform(
         transform,
         anchor: anchor,
         oldSize: context.oldFrame.size,

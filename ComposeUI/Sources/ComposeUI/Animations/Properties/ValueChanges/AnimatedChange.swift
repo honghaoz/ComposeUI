@@ -82,7 +82,8 @@ extension CALayer {
 
   /// Lets the changes of properties know that these get a value to end at, see `AnimatedChange.isTakenOver`.
   ///
-  /// `setKeyPathValue(_:_:isDestination:)` calls it, and so does code that sets a property directly.
+  /// `setKeyPathValue(_:_:isDestination:)` calls it, and so does code that sets a property directly, or that leaves it as it is
+  /// because it already has the value.
   @inline(__always)
   func takeOverChanges(ofKeyPaths keyPaths: @autoclosure () -> [String]) {
     if AnimatedChange.count > 0 {

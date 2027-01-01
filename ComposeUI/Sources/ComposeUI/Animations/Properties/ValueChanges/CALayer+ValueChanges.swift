@@ -185,12 +185,24 @@ extension CALayer {
       let landingValue = change.isTakenOver ? modelValue : range.limiting(modelValue - change.distance.scaled(by: remainingFactor))
       let value = range.value(of: landingValue)
 
-      // the others begin right before they did, so that they stay below the animations that began with them or since
-      let beginTime = animation.beginTime(committedAt: now)
-      let others = changes.changes.isEmpty ? nil : ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: landingValue, at: beginTime < now ? beginTime.nextDown : now)
+      // the others keep their begin, so that they stay below the animations that began since. they're added last, so they
+      // begin right before the ones that were added after them and begin at the same time
+      var beginTime = min(animation.beginTime(committedAt: now), now)
+      if beginTime < now, animations.drop(while: { $0.key != key }).dropFirst().contains(where: { $0.animation.animation.beginTime == beginTime }) {
+        beginTime = beginTime.nextDown
+      }
+      let others = changes.changes.isEmpty ? nil : ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: landingValue, at: beginTime)
 
-      // what the property would jump by, also because of animations that don't follow its value, such as a group
-      var jump = modelValue + stoppedChange.offset.scaled(by: remainingFactor) - landingValue
+      // what the property would jump by, also because of animations that don't follow its value, such as a group. an
+      // animation that covers it hides the value and the changes below
+      var jump = modelValue - landingValue
+      for other in animations.map(\.animation).inBeginOrder(at: now) {
+        if other.animation === animation {
+          jump += stoppedChange.offset.scaled(by: remainingFactor)
+        } else if other.covers(keyPath, at: now) {
+          jump = jump.zero
+        }
+      }
       let keptAnimations = animations.filter { $0.key != key }.map(\.animation)
       let newAnimations = keptAnimations + (others.map { [.direct($0)] } ?? [])
       if let shownValue = evaluatedValue(forKeyPath: keyPath, modelValue: modelValue.value, animations: animations.map(\.animation), at: now),

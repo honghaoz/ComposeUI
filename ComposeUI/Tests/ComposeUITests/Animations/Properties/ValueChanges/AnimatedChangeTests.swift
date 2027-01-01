@@ -317,6 +317,35 @@ class AnimatedChangeTests: XCTestCase {
     }
   }
 
+  func test_stop_aboveALoopThatBeganWithIt_staysAbove() throws {
+    func shownRadius(stopsAnotherChange: Bool) throws -> AdditiveValue {
+      // given: a loop, and a change that begins with it, which the range cuts off differently below the loop
+      let timeline = PausedTimeline("cornerRadius", .number(10))
+      let loop = CABasicAnimation(keyPath: "cornerRadius")
+      loop.beginTime = 100
+      loop.fromValue = 0
+      loop.toValue = -10
+      loop.duration = 2
+      loop.repeatCount = .infinity
+      loop.isAdditive = true
+      timeline.layer.add(loop, forKey: "loop")
+      timeline.layer.animate(keyPath: "cornerRadius", by: -8, timing: .linear(duration: 4))
+      if stopsAnotherChange {
+        let change = timeline.layer.animate(keyPath: "cornerRadius", by: 1, timing: .linear(duration: 4, delay: 1))
+        timeline.show(at: 100.125)
+
+        // when: another change is stopped before it begins
+        change.stop()
+      }
+      return try (timeline.layer.shownValue(forKeyPath: "cornerRadius", at: 101).flatMap { AdditiveValue($0) }).unwrap()
+    }
+
+    // then:
+    let radius = try shownRadius(stopsAnotherChange: false)
+    expect(radius.isClose(to: .number(6))) == true
+    try expect(shownRadius(stopsAnotherChange: true).isClose(to: radius)) == true
+  }
+
   func test_stop_beforeTheChangeBegins_leavesNothingOfIt() {
     // given: a loop that is cut off at the range's end, and a group that makes a change cover the ones before it
     let loop = CABasicAnimation(keyPath: "cornerRadius")
@@ -742,6 +771,126 @@ class AnimatedChangeTests: XCTestCase {
     }
   }
 
+  func test_stop_setToTheSameValueSince_endsThere() throws {
+    for (keyPath, distance, set) in [
+      ("borderWidth", .number(10), { $0.retarget(keyPath: "borderWidth", to: $0.borderWidth) }),
+      ("cornerRadius", .number(10), { $0.retarget(keyPath: "cornerRadius", to: $0.cornerRadius) }),
+      ("opacity", .number(-0.5), { $0.retargetOpacity(to: $0.opacity) }),
+      ("transform.scale", .number(1), { $0.retargetTransform(to: $0.transform) }),
+    ] as [(String, AdditiveValue, (CALayer) -> Void)] {
+      // given: a change, and the value that it ends at, which is set during it
+      let timeline = PausedTimeline("cornerRadius", .number(0))
+      let change = timeline.layer.animate(keyPath: keyPath, by: distance, timing: .linear(duration: 4))
+      let end = try (timeline.layer.modelValue(forKeyPath: keyPath).flatMap { AdditiveValue($0) }).unwrap()
+      timeline.show(at: 101)
+      set(timeline.layer)
+
+      // when:
+      change.stop()
+
+      // then:
+      try timeline.expectModelValue(keyPath, end)
+    }
+  }
+
+  func test_stop_refreshedToTheSameValueSince_endsThere() throws {
+    let keyPaths = [
+      "position", "bounds.size", "zPosition", "transform.scale", "opacity", "borderWidth", "cornerRadius",
+      "shadowOpacity", "shadowRadius", "shadowOffset",
+    ]
+    for isAnimated in [true, false] {
+      // given: a layer whose node sets every property that can change by a distance, and its values for two states
+      let layer = CALayer()
+      var (opacity, length) = (CGFloat(0.75), CGFloat(15))
+      let view = ComposeView {
+        LayerNode(layer)
+          .flexibleSize()
+          .transform(CATransform3DMakeScale(length, length, length))
+          .opacity(opacity)
+          .border(color: .red, width: length)
+          .cornerRadius(length)
+          .shadow(color: .black, opacity: opacity, radius: length, offset: CGSize(width: length, height: length), path: nil)
+          .frame(width: length, height: length)
+          .padding(length)
+          .frame(width: 100, height: 100, alignment: .topLeft)
+          .zIndex(length)
+          .animation(.linear(duration: 1))
+      }
+      view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+      func values() throws -> [AdditiveValue] {
+        try keyPaths.map { try (layer.modelValue(forKeyPath: $0).flatMap { AdditiveValue($0) }).unwrap(description: $0) }
+      }
+      view.refresh(animated: false)
+      let ends = try values()
+      (opacity, length) = (0.25, 5)
+      view.refresh(animated: false)
+      let starts = try values()
+
+      // when: changes go to the other state, a refresh gives the layer the values that it then has, and the changes stop
+      var changes: [AnimatedChange] = []
+      for (keyPath, (start, end)) in zip(keyPaths, zip(starts, ends)) {
+        expect((end - start).isZero, keyPath) == false
+        changes.append(layer.animate(keyPath: keyPath, by: end - start, timing: .linear(duration: 4)))
+      }
+      (opacity, length) = (0.75, 15)
+      view.refresh(animated: isAnimated)
+      changes.forEach { $0.stop() }
+
+      // then:
+      for (keyPath, (value, end)) in try zip(keyPaths, zip(values(), ends)) {
+        expect(value.isClose(to: end), "\(keyPath), animated: \(isAnimated)") == true
+      }
+    }
+  }
+
+  func test_stop_shadowLayerUpdatedToTheSameValueSince_endsThere() throws {
+    let path = { (size: CGSize) in CGPath(rect: CGRect(origin: .zero, size: size), transform: nil) }
+    let dropShadow = DropShadowLayer()
+    let innerShadow = InnerShadowLayer()
+    for (layer, update) in [
+      (dropShadow, { dropShadow.update(color: .black, opacity: $0, radius: $1, offset: $2, path: path, animationTiming: $3) }),
+      (innerShadow, { innerShadow.update(color: .black, opacity: $0, radius: $1, offset: $2, path: path, animationTiming: $3) }),
+    ] as [(CALayer, (CGFloat, CGFloat, CGSize, AnimationTiming?) -> Void)] {
+      // given: a shadow, and changes of it
+      layer.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+      update(0.25, 5, CGSize(width: 1, height: 2), nil)
+      let changes = [
+        layer.animate(keyPath: "shadowOpacity", by: 0.5, timing: .linear(duration: 4)),
+        layer.animate(keyPath: "shadowRadius", by: 10, timing: .linear(duration: 4)),
+        layer.animate(keyPath: "shadowOffset", by: CGSize(width: 10, height: 20), timing: .linear(duration: 4)),
+      ]
+
+      // when: an animated update gives it the values that the changes end at, and then they're stopped
+      update(0.75, 15, CGSize(width: 11, height: 22), .linear(duration: 1))
+      changes.forEach { $0.stop() }
+
+      // then:
+      expect(layer.shadowOpacity) == 0.75
+      expect(layer.shadowRadius) == 15
+      expect(layer.shadowOffset) == CGSize(width: 11, height: 22)
+    }
+  }
+
+  func test_stop_zPositionKeptByARefreshSince_endsThere() throws {
+    // given: a change of a rendered layer's z position by one z-index, which a refresh then gives the layer
+    let layer = CALayer()
+    var zIndex: CGFloat = 0
+    let view = ComposeView { LayerNode(layer).zIndex(zIndex) }
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    view.refresh(animated: false)
+    let change = layer.animate(keyPath: "zPosition", by: 1, timing: .linear(duration: 4))
+    let zPosition = layer.zPosition
+    zIndex = 1
+    view.refresh(animated: false)
+    expect(layer.zPosition) == zPosition
+
+    // when:
+    change.stop()
+
+    // then:
+    expect(layer.zPosition) == zPosition
+  }
+
   // MARK: - Transform
 
   func test_stop_rotationPastHalfATurn() throws {
@@ -795,6 +944,32 @@ class AnimatedChangeTests: XCTestCase {
       // then:
       let angle = try (timeline.layer.value(forKeyPath: "transform.rotation") as? Double).unwrap()
       expect(angle, name).to(beApproximatelyEqual(to: 0.5, within: 1e-6))
+    }
+  }
+
+  func test_stop_rotationBelowOrAboveATransformAnimation_doesNotJump() throws {
+    let transform = CATransform3DMakeRotation(0.5, 0, 0, 1)
+    // the transform's animation hides the rotation below it, and adds up with the rotation above it
+    for (isAbove, angle, end) in [(false, 0.375, 0.5), (true, 1.0 / 3 - 0.75, 0.75)] {
+      // given: a rotation, and an animation of the whole transform that begins after or before it
+      let timeline = PausedTimeline("transform.rotation", .number(0))
+      if isAbove {
+        timeline.layer.animateTransform(to: transform, timing: .linear(duration: 3))
+      }
+      timeline.show(at: isAbove ? 101 : 100)
+      let change = timeline.layer.animate(keyPath: "transform.rotation", by: 1, timing: .linear(duration: 4))
+      if !isAbove {
+        timeline.show(at: 101)
+        timeline.layer.animateTransform(to: transform, timing: .linear(duration: 2))
+      }
+      try timeline.expectShown("transform.rotation", .number(angle), at: 102)
+
+      // when:
+      change.stop()
+
+      // then:
+      try timeline.expectShown("transform.rotation", .number(angle), at: 102)
+      try timeline.expectShown("transform.rotation", .number(end), at: 106)
     }
   }
 
