@@ -394,6 +394,34 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     }
   }
 
+  func test_updateTransform_atTheCommit_duringAResizeThatOutlastsTheScale_waitsWithTheNewResize() throws {
+    // given: a layer whose scale about its top left corner has landed, while the resize made with it still runs
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: Constants.center)
+    let layer = timeline.layer
+    func resize(to width: CGFloat, scaleDuration: TimeInterval) {
+      let oldSize = layer.bounds.size
+      layer.animateFrame(to: CGRect(x: 0, y: 0, width: width, height: 50), timing: .linear(duration: 4))
+      layer.updateTransform(Constants.doubleScale, anchor: .topLeft, oldSize: oldSize, animationTiming: .linear(duration: scaleDuration))
+    }
+    resize(to: 110, scaleDuration: 1)
+    timeline.show(at: 102)
+
+    // when: a larger resize joins it while animations begin at the commit, which comes half a second later
+    AnimationClock.beginsAtCommit = true
+    resize(to: 510, scaleDuration: 4)
+    AnimationClock.beginsAtCommit = false
+
+    // then: no scale runs, so the keyframes wait with the new resize
+    expect(layer.animation(forKey: "transform")?.beginTime) == 0
+
+    // then: the corner moves off its place only by what is left of the old resize
+    timeline.show(at: 102.5)
+    timeline.show(at: 104)
+    let shown = try layer.presentation().unwrap()
+    let cornerX = shown.position.x - shown.bounds.width / 2 * shown.transform.m11 + shown.transform.m41
+    expect(cornerX).to(beApproximatelyEqual(to: 0, within: 2))
+  }
+
   func test_updateTransform_withADelay_atTheCommit_keepsItsBeginTime() throws {
     // given: a layer at rest, while the animation clock begins animations at the commit
     let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: Constants.center)

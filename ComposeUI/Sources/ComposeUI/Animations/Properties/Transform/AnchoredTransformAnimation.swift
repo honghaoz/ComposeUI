@@ -54,15 +54,19 @@ protocol AnchoredTransformAnimation: CAPropertyAnimation {
 
 extension AnchoredTransformAnimation {
 
-  /// The transform's changes, moved to the animation's begin time when it begins at the commit.
+  /// The transform's changes in flight, moved to the animation's begin time when it begins at the commit.
   ///
   /// - Parameter now: The layer's current time.
-  /// - Returns: The changes.
+  /// - Returns: The changes, or `nil` once all of them have ended, when the transform is at rest. The animation can go on
+  ///   then, as it follows the layer's size.
   func changes(at now: TimeInterval) -> TransformChanges? {
-    guard let recordedAtForCommit else {
-      return changes
+    guard var changes else {
+      return nil
     }
-    return changes?.delayed(by: (beginTime == 0 ? now : beginTime) - recordedAtForCommit)
+    if let recordedAtForCommit {
+      changes = changes.delayed(by: (beginTime == 0 ? now : beginTime) - recordedAtForCommit)
+    }
+    return changes.endTime > now ? changes : nil
   }
 }
 
