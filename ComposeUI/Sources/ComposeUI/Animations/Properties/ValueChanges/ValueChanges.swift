@@ -203,18 +203,12 @@ public struct ValueChanges {
     return offset
   }
 
-  /// Takes a change out, so that the property stays where the change has taken it.
+  /// Takes a change out.
   ///
-  /// - Parameters:
-  ///   - source: The change.
-  ///   - now: The layer's current time.
-  /// - Returns: The part of the offset that the change leaves out, or `nil` when the change isn't one of them.
-  mutating func stop(_ source: AnimatedChange, at now: TimeInterval) -> AdditiveValue? {
-    guard let index = changes.firstIndex(where: { $0.source === source }) else {
-      return nil
-    }
-    let change = changes.remove(at: index)
-    return change.offset.scaled(by: change.timing.remainingFactor(at: 0, now: now))
+  /// - Parameter source: What stops the change.
+  /// - Returns: The change, or `nil` when it isn't one of them.
+  mutating func remove(_ source: AnimatedChange) -> Change? {
+    changes.firstIndex { $0.source === source }.map { changes.remove(at: $0) }
   }
 
   /// Lets nothing stop the changes any more.

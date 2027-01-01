@@ -118,6 +118,7 @@ public extension CALayer {
     if range != .any, !hasIndirectAnimations {
       let animations = inFlightAnimations.lazy.map { (key: $0.key, animation: $0.animation) }
       if retargetOverlapping(keyPath: keyPath, to: value, timing: timing, animations: animations, hasLoops: hasLoops, at: now) {
+        setKeyPathValue(keyPath, value)
         return
       }
     }

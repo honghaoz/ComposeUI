@@ -58,6 +58,7 @@ public extension CALayer {
   /// - Parameter takesOver: Whether the change takes over from the ones it overlaps, see `animateOverlapping`.
   internal func animate(keyPath: String, to: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) {
     guard !animateOverlapping(keyPath: keyPath, to: to, timing: timing, takesOver: takesOver, updateAnimation: updateAnimation) else {
+      setKeyPathValue(keyPath, to)
       return
     }
     animate(
@@ -169,24 +170,22 @@ public extension CALayer {
     let newValue = range.value(of: landingValue)
     let change = AnimatedChange(layer: self, keyPath: keyPath, distance: landingValue - oldValue)
     addChange(change)
-    moveChanges {
-      guard !animateOverlapping(keyPath: keyPath, to: newValue, timing: timing, at: time, takesOver: false, updateAnimation: { $0.animatedChange = change }) else {
-        return
-      }
-      let offset = oldValue - landingValue
-      animate(
+    if !animateOverlapping(keyPath: keyPath, to: newValue, timing: timing, at: time, takesOver: false, updateAnimation: { $0.animatedChange = change }),
+       !isInstant(timing, at: time)
+    {
+      addAnimation(
         keyPath: keyPath,
         timing: timing,
         at: time,
-        from: { _ in offset.value },
-        to: { _ in offset.zero.value },
-        model: { _ in newValue },
+        from: (oldValue - landingValue).value,
+        to: distance.zero.value,
         updateAnimation: {
           $0.isAdditive = true
           $0.animatedChange = change
         }
       )
     }
+    setKeyPathValue(keyPath, newValue, isDestination: false)
     return change
   }
 
@@ -272,11 +271,27 @@ public extension CALayer {
       return
     }
 
+    let fromValue = from(layer)
+    let toValue = to(layer)
+    addAnimation(key: key, keyPath: keyPath, timing: timing, at: time, from: fromValue, to: toValue, updateAnimation: updateAnimation)
+
+    setKeyPathValue(keyPath, CALayer.anyValue(model?(layer) ?? toValue))
+  }
+
+  /// Adds an animation to the layer without setting the model value, see
+  /// `animate(key:keyPath:timing:at:from:to:model:updateAnimation:)`.
+  private func addAnimation<T>(key: String? = nil,
+                               keyPath: String,
+                               timing: AnimationTiming,
+                               at time: TimeInterval?,
+                               from fromValue: T,
+                               to toValue: T,
+                               updateAnimation: ((CABasicAnimation) -> Void)?)
+  {
     let objectiveCKeyPath = LayerKeyPath.objectiveC(keyPath)
     let animation = CABasicAnimation.makeAnimation(timing)
     animation.keyPath = objectiveCKeyPath
-    animation.fromValue = from(layer)
-    let toValue = to(layer)
+    animation.fromValue = fromValue
     animation.toValue = toValue
     let now = currentTime
     animation.beginTime = CAAnimation.addedBeginTime(at: now, setTime: time, delay: timing.delay)
@@ -297,8 +312,6 @@ public extension CALayer {
     let rawKey = key ?? objectiveCKeyPath
     let animationKey = animation.isAdditive ? uniqueAnimationKey(key: rawKey) : rawKey
     addWithOwnTiming(animation, forKey: animationKey)
-
-    setKeyPathValue(keyPath, CALayer.anyValue(model?(layer) ?? toValue))
   }
 
   /// Whether a change shows at once, without an animation.

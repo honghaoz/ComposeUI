@@ -80,36 +80,22 @@ public final class AnimatedChange {
 
 extension CALayer {
 
-  /// Lets the changes of a property know that it gets a value to end at, see `AnimatedChange.isTakenOver`.
+  /// Lets the changes of properties know that these get a value to end at, see `AnimatedChange.isTakenOver`.
+  ///
+  /// `setKeyPathValue(_:_:isDestination:)` calls it, and so does code that sets a property directly.
   @inline(__always)
-  func takeOverChanges(ofKeyPath keyPath: String) {
+  func takeOverChanges(ofKeyPaths keyPaths: @autoclosure () -> [String]) {
     if AnimatedChange.count > 0 {
-      takeOverLiveChanges(ofKeyPath: keyPath)
+      takeOverLiveChanges(ofKeyPaths: keyPaths())
     }
   }
 
   @inline(never)
-  private func takeOverLiveChanges(ofKeyPath keyPath: String) {
-    guard CALayer.movingLayer !== self else {
-      CALayer.movingLayer = nil
-      return
-    }
-    for change in animatedChanges?.allObjects ?? [] where KeyPathAnimation.isKeyPath(change.keyPath, relatedTo: keyPath) {
+  private func takeOverLiveChanges(ofKeyPaths keyPaths: [String]) {
+    for change in animatedChanges?.allObjects ?? [] where keyPaths.contains(where: { KeyPathAnimation.isKeyPath(change.keyPath, relatedTo: $0) }) {
       change.isTakenOver = true
     }
   }
-
-  /// Runs work that sets one value, which moves the property by a distance and takes no changes over.
-  ///
-  /// AppKit can call other code once the value is set, whose own values take changes over as usual.
-  func moveChanges(_ work: () -> Void) {
-    CALayer.movingLayer = self
-    work()
-    CALayer.movingLayer = nil
-  }
-
-  /// The layer whose next value takes no changes over, see `moveChanges(_:)`.
-  private static var movingLayer: CALayer?
 
   /// Adds a change that a later value can take over.
   func addChange(_ change: AnimatedChange) {

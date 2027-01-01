@@ -268,11 +268,12 @@ class AnimatedChangeTests: XCTestCase {
     // when:
     change.stop()
 
-    // then: it goes on from the value shown, with the group
+    // then: it goes on from the value shown, with the group, and ends where half of the change takes it
     try timeline.expectShown("opacity", .number(0.35), at: 102)
     try timeline.expectShown("opacity", .number(0.6), at: 103.01, within: 5e-3)
-    try timeline.expectShown("opacity", .number(0.35), at: 105)
-    try timeline.expectModelValue("opacity", .number(0.35))
+    try timeline.expectShown("opacity", .number(0.75), at: 105)
+    try timeline.expectModelValue("opacity", .number(0.75))
+    expect(change.distance.components.x).to(beApproximatelyEqual(to: -0.25, within: 1e-6))
   }
 
   func test_stop_coveredByALaterAnimation_doesNotJump() throws {
@@ -292,6 +293,59 @@ class AnimatedChangeTests: XCTestCase {
       for (time, progress) in [(102, 0.4), (102.5, 0.5), (104, 0.6)] as [(TimeInterval, Double)] {
         try timeline.expectShown(keyPath, start + distance.scaled(by: progress), at: time)
       }
+    }
+  }
+
+  func test_stop_coveredWithOthersByALaterAnimation_staysCovered() throws {
+    for coverTime in [100.0, 101] {
+      // given: changes that share an animation, and an animation that begins with them or later and covers them
+      let timeline = PausedTimeline("opacity", .number(0))
+      let change = timeline.layer.animate(keyPath: "opacity", by: 0.4, timing: .linear(duration: 4))
+      timeline.layer.animate(keyPath: "opacity", by: 0.4, timing: .linear(duration: 4))
+      timeline.show(at: coverTime)
+      timeline.layer.animate(key: "cover", keyPath: "opacity", timing: .linear(duration: 103 - coverTime), from: { _ in 0.2 }, to: { _ in 0.6 })
+      let covered = try [102, 102.5, 102.9].map { try timeline.shown("opacity", at: $0) }
+      timeline.show(at: 102)
+
+      // when:
+      change.stop()
+
+      // then: only the cover shows until it ends, and the other change after it
+      for (time, opacity) in zip([102, 102.5, 102.9, 103.5, 104], covered + [.number(0.55), .number(0.6)]) {
+        try timeline.expectShown("opacity", opacity, at: time)
+      }
+    }
+  }
+
+  func test_stop_beforeTheChangeBegins_leavesNothingOfIt() {
+    // given: a loop that is cut off at the range's end, and a group that makes a change cover the ones before it
+    let loop = CABasicAnimation(keyPath: "cornerRadius")
+    loop.fromValue = -8
+    loop.toValue = -8
+    loop.duration = 1
+    loop.repeatCount = .infinity
+    loop.isAdditive = true
+    let groupedAnimation = CABasicAnimation(keyPath: "cornerRadius")
+    groupedAnimation.fromValue = 10
+    groupedAnimation.toValue = 12
+    let group = CAAnimationGroup()
+    group.animations = [groupedAnimation]
+    group.duration = 10
+
+    for (animation, earlierDistance, distance) in [(loop, 0, -10), (group, 20, 20)] as [(CAAnimation, Double, Double)] {
+      let timeline = PausedTimeline("cornerRadius", .number(10))
+      animation.beginTime = 100
+      timeline.layer.add(animation, forKey: "other")
+      timeline.layer.animate(keyPath: "cornerRadius", by: earlierDistance, timing: .linear(duration: 4))
+      timeline.show(at: 101)
+      let change = timeline.layer.animate(keyPath: "cornerRadius", by: distance, timing: .linear(duration: 4, delay: 1))
+
+      // when:
+      change.stop()
+
+      // then:
+      expect(timeline.layer.cornerRadius) == 10 + earlierDistance
+      expect(change.distance.components.x) == 0
     }
   }
 
@@ -317,8 +371,7 @@ class AnimatedChangeTests: XCTestCase {
     change.stop()
 
     // then:
-    let shown = try (timeline.layer.shownValue(forKeyPath: "cornerRadius") as? CGFloat).unwrap()
-    expect(shown).to(beApproximatelyEqual(to: shownBefore, within: 1e-4))
+    try timeline.expectShown("cornerRadius", .number(shownBefore), at: 101)
   }
 
   func test_stop_afterAComponentChanged_staysThere() throws {
@@ -426,11 +479,14 @@ class AnimatedChangeTests: XCTestCase {
     try timeline.expectShown("opacity", .number(0.4), at: 110)
   }
 
-  func test_stop_setSince_laterRetargetKeepsASpringRunning() {
-    // given: a spring and another change, which stops after a value was set
+  func test_stop_setSince_laterRetargetKeepsASpringRunning() throws {
+    // given: a spring and another change, which stops after a value was set, and the same spring alone
+    let spring = AnimationTiming.spring(dampingRatio: 0.3, response: 2)
     let timeline = PausedTimeline("position", .point(0, 0))
-    let change = timeline.layer.animate(keyPath: "position", by: .point(10, 0), timing: .linear(duration: 4))
-    timeline.layer.animate(keyPath: "position", by: .point(100, 0), timing: .spring(dampingRatio: 0.5, response: 2))
+    let change = timeline.layer.animate(keyPath: "position", by: .point(10, 0), timing: .linear(duration: 1))
+    timeline.layer.animate(keyPath: "position", by: .point(100, 0), timing: spring)
+    let reference = PausedTimeline("position", .point(-40, 0))
+    reference.layer.animate(keyPath: "position", by: .point(100, 0), timing: spring)
     timeline.show(at: 100.25)
     timeline.layer.setKeyPathValue("position", CGPoint(x: 50, y: 0))
     change.stop()
@@ -438,8 +494,12 @@ class AnimatedChangeTests: XCTestCase {
     // when:
     timeline.layer.retarget(keyPath: "position", to: CGPoint(x: 60, y: 0))
 
-    // then:
-    expect(timeline.layer.basicAnimations(forKeyPath: "position").contains { $0 is CASpringAnimation }) == true
+    // then: it ends at the later value, and only the spring moves it once the glides have landed
+    let glideEnd = try timeline.layer.basicAnimations(forKeyPath: "position").filter { !($0 is CASpringAnimation) }.map { $0.beginTime + $0.duration }.max().unwrap()
+    for time in [glideEnd + 0.01, glideEnd + 0.5, glideEnd + 1] {
+      try timeline.expectShown("position", reference.shown("position", at: time), at: time, within: 2e-2)
+    }
+    try timeline.expectModelValue("position", .point(60, 0))
   }
 
   func test_stop_setDirectlySince_staysThere() throws {
@@ -485,6 +545,46 @@ class AnimatedChangeTests: XCTestCase {
       try timeline.expectShown("position", .point(40, 55), at: 110)
       try timeline.expectShown("bounds.size", .size(40, 50), at: 110)
     }
+  }
+
+  func test_stop_renderableMovedSince_endsThere() throws {
+    for transform in [CATransform3DIdentity, CATransform3DMakeScale(2, 2, 1)] {
+      // given: changes of a renderable's layer, and a frame that it's placed at during them
+      let timeline = PausedTimeline("position", .point(10, 20))
+      timeline.layer.transform = transform
+      let changes = [
+        timeline.layer.animate(keyPath: "position", by: .point(100, 0), timing: .linear(duration: 4)),
+        timeline.layer.animate(keyPath: "bounds.size", by: CGSize(width: 20, height: 0), timing: .linear(duration: 4)),
+      ]
+      timeline.show(at: 101)
+      Renderable.layer(timeline.layer).setFrame(CGRect(x: 30, y: 40, width: 50, height: 60))
+      let position = timeline.layer.position
+
+      // when:
+      changes.forEach { $0.stop() }
+
+      // then:
+      expect(timeline.layer.position) == position
+      expect(timeline.layer.bounds.size) == CGSize(width: 50, height: 60)
+    }
+  }
+
+  func test_stop_zPositionSetByARefreshSince_endsThere() throws {
+    // given: a change of a rendered layer's z position, which a refresh sets back to the layer's place
+    let layer = CALayer()
+    let view = ComposeView { LayerNode(layer) }
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    view.refresh(animated: false)
+    let zPosition = layer.zPosition
+    let change = layer.animate(keyPath: "zPosition", by: 5, timing: .linear(duration: 4))
+    expect(layer.zPosition) == zPosition + 5
+    view.refresh(animated: false)
+
+    // when:
+    change.stop()
+
+    // then:
+    expect(layer.zPosition) == zPosition
   }
 
   func test_stop_componentAnimatedToAValueSince_endsThere() throws {
@@ -678,6 +778,26 @@ class AnimatedChangeTests: XCTestCase {
     }
   }
 
+  func test_stop_transformSetSince_endsThere() throws {
+    for (name, set) in [
+      ("retarget", { $0.retargetTransform(to: CATransform3DMakeRotation(0.5, 0, 0, 1)) }),
+      ("animate", { $0.animateTransform(to: CATransform3DMakeRotation(0.5, 0, 0, 1), timing: .linear(duration: 1)) }),
+    ] as [(String, (CALayer) -> Void)] {
+      // given: a rotation, and a transform that is set during it
+      let timeline = PausedTimeline("transform.rotation", .number(0))
+      let change = timeline.layer.animate(keyPath: "transform.rotation", by: 1, timing: .linear(duration: 4))
+      timeline.show(at: 101)
+      set(timeline.layer)
+
+      // when:
+      change.stop()
+
+      // then:
+      let angle = try (timeline.layer.value(forKeyPath: "transform.rotation") as? Double).unwrap()
+      expect(angle, name).to(beApproximatelyEqual(to: 0.5, within: 1e-6))
+    }
+  }
+
   // MARK: - Range
 
   func test_stop_othersEndPastTheRange_glidesToItsEnd() throws {
@@ -739,9 +859,9 @@ class AnimatedChangeTests: XCTestCase {
   func test_count_changeThatEnded_isReleased() {
     for keyPath in ["borderWidth", "opacity"] {
       let count = AnimatedChange.count
+      let timeline = PausedTimeline(keyPath, .number(0))
       autoreleasepool {
         // given: changes that overlap
-        let timeline = PausedTimeline(keyPath, .number(0))
         for _ in 0 ..< 3 {
           timeline.layer.animate(keyPath: keyPath, by: .number(0.1), timing: .linear(duration: 1))
         }
@@ -752,8 +872,10 @@ class AnimatedChangeTests: XCTestCase {
         CATransaction.flush()
       }
 
-      // then:
-      expect(AnimatedChange.count, keyPath).toEventually(beEqual(to: count))
+      // then: they're released while the layer is alive
+      withExtendedLifetime(timeline) {
+        expect(AnimatedChange.count, keyPath).toEventually(beEqual(to: count))
+      }
     }
   }
 

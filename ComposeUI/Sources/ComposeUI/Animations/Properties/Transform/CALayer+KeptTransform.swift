@@ -149,9 +149,7 @@ private final class TransformKeeper: NSObject {
     guard !isPaused, CATransform3DIsIdentity(layer.transform) else {
       return
     }
-    layer.moveChanges {
-      layer.setKeyPathValue("transform", NSValue(caTransform3D: transform))
-    }
+    layer.setKeyPathValue("transform", NSValue(caTransform3D: transform), isDestination: false)
   }
 }
 

@@ -32,8 +32,17 @@ import QuartzCore
 
 extension CALayer {
 
-  func setKeyPathValue(_ keyPath: String, _ value: Any) {
-    takeOverChanges(ofKeyPath: keyPath)
+  /// Sets the layer's model value at a key path, and the value of the view that the layer backs.
+  ///
+  /// - Parameters:
+  ///   - keyPath: The key path to set.
+  ///   - value: The value to set.
+  ///   - isDestination: Whether the property is to end at the value, which takes its changes over, see `AnimatedChange`,
+  ///     instead of only moving by a distance or getting its value back.
+  func setKeyPathValue(_ keyPath: String, _ value: Any, isDestination: Bool = true) {
+    if isDestination {
+      takeOverChanges(ofKeyPaths: [keyPath])
+    }
 
     #if canImport(AppKit)
     // an NSView's frame doesn't follow its layer's geometry: after `layer.position = CGPoint(200, 320)`, `layer.frame`
