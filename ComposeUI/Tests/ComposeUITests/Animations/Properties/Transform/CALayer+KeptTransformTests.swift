@@ -161,30 +161,38 @@ class CALayer_KeptTransformTests: XCTestCase {
     expect(weakLayer) == nil
   }
 
-  func test_keepTransform_layersThatDeallocate_leaveNoObservationBehind() {
-    // given: a way to make layers and views' layers that keep their quarter turn and release them, run once so that
-    // the heap settles
-    func makeAndReleaseKeepingLayers() {
-      var index = 0
-      while index < Constants.deallocatingLayerCount {
-        autoreleasepool {
-          CALayer().keepTransform(Constants.quarterTurn)
-          let view = NSView()
-          view.wantsLayer = true
-          view.layer?.keepTransform(Constants.quarterTurn)
-        }
-        index += 1
+  func test_keepTransform_layersThatDeallocate_leaveNoObservationBehind() throws {
+    let makers: [(String, () throws -> (owner: AnyObject, layer: CALayer))] = [
+      ("layer", {
+        let layer = CALayer()
+        return (layer, layer)
+      }),
+      ("view's layer", {
+        let view = NSView()
+        view.wantsLayer = true
+        return try (view, view.layer.unwrap())
+      }),
+    ]
+    for (name, make) in makers {
+      // given: a layer that keeps its transform, and the state that Foundation has for the layer's observations
+      weak var weakLayer: CALayer?
+      weak var observationState: AnyObject?
+      try autoreleasepool {
+        let (owner, layer) = try make()
+        layer.keepTransform(Constants.quarterTurn)
+        weakLayer = layer
+        observationState = try Unmanaged<AnyObject>.fromOpaque(layer.observationInfo.unwrap()).takeUnretainedValue()
+        expect(observationState, name) != nil
+        withExtendedLifetime(owner) {}
+
+        // when: the layer is released, which the transaction holds until it commits
+        CATransaction.flush()
       }
-      // the transaction holds the layers it changes until it commits
-      CATransaction.flush()
+
+      // then: the state goes with the layer, while an observation left on the layer would leak it
+      expect(weakLayer, name).toEventually(beNil())
+      expect(observationState, name).toEventually(beNil())
     }
-    makeAndReleaseKeepingLayers()
-
-    // when: making and releasing them again
-    let memory = MemoryUsage.retained(by: makeAndReleaseKeepingLayers)
-
-    // then: the layers leave no observation state behind
-    expect(memory.bytes) < Constants.deallocatingLayersHeapLimit
   }
 
   func test_keepTransform_viewInAWindowThatCloses_deallocates() throws {
@@ -397,14 +405,6 @@ class CALayer_KeptTransformTests: XCTestCase {
 
     /// A frame at another origin and size, off the pixel grid.
     static let movedViewFrame = CGRect(x: 7.5, y: 3.25, width: 61, height: 33)
-
-    /// The number of layers, and of views' layers, that the deallocation test makes and releases.
-    static let deallocatingLayerCount = 1000
-
-    /// The heap growth, in bytes, below which the deallocation test's layers leave nothing behind. The process's other
-    /// allocations move the heap by up to about 40 KB a run, and by over a thousand small blocks, while observations
-    /// left on the layers leave at least about 250 KB, so bytes tell the two apart where a count of blocks doesn't.
-    static let deallocatingLayersHeapLimit = 100000
   }
 }
 
