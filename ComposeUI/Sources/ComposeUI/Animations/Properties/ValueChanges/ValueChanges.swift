@@ -112,7 +112,7 @@ public struct ValueChanges {
         change.beginsAtCommit = animation.beginsAtCommit
         return change
       }
-      if animation.isMade(at: now) {
+      if animation.canRedirectLast(at: now) {
         // the layer hasn't shown the animation yet, so a value that was set directly since then doesn't show either
         redirectLast(by: animation.landingValue - modelValue)
       }
