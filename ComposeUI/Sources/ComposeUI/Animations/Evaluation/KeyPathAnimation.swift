@@ -58,7 +58,7 @@ enum KeyPathAnimation {
         // these starts from all of their animations
         let isLooping = propertyAnimation.isAdditive && propertyAnimation.repeats && keyPath != "transform" && keyPath != "bounds"
         self = isLooping ? .looping(propertyAnimation) : .direct(propertyAnimation)
-      } else if Self.isKeyPath(animatedKeyPath, relatedTo: keyPath) {
+      } else if Self.isKeyPath(animatedKeyPath, aComponentOf: keyPath) || Self.isKeyPath(keyPath, aComponentOf: animatedKeyPath) {
         self = .indirect(propertyAnimation)
       } else {
         return nil
@@ -128,31 +128,9 @@ enum KeyPathAnimation {
     }
   }
 
-  /// Whether the animation shows its own value for the whole key path at a time, which hides what's below it.
-  ///
-  /// It's `false` for a group, whatever its animations show.
-  ///
-  /// - Parameters:
-  ///   - keyPath: The key path.
-  ///   - now: The time, in the layer's time space.
-  /// - Returns: `false` for an animation that is additive, that doesn't show, or that changes only a component.
-  func covers(_ keyPath: String, at now: TimeInterval) -> Bool {
-    guard let animation = animation as? CAPropertyAnimation, !animation.isAdditive, let animatedKeyPath = animation.keyPath,
-          animatedKeyPath == keyPath || Self.isKeyPath(keyPath, aComponentOf: animatedKeyPath)
-    else {
-      return false
-    }
-    return AnimationPlayback(animation, commitTime: now).progress(at: now) != nil
-  }
-
   /// Whether a group changes what a key path shows, with an animation in it or in a group of its own.
   private static func group(_ group: CAAnimationGroup, changes keyPath: String) -> Bool {
     group.animations?.contains { KeyPathAnimation($0, keyPath: keyPath) != nil } ?? false
-  }
-
-  /// Whether a change of a key path changes another one: they're the same, or one is a component of the other.
-  static func isKeyPath(_ keyPath: String, relatedTo otherKeyPath: String) -> Bool {
-    keyPath == otherKeyPath || isKeyPath(keyPath, aComponentOf: otherKeyPath) || isKeyPath(otherKeyPath, aComponentOf: keyPath)
   }
 
   /// Whether a key path is a component of another, such as `position.x` of `position`: it starts with the other key

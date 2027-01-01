@@ -224,7 +224,6 @@ extension ComposeView {
         return
       }
 
-      layer.takeOverChanges(ofKeyPaths: ["zPosition"])
       layer.disableActions(for: "zPosition") {
         layer.zPosition = zPosition
       }

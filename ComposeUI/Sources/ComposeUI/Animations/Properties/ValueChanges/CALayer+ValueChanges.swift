@@ -35,8 +35,6 @@ extension CALayer {
   /// Replaces the animations of a key path that Core Animation keeps in a range with one animation that adds a change to
   /// them, see `ValueChanges`. When the animations can't be added up, the change starts from the value they show instead.
   ///
-  /// The caller sets the value.
-  ///
   /// - Parameters:
   ///   - keyPath: The key path to animate.
   ///   - value: The value to animate to.
@@ -71,7 +69,7 @@ extension CALayer {
            let changes = ValueChanges(animation, modelValue: oldValue, at: now)
         {
           let animation = ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: newValue, at: now)
-          replaceAnimations(withKeys: CollectionOfOne(key), ofKeyPath: keyPath, with: animation)
+          replaceAnimations(withKeys: CollectionOfOne(key), ofKeyPath: keyPath, with: animation, value: value)
           return true
         }
       }
@@ -110,7 +108,7 @@ extension CALayer {
   /// `retarget(keyPath:to:)`.
   ///
   /// Running springs keep going under the glide, and the other changes fold into it. A change that was made just now and
-  /// hasn't moved goes to the new value instead. The caller sets the value.
+  /// hasn't moved goes to the new value instead.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to retarget.
@@ -131,7 +129,7 @@ extension CALayer {
     if let animation = animations.first?.animation as? ValueChangesAnimation, animation.canRedirectLast(at: now) {
       // the last change was made just now and hasn't moved, so it goes to the new value, over the ones still running
       changes.redirectLast(by: oldValue - newValue)
-      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, with: ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: newValue, at: now))
+      replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, with: ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: newValue, at: now), value: value)
       return true
     }
 
@@ -141,101 +139,14 @@ extension CALayer {
       for (key, _) in animations {
         removeAnimation(forKey: key)
       }
+      setKeyPathValue(keyPath, value)
     } else {
       replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, withChangeTo: value, from: offset, over: changes, hasLoops: hasLoops, timing: timing, landsLast: false, at: now)
     }
     return true
   }
 
-  /// Stops a change that an animation of the layer shows, see `AnimatedChange.stop()`.
-  ///
-  /// It also removes the animation of a change that is over, which Core Animation keeps while the layer isn't on screen.
-  ///
-  /// - Parameters:
-  ///   - change: The change.
-  ///   - keyPath: The key path that it changes.
-  /// - Returns: How far the value that the property ends at moves, or `nil` when the change isn't in flight.
-  func stop(_ change: AnimatedChange, ofKeyPath keyPath: String) -> AdditiveValue? {
-    guard let animations = animationSequence(forKeyPath: keyPath), let modelValue = modelValue(forKeyPath: keyPath).flatMap({ AdditiveValue($0) }) else {
-      return nil
-    }
-
-    let now = currentTime
-    for (key, animation) in animations {
-      if animation.animation.animatedChange === change || animation.animation is ValueChangesAnimation,
-         AnimationPlayback(animation.animation, commitTime: now).isOver(at: now)
-      {
-        removeAnimation(forKey: key)
-        continue
-      }
-      guard let animation = animation.directAnimation,
-            // one that covers others ends at its own value, also when another one was set since
-            case let endValue = animation.isAdditive ? modelValue : (animation as? CABasicAnimation)?.toValue.flatMap({ AdditiveValue($0) }) ?? modelValue,
-            var changes = ValueChanges(animation, modelValue: endValue, at: now, canBeEndless: true),
-            case let remainingTime = changes.remainingTime(at: now),
-            let stoppedChange = changes.remove(change)
-      else {
-        continue
-      }
-
-      // the change's own distance tells how far the value moves back, as its animation can also start from what a loop or
-      // an animation that it covers shows. a value that took the change over stays
-      let range = AnimatedValueRange(keyPath: keyPath)
-      let remainingFactor = stoppedChange.timing.remainingFactor(at: 0, now: now)
-      let landingValue = change.isTakenOver ? modelValue : range.limiting(modelValue - change.distance.scaled(by: remainingFactor))
-      let value = range.value(of: landingValue)
-
-      // the others keep their begin, so that they stay below the animations that began since. they're added last, so they
-      // begin right before the ones that were added after them and begin at the same time
-      var beginTime = min(animation.beginTime(committedAt: now), now)
-      if beginTime < now, animations.drop(while: { $0.key != key }).dropFirst().contains(where: { $0.animation.animation.beginTime == beginTime }) {
-        beginTime = beginTime.nextDown
-      }
-      let others = changes.changes.isEmpty ? nil : ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: landingValue, at: beginTime)
-
-      // what the property would jump by, also because of animations that don't follow its value, such as a group. an
-      // animation that covers it hides the value and the changes below
-      var jump = modelValue - landingValue
-      for other in animations.map(\.animation).inBeginOrder(at: now) {
-        if other.animation === animation {
-          jump += stoppedChange.offset.scaled(by: remainingFactor)
-        } else if other.covers(keyPath, at: now) {
-          jump = jump.zero
-        }
-      }
-      let keptAnimations = animations.filter { $0.key != key }.map(\.animation)
-      let newAnimations = keptAnimations + (others.map { [.direct($0)] } ?? [])
-      if let shownValue = evaluatedValue(forKeyPath: keyPath, modelValue: modelValue.value, animations: animations.map(\.animation), at: now),
-         let keptValue = evaluatedValue(forKeyPath: keyPath, modelValue: value, animations: keptAnimations, at: now),
-         let newValue = evaluatedValue(forKeyPath: keyPath, modelValue: value, animations: newAnimations, at: now)
-      {
-        jump = newValue.isClose(to: shownValue) ? jump.zero : shownValue - keptValue - changes.sum(at: 0, now: now, zero: jump.zero)
-      }
-
-      if !jump.isZero {
-        let duration = CAAnimation.neverFinishes(duration: remainingTime) ? Animations.defaultAnimationDuration : remainingTime
-        replaceAnimations(withKeys: CollectionOfOne(key), ofKeyPath: keyPath, withChangeTo: value, from: jump, over: changes, hasLoops: false, timing: .easeOut(duration: duration), landsLast: false, at: now)
-      } else if let others {
-        replaceAnimations(withKeys: CollectionOfOne(key), ofKeyPath: keyPath, with: others)
-      } else {
-        removeAnimation(forKey: key)
-      }
-      setKeyPathValue(keyPath, value, isDestination: false)
-      return landingValue - modelValue
-    }
-    return nil
-  }
-
-  private func evaluatedValue(forKeyPath keyPath: String, modelValue: Any, animations: some Sequence<KeyPathAnimation>, at now: TimeInterval) -> AdditiveValue? {
-    switch AnimatedValue.value(keyPath: keyPath, modelValue: modelValue, keyPathAnimations: animations, at: now) {
-    case .value(let value):
-      return value.flatMap { AdditiveValue($0) }
-    case .unevaluable:
-      return nil
-    }
-  }
-
-  /// Replaces animations of a key path with one that adds a change to others.
+  /// Replaces animations of a key path with one that adds a change to others, and sets the key path's value.
   ///
   /// - Parameters:
   ///   - keys: The keys of the animations to replace.
@@ -271,10 +182,6 @@ extension CALayer {
     #endif
 
     var (offset, changes) = (offset, changes)
-    if landsLast {
-      // nothing else ends the changes that the fade took over, or its animation, which its delegate waits for
-      changes?.forgetSources()
-    }
     if hasLoops, let offsetOverLoops = offsetOverLoops(forKeyPath: keyPath, to: value, at: now) {
       offset = offsetOverLoops - (changes?.sum(at: 0, now: now, zero: offset.zero) ?? offset.zero)
       changes = changes ?? ValueChanges([])
@@ -307,11 +214,11 @@ extension CALayer {
       animation = changeAnimation
     }
 
-    replaceAnimations(withKeys: keys, ofKeyPath: keyPath, with: animation)
+    replaceAnimations(withKeys: keys, ofKeyPath: keyPath, with: animation, value: value)
   }
 
-  /// Replaces animations of a key path with another one.
-  private func replaceAnimations(withKeys keys: some Sequence<String>, ofKeyPath keyPath: String, with animation: CAPropertyAnimation) {
+  /// Replaces animations of a key path with another one, and sets the key path's value.
+  private func replaceAnimations(withKeys keys: some Sequence<String>, ofKeyPath keyPath: String, with animation: CAPropertyAnimation, value: Any) {
     #if DEBUG && !COMPOSEUI_BENCHMARK
     warnOfUnsupportedAnimation(ofKeyPath: keyPath)
     #endif
@@ -319,6 +226,7 @@ extension CALayer {
       removeAnimation(forKey: key)
     }
     addWithOwnTiming(animation, forKey: uniqueAnimationKey(key: LayerKeyPath.objectiveC(keyPath)))
+    setKeyPathValue(keyPath, value)
   }
 }
 
