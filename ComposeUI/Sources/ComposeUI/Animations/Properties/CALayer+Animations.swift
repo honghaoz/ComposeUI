@@ -57,6 +57,7 @@ public extension CALayer {
   ///
   /// - Parameter takesOver: Whether the change takes over from the ones it overlaps, see `animateOverlapping`.
   internal func animate(keyPath: String, to: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) {
+    forgetEnds(ofKeyPath: keyPath)
     guard !animateOverlapping(keyPath: keyPath, to: to, timing: timing, takesOver: takesOver, updateAnimation: updateAnimation) else {
       return
     }
@@ -84,6 +85,7 @@ public extension CALayer {
   ///   - updateAnimation: An optional closure to update the animation.
   @_spi(Private)
   func animate(keyPath: String, to: CGSize, timing: AnimationTiming, updateAnimation: ((CABasicAnimation) -> Void)? = nil) {
+    forgetEnds(ofKeyPath: keyPath)
     animate(
       keyPath: keyPath,
       timing: timing,
@@ -108,6 +110,7 @@ public extension CALayer {
   ///   - updateAnimation: An optional closure to update the animation.
   @_spi(Private)
   func animate(keyPath: String, to: CGPoint, timing: AnimationTiming, updateAnimation: ((CABasicAnimation) -> Void)? = nil) {
+    forgetEnds(ofKeyPath: keyPath)
     animate(
       keyPath: keyPath,
       timing: timing,
@@ -123,19 +126,22 @@ public extension CALayer {
 
   /// Animates a number by a distance, see `animate(keyPath:by:timing:at:)`.
   @_spi(Private)
-  func animate(keyPath: String, by distance: some BinaryFloatingPoint, timing: AnimationTiming) {
+  @discardableResult
+  func animate(keyPath: String, by distance: some BinaryFloatingPoint, timing: AnimationTiming) -> AnimatedChange {
     animate(keyPath: keyPath, by: AdditiveValue(kind: .number, components: SIMD4(Double(distance), 0, 0, 0)), timing: timing)
   }
 
   /// Animates a size by a distance, see `animate(keyPath:by:timing:at:)`.
   @_spi(Private)
-  func animate(keyPath: String, by distance: CGSize, timing: AnimationTiming) {
+  @discardableResult
+  func animate(keyPath: String, by distance: CGSize, timing: AnimationTiming) -> AnimatedChange {
     animate(keyPath: keyPath, by: AdditiveValue(kind: .size, components: SIMD4(distance.width, distance.height, 0, 0)), timing: timing)
   }
 
   /// Animates a point by a distance, see `animate(keyPath:by:timing:at:)`.
   @_spi(Private)
-  func animate(keyPath: String, by distance: CGPoint, timing: AnimationTiming) {
+  @discardableResult
+  func animate(keyPath: String, by distance: CGPoint, timing: AnimationTiming) -> AnimatedChange {
     animate(keyPath: keyPath, by: AdditiveValue(kind: .point, components: SIMD4(distance.x, distance.y, 0, 0)), timing: timing)
   }
 
@@ -153,18 +159,24 @@ public extension CALayer {
   ///   - timing: The animation timing.
   ///   - time: The time that the change is made at, in the layer's time space, which the timing's delay counts from. `nil`
   ///     is now. The model value changes now either way.
+  /// - Returns: The change, which can be stopped.
   @_spi(Private)
-  func animate(keyPath: String, by distance: AdditiveValue, timing: AnimationTiming, at time: TimeInterval? = nil) {
+  @discardableResult
+  func animate(keyPath: String, by distance: AdditiveValue, timing: AnimationTiming, at time: TimeInterval? = nil) -> AnimatedChange {
     let range = AnimatedValueRange(keyPath: keyPath)
     guard let oldValue = modelValue(forKeyPath: keyPath).flatMap({ AdditiveValue($0) }), oldValue.isSameKind(as: distance), distance.kind != .rect else {
       ComposeUI.assertFailure("\(keyPath) can't move by \(distance.value)")
-      return
+      return AnimatedChange(layer: self, keyPath: keyPath, distance: distance.zero)
     }
     let landingValue = range.limiting(oldValue + distance)
     let newValue = range.value(of: landingValue)
+    let change = AnimatedChange(layer: self, keyPath: keyPath, distance: landingValue - oldValue, end: oldValue)
+    defer {
+      moveEnds(ofKeyPath: keyPath, from: oldValue)
+    }
 
-    guard !animateOverlapping(keyPath: keyPath, to: newValue, timing: timing, at: time, takesOver: false, updateAnimation: nil) else {
-      return
+    guard !animateOverlapping(keyPath: keyPath, to: newValue, timing: timing, at: time, takesOver: false, updateAnimation: { $0.animatedChange = change }) else {
+      return change
     }
     let offset = oldValue - landingValue
     animate(
@@ -174,8 +186,12 @@ public extension CALayer {
       from: { _ in offset.value },
       to: { _ in offset.zero.value },
       model: { _ in newValue },
-      updateAnimation: { $0.isAdditive = true }
+      updateAnimation: {
+        $0.isAdditive = true
+        $0.animatedChange = change
+      }
     )
+    return change
   }
 
   /// Add an animation to the layer.
