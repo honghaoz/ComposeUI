@@ -65,6 +65,7 @@ extension PausedTimeline {
     // `presentation()` doesn't limit a value to its range, unlike the screen
     let limited = AnimatedValueRange(keyPath: keyPath).limiting(shown)
     expect(computed.components.x, keyPath).to(beApproximatelyEqual(to: limited.components.x, within: tolerance))
+    expect(computed.components.y, keyPath).to(beApproximatelyEqual(to: limited.components.y, within: tolerance))
     return limited
   }
 

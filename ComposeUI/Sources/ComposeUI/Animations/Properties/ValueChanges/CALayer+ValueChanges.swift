@@ -171,7 +171,13 @@ extension CALayer {
     } else if let changes, let newValue = AdditiveValue(value), let change = ValueChanges(changeAnimation, modelValue: newValue, at: now) {
       let endsOthers = landsLast && changes.remainingTime(at: now) > change.remainingTime(at: now) + ChangeTiming.timeTolerance
       let newChanges = change.changes.map { ValueChanges.Change(offset: $0.offset, timing: $0.timing, endsOthers: endsOthers) }
-      animation = ValueChangesAnimation(ValueChanges(changes.changes + newChanges), ofKeyPath: keyPath, landingValue: newValue, at: now)
+      animation = ValueChangesAnimation(
+        ValueChanges(changes.changes + newChanges),
+        ofKeyPath: keyPath,
+        landingValue: newValue,
+        at: now,
+        canBeginAtCommit: changeAnimation.beginTime == 0
+      )
       animation.delegate = changeAnimation.delegate
     } else {
       // it isn't additive, so that it covers an animation that isn't replaced, such as a group
@@ -216,7 +222,9 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
   ///   - keyPath: The key path.
   ///   - landingValue: The value that the changes land on.
   ///   - now: The layer's current time.
-  convenience init(_ changes: ValueChanges, ofKeyPath keyPath: String, landingValue: AdditiveValue, at now: TimeInterval) {
+  ///   - canBeginAtCommit: Whether the animation can begin at the commit, see `AnimationClock.addsAtCommit`, which moves
+  ///     its changes with it. `false` for a new change that begins at a set time.
+  convenience init(_ changes: ValueChanges, ofKeyPath keyPath: String, landingValue: AdditiveValue, at now: TimeInterval, canBeginAtCommit: Bool = true) {
     self.init()
     self.keyPath = LayerKeyPath.objectiveC(keyPath)
     self.changes = changes
@@ -232,7 +240,8 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
     applyPreferredFrameRateRange()
 
     // a change that begins later keeps the keyframes on the clock's time, so it begins when it's due
-    beginTime = changes.changes.allSatisfy { $0.timing.beginTime <= recordedAt } ? CAAnimation.addedBeginTime(at: now) : recordedAt
+    let canBeginAtCommit = canBeginAtCommit && changes.changes.allSatisfy { $0.timing.beginTime <= recordedAt }
+    beginTime = canBeginAtCommit ? CAAnimation.addedBeginTime(at: now) : recordedAt
   }
 
   /// Whether the animation was made at a time, so the layer hasn't shown it yet then.

@@ -143,7 +143,8 @@ public extension CALayer {
   ///
   /// A property with a range, such as the opacity, ends in it, so it moves by less when it would go past it.
   ///
-  /// - Important: The distance must be of the key path's kind, such as a point for `position`.
+  /// - Important: The distance must be of the key path's kind, such as a point for `position`, or the layer is left alone.
+  ///   It can't be a rect, whose size is always positive, so animate `bounds.origin` and `bounds.size` instead of `bounds`.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to animate.
@@ -154,15 +155,19 @@ public extension CALayer {
   @_spi(Private)
   func animate(keyPath: String, by distance: AdditiveValue, timing: AnimationTiming, at time: TimeInterval? = nil) {
     let range = AnimatedValueRange(keyPath: keyPath)
-    let oldValue = modelValue(forKeyPath: keyPath).flatMap { AdditiveValue($0) } ?? distance.zero
-    ComposeUI.assert(oldValue.isSameKind(as: distance), "\(keyPath) can't move by \(distance.value), which is of another kind")
+    let modelValue = modelValue(forKeyPath: keyPath)
+    guard let oldValue = modelValue.map({ AdditiveValue($0) }) ?? distance.zero, oldValue.isSameKind(as: distance), distance.kind != .rect else {
+      ComposeUI.assertFailure("\(keyPath) can't move by \(distance.value)")
+      return
+    }
     let landingValue = range.limiting(oldValue + distance)
     let newValue = range.value(of: landingValue)
 
     var timing = timing
     let beginTime = time.map { CAAnimation.beginTime(at: $0, delay: timing.delay) }
-    if let beginTime {
-      timing = AnimationTiming(timing: timing.timing, delay: max(0, beginTime - currentTime), speed: timing.speed)
+    if let time {
+      // from the time itself, as a begin time is never zero, so it would give a change made at zero a delay
+      timing = AnimationTiming(timing: timing.timing, delay: max(0, time + max(0, timing.delay) - currentTime), speed: timing.speed)
     }
     let updateAnimation: (CABasicAnimation) -> Void = {
       if let beginTime {

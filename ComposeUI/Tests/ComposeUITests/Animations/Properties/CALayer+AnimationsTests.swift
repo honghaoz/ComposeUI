@@ -244,7 +244,7 @@ class CALayer_AnimationsTests: XCTestCase {
     }
   }
 
-  func test_animateBy_distanceOfAnotherKind_asserts() {
+  func test_animateBy_distanceOfAnotherKind_leavesTheLayerAlone() {
     // given:
     var messages: [String] = []
     Assert.setTestAssertionFailureHandler { message, _, _, _ in
@@ -253,12 +253,25 @@ class CALayer_AnimationsTests: XCTestCase {
     defer {
       Assert.resetTestAssertionFailureHandler()
     }
+    let layer = CALayer()
+    layer.bounds = CGRect(x: 0, y: 0, width: 50, height: 50)
+    layer.transform = CATransform3DMakeScale(2, 2, 1)
 
-    // when: a size for a point
-    CALayer().animate(keyPath: "position", by: CGSize(width: 1, height: 2), timing: .linear(duration: 1))
+    // when: a size for a point, a number for a value that doesn't add up, and a rect, which can't have a negative size
+    layer.animate(keyPath: "position", by: CGSize(width: 1, height: 2), timing: .linear(duration: 1))
+    layer.animate(keyPath: "transform", by: 1.0, timing: .linear(duration: 1))
+    layer.animate(keyPath: "bounds", by: AdditiveValue(kind: .rect, components: SIMD4(0, 0, -20, -20)), timing: .linear(duration: 1))
 
     // then:
-    expect(messages) == ["position can't move by (1.0, 2.0), which is of another kind"]
+    expect(messages) == [
+      "position can't move by (1.0, 2.0)",
+      "transform can't move by 1.0",
+      "bounds can't move by (0.0, 0.0, -20.0, -20.0)",
+    ]
+    expect(layer.animationKeys()) == nil
+    expect(layer.position) == .zero
+    expect(layer.transform.m11) == 2
+    expect(layer.bounds) == CGRect(x: 0, y: 0, width: 50, height: 50)
   }
 
   func test_animateBy_pastTheRange_movesByLess() throws {
@@ -306,6 +319,42 @@ class CALayer_AnimationsTests: XCTestCase {
         // then:
         expect(timeline.layer.animationKeys(), keyPath) == nil
         try timeline.expectModelValue(keyPath, start + distance)
+      }
+    }
+  }
+
+  func test_animateBy_withoutADuration_atTimeZero_changesAtOnce() {
+    // given: a layer whose time is zero
+    let layer = CALayer()
+    layer.speed = 0
+    expect(layer.currentTime) == 0
+
+    // when:
+    layer.animate(keyPath: "borderWidth", by: .number(4), timing: .linear(duration: 0), at: 0)
+
+    // then:
+    expect(layer.animationKeys()) == nil
+    expect(layer.borderWidth) == 4
+  }
+
+  func test_animateBy_atATime_whileAnimationsBeginAtTheCommit_beginsThen() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes {
+      // given: a change in flight, while animations begin at the commit
+      let timeline = PausedTimeline(keyPath, start)
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4), at: 100)
+      CATransaction.flush()
+      AnimationClock.beginsAtCommit = true
+      defer {
+        AnimationClock.beginsAtCommit = false
+      }
+
+      // when: a change that commits later than its time
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4), at: 100)
+      timeline.show(at: 101)
+
+      // then:
+      for (time, progress) in [(101, 0.25), (102, 0.5), (103, 0.75)] as [(TimeInterval, Double)] {
+        try timeline.expectShown(keyPath, start + distance.scaled(by: progress), at: time, within: 1e-3)
       }
     }
   }
