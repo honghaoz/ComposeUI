@@ -32,11 +32,10 @@ import QuartzCore
 
 /// The timing of a change of a layer's property: when the change begins, its curve and its speed, which give how far along
 /// the change is at any time.
-@_spi(Private)
-public struct ChangeTiming {
+struct ChangeTiming {
 
   /// The time the change begins, in the layer's time space, never zero when it's from `CAAnimation.beginTime(at:delay:)`.
-  public let beginTime: TimeInterval
+  let beginTime: TimeInterval
 
   /// The curve of the change.
   let curve: AnimationCurve
@@ -72,7 +71,7 @@ public struct ChangeTiming {
   /// - Parameters:
   ///   - animation: The animation, whose curve, duration and speed the change has.
   ///   - beginTime: The time the change begins, in the layer's time space.
-  public init(_ animation: CABasicAnimation, beginTime: TimeInterval) {
+  init(_ animation: CABasicAnimation, beginTime: TimeInterval) {
     self.beginTime = beginTime
     curve = AnimationCurve(animation)
     speed = Double(animation.speed)
@@ -93,7 +92,7 @@ public struct ChangeTiming {
   }
 
   /// The time the change ends, in the layer's time space.
-  public var endTime: TimeInterval {
+  var endTime: TimeInterval {
     beginTime + curve.duration / speed
   }
 
@@ -150,7 +149,7 @@ public struct ChangeTiming {
   ///   - now: The layer's current time.
   ///   - beforeLanding: Whether the change shows its landing factor at its landing time instead of zero.
   /// - Returns: One until the change begins, zero once it has landed.
-  public func remainingFactor(at time: TimeInterval, now: TimeInterval, beforeLanding: Bool = false) -> Double {
+  func remainingFactor(at time: TimeInterval, now: TimeInterval, beforeLanding: Bool = false) -> Double {
     guard let remainingTime = remainingTime(at: now) else {
       return 0
     }
