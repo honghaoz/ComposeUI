@@ -57,7 +57,6 @@ public extension CALayer {
   ///
   /// - Parameter takesOver: Whether the change takes over from the ones it overlaps, see `animateOverlapping`.
   internal func animate(keyPath: String, to: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) {
-    forgetEnds(ofKeyPath: keyPath)
     guard !animateOverlapping(keyPath: keyPath, to: to, timing: timing, takesOver: takesOver, updateAnimation: updateAnimation) else {
       return
     }
@@ -85,7 +84,6 @@ public extension CALayer {
   ///   - updateAnimation: An optional closure to update the animation.
   @_spi(Private)
   func animate(keyPath: String, to: CGSize, timing: AnimationTiming, updateAnimation: ((CABasicAnimation) -> Void)? = nil) {
-    forgetEnds(ofKeyPath: keyPath)
     animate(
       keyPath: keyPath,
       timing: timing,
@@ -110,7 +108,6 @@ public extension CALayer {
   ///   - updateAnimation: An optional closure to update the animation.
   @_spi(Private)
   func animate(keyPath: String, to: CGPoint, timing: AnimationTiming, updateAnimation: ((CABasicAnimation) -> Void)? = nil) {
-    forgetEnds(ofKeyPath: keyPath)
     animate(
       keyPath: keyPath,
       timing: timing,
@@ -170,27 +167,26 @@ public extension CALayer {
     }
     let landingValue = range.limiting(oldValue + distance)
     let newValue = range.value(of: landingValue)
-    let change = AnimatedChange(layer: self, keyPath: keyPath, distance: landingValue - oldValue, end: oldValue)
-    defer {
-      moveEnds(ofKeyPath: keyPath, from: oldValue)
-    }
-
-    guard !animateOverlapping(keyPath: keyPath, to: newValue, timing: timing, at: time, takesOver: false, updateAnimation: { $0.animatedChange = change }) else {
-      return change
-    }
-    let offset = oldValue - landingValue
-    animate(
-      keyPath: keyPath,
-      timing: timing,
-      at: time,
-      from: { _ in offset.value },
-      to: { _ in offset.zero.value },
-      model: { _ in newValue },
-      updateAnimation: {
-        $0.isAdditive = true
-        $0.animatedChange = change
+    let change = AnimatedChange(layer: self, keyPath: keyPath, distance: landingValue - oldValue)
+    addChange(change)
+    moveChanges {
+      guard !animateOverlapping(keyPath: keyPath, to: newValue, timing: timing, at: time, takesOver: false, updateAnimation: { $0.animatedChange = change }) else {
+        return
       }
-    )
+      let offset = oldValue - landingValue
+      animate(
+        keyPath: keyPath,
+        timing: timing,
+        at: time,
+        from: { _ in offset.value },
+        to: { _ in offset.zero.value },
+        model: { _ in newValue },
+        updateAnimation: {
+          $0.isAdditive = true
+          $0.animatedChange = change
+        }
+      )
+    }
     return change
   }
 

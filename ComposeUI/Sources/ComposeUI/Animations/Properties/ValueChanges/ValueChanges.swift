@@ -54,7 +54,7 @@ public struct ValueChanges {
     var isNew = false
 
     /// What stops the change, or `nil` for a change that nothing stops.
-    let source: AnimatedChange?
+    var source: AnimatedChange?
 
     /// Creates a change.
     ///
@@ -208,27 +208,20 @@ public struct ValueChanges {
   /// - Parameters:
   ///   - source: The change.
   ///   - now: The layer's current time.
-  /// - Returns: The part of the offset that the change leaves out, or `nil` when the changes stay as they are: the change
-  ///   isn't one of them, or lands with a later one, see `Change.endsOthers`.
+  /// - Returns: The part of the offset that the change leaves out, or `nil` when the change isn't one of them.
   mutating func stop(_ source: AnimatedChange, at now: TimeInterval) -> AdditiveValue? {
-    guard let index = changes.firstIndex(where: { $0.source === source }), !changes[(index + 1)...].contains(where: \.endsOthers) else {
+    guard let index = changes.firstIndex(where: { $0.source === source }) else {
       return nil
     }
     let change = changes.remove(at: index)
     return change.offset.scaled(by: change.timing.remainingFactor(at: 0, now: now))
   }
 
-  /// Adds a change that takes the property from the value it shows now to another one than it would land on.
-  ///
-  /// - Parameters:
-  ///   - offset: The value that the property would land on minus the other one.
-  ///   - duration: The duration.
-  ///   - now: The layer's current time.
-  ///   - beginsAtCommit: Whether it begins at the commit, see `Change.beginsAtCommit`.
-  mutating func glide(by offset: AdditiveValue, over duration: TimeInterval, at now: TimeInterval, beginsAtCommit: Bool) {
-    var change = Change(offset: offset, timing: ChangeTiming(.easeOut(duration: duration), at: now), endsOthers: false, beginsAtCommit: beginsAtCommit)
-    change.isNew = true
-    changes.append(change)
+  /// Lets nothing stop the changes any more.
+  mutating func forgetSources() {
+    for index in changes.indices {
+      changes[index].source = nil
+    }
   }
 
   /// Moves the value that the last change starts from, relative to the one that it lands on.

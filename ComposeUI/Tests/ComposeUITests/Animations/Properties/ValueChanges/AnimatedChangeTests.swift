@@ -172,6 +172,25 @@ class AnimatedChangeTests: XCTestCase {
     expect(timeline.layer.shadowRadius) == 4
   }
 
+  func test_stop_afterTheEnd_removesTheAnimation() {
+    for keyPath in ["borderWidth", "opacity"] {
+      // given: changes that are over, whose animations Core Animation keeps until the next commit
+      let timeline = PausedTimeline(keyPath, .number(0))
+      let change = timeline.layer.animate(keyPath: keyPath, by: .number(0.4), timing: .linear(duration: 1))
+      let other = timeline.layer.animate(keyPath: keyPath, by: .number(0.4), timing: .linear(duration: 2))
+      timeline.move(to: 103)
+      expect(timeline.layer.animationKeys()) != nil
+
+      // when:
+      change.stop()
+      other.stop()
+
+      // then:
+      expect(timeline.layer.animationKeys(), keyPath) == nil
+      expect(change.distance.components.x) == 0.4
+    }
+  }
+
   func test_stop_duringAWaitingChange_thenRetargeted_glidesNow() throws {
     for keyPath in ["opacity", "shadowOpacity", "cornerRadius"] {
       // given: a change that runs, and one that begins later
@@ -208,7 +227,307 @@ class AnimatedChangeTests: XCTestCase {
     try timeline.expectShown("opacity", .number(1), at: 102)
   }
 
+  func test_stop_fadedSince_goesOnWithTheFade() {
+    // given: a change, and a longer fade that takes it over
+    let timeline = PausedTimeline("opacity", .number(0))
+    let change = timeline.layer.animate(keyPath: "opacity", by: .number(0.5), timing: .linear(duration: 4))
+    timeline.show(at: 101)
+    var isCompleted = false
+    timeline.layer.animateOpacity(to: 0.2, timing: .linear(duration: 6)) { isCompleted = true }
+    timeline.show(at: 102)
+
+    // when:
+    change.stop()
+    CATransaction.flush()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+
+    // then: the fade isn't over
+    expect(isCompleted) == false
+    expect(change.distance.components.x) == 0.5
+    expect(timeline.layer.opacity) == 0.2
+  }
+
+  // MARK: - Other Animations
+
+  func test_stop_overAGroup_doesNotJump() throws {
+    // given: a change that covers a group's animation
+    let timeline = PausedTimeline("opacity", .number(1))
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 0
+    fade.toValue = 0.8
+    fade.duration = 4
+    let group = CAAnimationGroup()
+    group.animations = [fade]
+    group.duration = 4
+    group.beginTime = 100
+    timeline.layer.add(group, forKey: "group")
+    timeline.show(at: 101)
+    let change = timeline.layer.animate(keyPath: "opacity", by: .number(-0.5), timing: .linear(duration: 2))
+    try timeline.expectShown("opacity", .number(0.35), at: 102)
+
+    // when:
+    change.stop()
+
+    // then: it goes on from the value shown, with the group
+    try timeline.expectShown("opacity", .number(0.35), at: 102)
+    try timeline.expectShown("opacity", .number(0.6), at: 103.01, within: 5e-3)
+    try timeline.expectShown("opacity", .number(0.35), at: 105)
+    try timeline.expectModelValue("opacity", .number(0.35))
+  }
+
+  func test_stop_coveredByALaterAnimation_doesNotJump() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes {
+      // given: a change, and an animation between two values that covers it
+      let timeline = PausedTimeline(keyPath, start)
+      let change = timeline.layer.animate(keyPath: keyPath, by: distance, timing: .linear(duration: 4))
+      timeline.show(at: 101)
+      let values = [0.2, 0.6].map { (start + distance.scaled(by: $0)).value }
+      timeline.layer.animate(key: "cover", keyPath: keyPath, timing: .linear(duration: 2), from: { _ in values[0] }, to: { _ in values[1] })
+      timeline.show(at: 102)
+
+      // when:
+      change.stop()
+
+      // then: the later one goes on as before
+      for (time, progress) in [(102, 0.4), (102.5, 0.5), (104, 0.6)] as [(TimeInterval, Double)] {
+        try timeline.expectShown(keyPath, start + distance.scaled(by: progress), at: time)
+      }
+    }
+  }
+
+  func test_stop_duringALoopAtTheEndOfTheRange_doesNotJump() throws {
+    // given: a loop that Core Animation cuts off at the range's end, and a change that is retargeted in the same turn
+    let timeline = PausedTimeline("cornerRadius", .number(10))
+    let loop = CABasicAnimation(keyPath: "cornerRadius")
+    loop.fromValue = 0
+    loop.toValue = -4
+    loop.duration = 1
+    loop.autoreverses = true
+    loop.repeatCount = .infinity
+    loop.isAdditive = true
+    loop.beginTime = 100
+    timeline.layer.add(loop, forKey: "loop")
+    let change = timeline.layer.animate(keyPath: "cornerRadius", by: .number(-10), timing: .linear(duration: 4))
+    timeline.show(at: 101)
+    timeline.layer.animate(keyPath: "cornerRadius", by: .number(-2), timing: .linear(duration: 3))
+    timeline.layer.retarget(keyPath: "cornerRadius", to: CGFloat(6))
+    let shownBefore = try (timeline.layer.shownValue(forKeyPath: "cornerRadius") as? CGFloat).unwrap()
+
+    // when:
+    change.stop()
+
+    // then:
+    let shown = try (timeline.layer.shownValue(forKeyPath: "cornerRadius") as? CGFloat).unwrap()
+    expect(shown).to(beApproximatelyEqual(to: shownBefore, within: 1e-4))
+  }
+
+  func test_stop_afterAComponentChanged_staysThere() throws {
+    for stopsPosition in [true, false] {
+      // given: changes of a position and of its x
+      let timeline = PausedTimeline("position", .point(10, 20))
+      let change: AnimatedChange
+      if stopsPosition {
+        change = timeline.layer.animate(keyPath: "position", by: .point(100, 0), timing: .linear(duration: 4))
+        timeline.move(to: 101)
+        timeline.layer.animate(keyPath: "position.x", by: .number(10), timing: .linear(duration: 4))
+      } else {
+        change = timeline.layer.animate(keyPath: "position.x", by: .number(100), timing: .linear(duration: 4))
+        timeline.move(to: 101)
+        timeline.layer.animate(keyPath: "position", by: .point(10, 0), timing: .linear(duration: 4))
+      }
+
+      // when: the first one stops halfway
+      timeline.show(at: 102)
+      change.stop()
+
+      // then: the other one goes on
+      try timeline.expectModelValue("position", .point(70, 20))
+      try timeline.expectShown("position", .point(62.5, 20), at: 102)
+      try timeline.expectShown("position", .point(70, 20), at: 106)
+    }
+  }
+
   // MARK: - A Value Set Since
+
+  func test_stop_retargetedAwayAndBack_endsThere() throws {
+    // given: a spring, which goes on while another value is set, and then its own end again
+    let timeline = PausedTimeline("borderWidth", .number(0))
+    let change = timeline.layer.animate(keyPath: "borderWidth", by: .number(10), timing: .spring(dampingRatio: 0.5, response: 4))
+    timeline.show(at: 100.5)
+    timeline.layer.retarget(keyPath: "borderWidth", to: CGFloat(20))
+    timeline.layer.retarget(keyPath: "borderWidth", to: CGFloat(10))
+
+    // when:
+    change.stop()
+
+    // then:
+    try timeline.expectModelValue("borderWidth", .number(10))
+    try timeline.expectShown("borderWidth", .number(10), at: 120)
+  }
+
+  func test_stop_retargetedWithoutAGlide_endsThere() throws {
+    // given: a spring, and a change of which 6 are left
+    let timeline = PausedTimeline("borderWidth", .number(0))
+    let change = timeline.layer.animate(keyPath: "borderWidth", by: .number(10), timing: .spring(dampingRatio: 0.5, response: 4))
+    timeline.layer.animate(keyPath: "borderWidth", by: .number(8), timing: .linear(duration: 4))
+    timeline.show(at: 101)
+
+    // when: a retarget to 6 less has nothing to glide, and the end is set again
+    timeline.layer.retarget(keyPath: "borderWidth", to: CGFloat(12))
+    expect(timeline.layer.basicAnimations(forKeyPath: "borderWidth").count) == 1
+    timeline.layer.setKeyPathValue("borderWidth", CGFloat(18))
+    change.stop()
+
+    // then:
+    try timeline.expectModelValue("borderWidth", .number(18))
+  }
+
+  func test_stop_setSince_thenMovedBackToItsEnd_endsThere() throws {
+    // given: another value that is set during a change, and a change from there to the end of the first one
+    let timeline = PausedTimeline("borderWidth", .number(0))
+    let change = timeline.layer.animate(keyPath: "borderWidth", by: .number(10), timing: .linear(duration: 4))
+    timeline.show(at: 101)
+    timeline.layer.setKeyPathValue("borderWidth", CGFloat(20))
+    timeline.layer.animate(keyPath: "borderWidth", by: .number(-10), timing: .linear(duration: 1))
+
+    // when:
+    change.stop()
+
+    // then:
+    try timeline.expectModelValue("borderWidth", .number(10))
+  }
+
+  func test_stop_setToANearValueSince_endsThere() throws {
+    // given:
+    let timeline = PausedTimeline("opacity", .number(0))
+    let change = timeline.layer.animate(keyPath: "opacity", by: .number(1), timing: .linear(duration: 4))
+    timeline.show(at: 101)
+    timeline.layer.setKeyPathValue("opacity", Float(0.9995))
+
+    // when:
+    change.stop()
+
+    // then:
+    try timeline.expectModelValue("opacity", .number(0.9995))
+  }
+
+  func test_stop_coverThatNeverSettles_setSince_endsThere() throws {
+    // given: a spring without damping, which covers another change as it can't be added to it, and a value set since
+    let timeline = PausedTimeline("opacity", .number(0.5))
+    timeline.layer.animate(keyPath: "opacity", by: .number(0.1), timing: .linear(duration: 1))
+    let change = timeline.layer.animate(keyPath: "opacity", by: .number(0.1), timing: .spring(dampingRatio: 0, response: 1))
+    timeline.show(at: 101)
+    timeline.layer.setKeyPathValue("opacity", Float(0.4))
+
+    // when:
+    change.stop()
+
+    // then:
+    try timeline.expectShown("opacity", .number(0.4), at: 110)
+  }
+
+  func test_stop_setSince_laterRetargetKeepsASpringRunning() {
+    // given: a spring and another change, which stops after a value was set
+    let timeline = PausedTimeline("position", .point(0, 0))
+    let change = timeline.layer.animate(keyPath: "position", by: .point(10, 0), timing: .linear(duration: 4))
+    timeline.layer.animate(keyPath: "position", by: .point(100, 0), timing: .spring(dampingRatio: 0.5, response: 2))
+    timeline.show(at: 100.25)
+    timeline.layer.setKeyPathValue("position", CGPoint(x: 50, y: 0))
+    change.stop()
+
+    // when:
+    timeline.layer.retarget(keyPath: "position", to: CGPoint(x: 60, y: 0))
+
+    // then:
+    expect(timeline.layer.basicAnimations(forKeyPath: "position").contains { $0 is CASpringAnimation }) == true
+  }
+
+  func test_stop_setDirectlySince_staysThere() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes {
+      // given: a change, and a value that is set past ComposeUI a quarter in
+      let timeline = PausedTimeline(keyPath, start)
+      let change = timeline.layer.animate(keyPath: keyPath, by: distance, timing: .linear(duration: 4))
+      timeline.show(at: 101)
+      CATransaction.disableAnimations {
+        timeline.layer.setValue(AnimatedValueRange(keyPath: keyPath).value(of: start + distance.scaled(by: 0.875)), forKeyPath: keyPath)
+      }
+
+      // when:
+      change.stop()
+
+      // then:
+      let end = start + distance.scaled(by: 0.125)
+      try timeline.expectShown(keyPath, end, at: 101)
+      try timeline.expectModelValue(keyPath, end)
+    }
+  }
+
+  func test_stop_frameSetSince_endsThere() throws {
+    let frame = CGRect(x: 20, y: 30, width: 40, height: 50)
+    let updates: [(CALayer) -> Void] = [
+      { $0.animateFrame(to: frame, timing: .linear(duration: 1)) },
+      { $0.retargetFrame(to: frame) },
+    ]
+    for update in updates {
+      // given: a move and a resize, and a new frame
+      let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5))
+      let move = timeline.layer.animate(keyPath: "position", by: .point(100, 0), timing: .linear(duration: 4))
+      let resize = timeline.layer.animate(keyPath: "bounds.size", by: .size(20, 0), timing: .linear(duration: 4))
+      timeline.show(at: 101)
+      update(timeline.layer)
+
+      // when:
+      move.stop()
+      resize.stop()
+
+      // then:
+      expect(timeline.layer.frame) == frame
+      try timeline.expectShown("position", .point(40, 55), at: 110)
+      try timeline.expectShown("bounds.size", .size(40, 50), at: 110)
+    }
+  }
+
+  func test_stop_componentAnimatedToAValueSince_endsThere() throws {
+    for (keyPath, end) in [("position", AdditiveValue.point(100, 40)), ("position.y", .point(25, 40))] {
+      // given: a move, and an animation of a component of the position to a value
+      let timeline = PausedTimeline("position", .point(0, 0))
+      let change = timeline.layer.animate(keyPath: "position", by: .point(100, 0), timing: .linear(duration: 4))
+      timeline.show(at: 101)
+      if keyPath == "position" {
+        timeline.layer.animate(keyPath: "position.y", to: 40, timing: .linear(duration: 1))
+      } else {
+        // a distance takes nothing over
+        timeline.layer.animate(keyPath: "position.y", by: 40, timing: .linear(duration: 1))
+      }
+
+      // when:
+      change.stop()
+
+      // then:
+      try timeline.expectShown("position", .point(25, 0), at: 101)
+      try timeline.expectShown("position", end, at: 110)
+      try timeline.expectModelValue("position", end)
+    }
+  }
+
+  func test_stop_retargetedInTheSameTurn_movesNothing() throws {
+    for keyPath in ["opacity", "shadowOpacity", "cornerRadius"] {
+      // given: a change that begins later, which goes to another value instead
+      let timeline = PausedTimeline(keyPath, .number(0))
+      timeline.layer.animate(keyPath: keyPath, by: .number(0.2), timing: .linear(duration: 4))
+      timeline.show(at: 101)
+      let change = timeline.layer.animate(keyPath: keyPath, by: .number(0.2), timing: .linear(duration: 4, delay: 1))
+      timeline.layer.retarget(keyPath: keyPath, to: AnimatedValueRange(keyPath: keyPath).value(of: .number(0.9)))
+
+      // when:
+      change.stop()
+
+      // then: the property still ends where the other value took it
+      expect(change.distance.components.x, keyPath).to(beApproximatelyEqual(to: 0.2, within: 1e-6))
+      try timeline.expectShown(keyPath, .number(0.05), at: 101)
+      try timeline.expectShown(keyPath, .number(0.9), at: 107)
+    }
+  }
 
   func test_stop_animatedToAValueSince_endsThere() throws {
     for (keyPath, start, distance) in PausedTimeline.changes {
@@ -381,6 +700,25 @@ class AnimatedChangeTests: XCTestCase {
     expect(try values.last.unwrap()).to(beApproximatelyEqual(to: 1, within: 1e-6))
   }
 
+  func test_stop_whileOthersOvershootTheRange_theyGoOn() throws {
+    // given: a spring that overshoots the range during another change, and the same spring from where that one stops
+    let spring = AnimationTiming.spring(dampingRatio: 0.2, response: 1)
+    let timeline = PausedTimeline("cornerRadius", .number(1.5))
+    let change = timeline.layer.animate(keyPath: "cornerRadius", by: .number(-0.5), timing: .linear(duration: 4))
+    timeline.layer.animate(keyPath: "cornerRadius", by: .number(-1), timing: spring)
+    let reference = PausedTimeline("cornerRadius", .number(1.4375))
+    reference.layer.animate(keyPath: "cornerRadius", by: .number(-1), timing: spring)
+    try timeline.expectShown("cornerRadius", .number(0), at: 100.5)
+
+    // when:
+    change.stop()
+
+    // then:
+    for time in [100.5, 100.7, 101, 102] {
+      try timeline.expectShown("cornerRadius", reference.shown("cornerRadius", at: time), at: time, within: 2e-3)
+    }
+  }
+
   func test_stop_overshootPastTheRange_endsInRange() throws {
     // given: a spring that overshoots
     let timeline = PausedTimeline("cornerRadius", .number(10))
@@ -393,9 +731,79 @@ class AnimatedChangeTests: XCTestCase {
     // then:
     expect(timeline.layer.cornerRadius) == 0
     expect(timeline.layer.animationKeys()) == nil
+    expect(change.distance.components.x) == -10
   }
 
   // MARK: - Animate
+
+  func test_count_changeThatEnded_isReleased() {
+    for keyPath in ["borderWidth", "opacity"] {
+      let count = AnimatedChange.count
+      autoreleasepool {
+        // given: changes that overlap
+        let timeline = PausedTimeline(keyPath, .number(0))
+        for _ in 0 ..< 3 {
+          timeline.layer.animate(keyPath: keyPath, by: .number(0.1), timing: .linear(duration: 1))
+        }
+        expect(AnimatedChange.count, keyPath) == count + 3
+
+        // when:
+        timeline.layer.removeAllAnimations()
+        CATransaction.flush()
+      }
+
+      // then:
+      expect(AnimatedChange.count, keyPath).toEventually(beEqual(to: count))
+    }
+  }
+
+  #if canImport(AppKit)
+  func test_viewLayer_movedSince_scaleChangeStaysFree() throws {
+    // given: a view that keeps its transform, whose layer scales
+    let window = TestWindow()
+    let view = BaseView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+    window.contentView().addSubview(view)
+    let layer = view.layer()
+    layer.transform = CATransform3DMakeScale(2, 2, 1)
+    layer.keepTransform(layer.transform)
+    let change = layer.animate(keyPath: "transform.scale", by: .number(2), timing: .linear(duration: 1, delay: 1))
+
+    // when: the view moves, which makes AppKit reset the transform for a moment
+    layer.setKeyPathValue("position", CGPoint(x: 50, y: 50))
+    change.stop()
+
+    // then:
+    try expect((layer.value(forKeyPath: "transform.scale") as? CGFloat).unwrap()).to(beApproximatelyEqual(to: 2, within: 1e-6))
+  }
+
+  func test_viewLayer_changedWhileTheViewMoves() throws {
+    // given: a view whose owner changes its layer once AppKit tells it that the view moved
+    let window = TestWindow()
+    let view = BaseView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+    window.contentView().addSubview(view)
+    let layer = view.layer()
+    var nestedChange: AnimatedChange?
+    let observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: nil) { _ in
+      if nestedChange == nil {
+        nestedChange = layer.animate(keyPath: "borderWidth", by: 10, timing: .linear(duration: 1, delay: 1))
+        layer.animate(keyPath: "position", to: CGPoint(x: 50, y: 50), timing: .linear(duration: 1))
+      }
+    }
+    defer {
+      NotificationCenter.default.removeObserver(observer)
+    }
+
+    // when:
+    let change = layer.animate(keyPath: "position", by: CGPoint(x: 100, y: 0), timing: .linear(duration: 1, delay: 1))
+    layer.animate(keyPath: "borderWidth", to: 4, timing: .linear(duration: 1))
+    change.stop()
+    try nestedChange.unwrap().stop()
+
+    // then: both end at the values that were set after them
+    expect(layer.position) == CGPoint(x: 50, y: 50)
+    expect(layer.borderWidth) == 4
+  }
+  #endif
 
   func test_viewLayer_updatesTheView() throws {
     // given: a view that fades

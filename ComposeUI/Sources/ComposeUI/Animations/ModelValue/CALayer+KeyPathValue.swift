@@ -33,6 +33,8 @@ import QuartzCore
 extension CALayer {
 
   func setKeyPathValue(_ keyPath: String, _ value: Any) {
+    takeOverChanges(ofKeyPath: keyPath)
+
     #if canImport(AppKit)
     // an NSView's frame doesn't follow its layer's geometry: after `layer.position = CGPoint(200, 320)`, `layer.frame`
     // has moved but `backedView.frame` keeps the old origin, while UIKit keeps the two in sync. AppKit also rebuilds

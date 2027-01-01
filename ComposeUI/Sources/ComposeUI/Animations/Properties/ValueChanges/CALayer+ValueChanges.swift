@@ -153,8 +153,7 @@ extension CALayer {
   /// - Parameters:
   ///   - change: The change.
   ///   - keyPath: The key path that it changes.
-  /// - Returns: The part of the change's offset, the old value minus the new one, that it leaves out, or `nil` when it
-  ///   isn't in flight.
+  /// - Returns: How far the value that the property ends at moves, or `nil` when the change isn't in flight.
   func stop(_ change: AnimatedChange, ofKeyPath keyPath: String) -> AdditiveValue? {
     guard let animations = animationSequence(forKeyPath: keyPath), let modelValue = modelValue(forKeyPath: keyPath).flatMap({ AdditiveValue($0) }) else {
       return nil
@@ -169,72 +168,50 @@ extension CALayer {
         continue
       }
       guard let animation = animation.directAnimation,
-            var changes = ValueChanges(animation, modelValue: modelValue, at: now, canBeEndless: true),
+            // one that covers others ends at its own value, also when another one was set since
+            case let endValue = animation.isAdditive ? modelValue : (animation as? CABasicAnimation)?.toValue.flatMap({ AdditiveValue($0) }) ?? modelValue,
+            var changes = ValueChanges(animation, modelValue: endValue, at: now, canBeEndless: true),
             case let remainingTime = changes.remainingTime(at: now),
             let offset = changes.stop(change, at: now)
       else {
         continue
       }
 
+      // a value that took the change over stays, and the others can add up to one past the range without the change
       let range = AnimatedValueRange(keyPath: keyPath)
-      let end = modelValue + offset
-      // a value that the property was set or animated to since stays, and the others can add up to one past the range
-      let isSetSince = !(change.end?.isEnd(modelValue) ?? false)
-      let landingValue = isSetSince ? modelValue : range.limiting(end)
-      defer {
-        moveEnds(ofKeyPath: keyPath, from: modelValue)
+      let landingValue = change.isTakenOver ? modelValue : range.limiting(modelValue + offset)
+      let value = range.value(of: landingValue)
+
+      // what the property would jump by, also because of animations that don't follow its value, such as a group
+      var jump = modelValue + offset - landingValue
+      if let shownValue = evaluatedValue(forKeyPath: keyPath, modelValue: modelValue.value, animations: animations.lazy.map(\.animation), at: now),
+         let valueOfOthers = evaluatedValue(forKeyPath: keyPath, modelValue: value, animations: animations.lazy.filter { $0.key != key }.map(\.animation), at: now)
+      {
+        let newValue = valueOfOthers + changes.sum(at: 0, now: now, zero: offset.zero)
+        jump = range.limiting(newValue).isClose(to: shownValue) ? offset.zero : shownValue - newValue
       }
-      let excess = end - landingValue
-      if !excess.isZero, isSetSince || !changes.changes.isEmpty {
-        let duration = CAAnimation.neverFinishes(duration: remainingTime) ? Animations.defaultAnimationDuration : remainingTime
-        changes.glide(by: excess, over: duration, at: now, beginsAtCommit: animation.beginsAtCommit)
+
+      moveChanges {
+        if !jump.isZero {
+          let duration = CAAnimation.neverFinishes(duration: remainingTime) ? Animations.defaultAnimationDuration : remainingTime
+          replaceAnimations(withKeys: CollectionOfOne(key), ofKeyPath: keyPath, withChangeTo: value, from: jump, over: changes, hasLoops: false, timing: .easeOut(duration: duration), landsLast: false, at: now)
+        } else if !changes.changes.isEmpty {
+          replaceAnimations(withKeys: CollectionOfOne(key), ofKeyPath: keyPath, with: ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: landingValue, at: now), value: value)
+        } else {
+          removeAnimation(forKey: key)
+          setKeyPathValue(keyPath, value)
+        }
       }
-      if changes.changes.isEmpty {
-        removeAnimation(forKey: key)
-        setKeyPathValue(keyPath, range.value(of: landingValue))
-      } else {
-        replaceAnimations(
-          withKeys: CollectionOfOne(key),
-          ofKeyPath: keyPath,
-          with: ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: landingValue, at: now),
-          value: range.value(of: landingValue)
-        )
-      }
-      return offset
+      return landingValue - modelValue
     }
     return nil
   }
 
-  /// Moves the value that the changes in flight of a key path end at to the layer's value, see `AnimatedChange.end`.
-  ///
-  /// - Parameters:
-  ///   - keyPath: The key path.
-  ///   - oldValue: The layer's value before it moved. A change that ended at another one stays without an end.
-  func moveEnds(ofKeyPath keyPath: String, from oldValue: AdditiveValue) {
-    let end = modelValue(forKeyPath: keyPath).flatMap { AdditiveValue($0) }
-    forEachChange(ofKeyPath: keyPath) { change in
-      change.end = change.end?.isEnd(oldValue) == true ? end : nil
+  private func evaluatedValue(forKeyPath keyPath: String, modelValue: Any, animations: some Sequence<KeyPathAnimation>, at now: TimeInterval) -> AdditiveValue? {
+    guard case .value(let value?) = AnimatedValue.value(keyPath: keyPath, modelValue: modelValue, keyPathAnimations: animations, at: now) else {
+      return nil
     }
-  }
-
-  /// Lets the changes in flight of a key path know that the property is animated to a value now, see `AnimatedChange.end`.
-  ///
-  /// - Parameter keyPath: The key path.
-  func forgetEnds(ofKeyPath keyPath: String) {
-    forEachChange(ofKeyPath: keyPath) { $0.end = nil }
-  }
-
-  private func forEachChange(ofKeyPath keyPath: String, _ body: (AnimatedChange) -> Void) {
-    guard let animations = animationSequence(forKeyPath: keyPath) else {
-      return
-    }
-    for (_, animation) in animations {
-      if let animation = animation.animation as? ValueChangesAnimation {
-        animation.changes.changes.forEach { $0.source.map(body) }
-      } else {
-        animation.animation.animatedChange.map(body)
-      }
-    }
+    return AdditiveValue(value)
   }
 
   /// Replaces animations of a key path with one that adds a change to others, and sets the key path's value.
@@ -273,6 +250,10 @@ extension CALayer {
     #endif
 
     var (offset, changes) = (offset, changes)
+    if landsLast {
+      // nothing else ends the changes that the fade took over, or its animation, which its delegate waits for
+      changes?.forgetSources()
+    }
     if hasLoops, let offsetOverLoops = offsetOverLoops(forKeyPath: keyPath, to: value, at: now) {
       offset = offsetOverLoops - (changes?.sum(at: 0, now: now, zero: offset.zero) ?? offset.zero)
       changes = changes ?? ValueChanges([])
@@ -318,23 +299,6 @@ extension CALayer {
     }
     addWithOwnTiming(animation, forKey: uniqueAnimationKey(key: LayerKeyPath.objectiveC(keyPath)))
     setKeyPathValue(keyPath, value)
-  }
-}
-
-private extension AdditiveValue {
-
-  /// Whether a value is the end of a change that ends at this one, apart from rounding errors.
-  func isEnd(_ value: AdditiveValue) -> Bool {
-    let difference = (self - value).components
-    return (difference * difference).sum() <= Constants.endTolerance
-  }
-
-  // MARK: - Constants
-
-  private enum Constants {
-
-    /// The square of how far a property can be from the end of a change because of rounding errors.
-    static let endTolerance: Double = 1e-6
   }
 }
 
