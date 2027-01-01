@@ -184,6 +184,7 @@ open class InnerShadowLayer: CALayer {
       // only the properties whose model value differs from the target are animated: an unchanged additive one would
       // add a zero-delta animation that lives for the timing's duration and piles up on repeated passes, and an
       // unchanged non-additive one would replace an in-flight animation to the same target and restart its easing.
+      takeOverChanges(ofKeyPaths: ["shadowOpacity", "shadowRadius", "shadowOffset"])
 
       maskLayer.animatePath(keyPath: "path", timing: animationTiming, resizingFrom: { _ in oldSize }, to: clipPath(for:))
 

@@ -60,6 +60,7 @@ public extension CALayer {
   func retarget(keyPath: String, to value: Any) {
     // the model already has the value, so the in-flight animations already head to it, nothing to change
     if hasModelValue(value, forKeyPath: keyPath) {
+      takeOverChanges(ofKeyPaths: [keyPath])
       return
     }
     retargetToChangedValue(keyPath: keyPath, to: value)
@@ -118,6 +119,7 @@ public extension CALayer {
     if range != .any, !hasIndirectAnimations {
       let animations = inFlightAnimations.lazy.map { (key: $0.key, animation: $0.animation) }
       if retargetOverlapping(keyPath: keyPath, to: value, timing: timing, animations: animations, hasLoops: hasLoops, at: now) {
+        setKeyPathValue(keyPath, value)
         return
       }
     }

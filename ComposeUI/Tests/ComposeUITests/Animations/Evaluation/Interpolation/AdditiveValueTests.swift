@@ -91,4 +91,15 @@ class AdditiveValueTests: XCTestCase {
     // then: it's the sum
     expect(sum.value as? CGSize) == CGSize(width: 4, height: 7)
   }
+
+  func test_isClose() {
+    // given: a point
+    let value = AdditiveValue(kind: .point, components: SIMD4(1, 2, 0, 0))
+
+    // then: points next to it are close to it, in every component
+    expect(value.isClose(to: value)) == true
+    expect(value.isClose(to: AdditiveValue(kind: .point, components: SIMD4(1, 2.0000005, 0, 0)))) == true
+    expect(value.isClose(to: AdditiveValue(kind: .point, components: SIMD4(1.00001, 2, 0, 0)))) == false
+    expect(value.isClose(to: AdditiveValue(kind: .point, components: SIMD4(1, 1.99999, 0, 0)))) == false
+  }
 }

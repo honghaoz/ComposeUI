@@ -102,6 +102,7 @@ public extension CALayer {
     let mayBeKeeping = keepsTransform && pauseKeepingTransform()
     #endif
 
+    takeOverChanges(ofKeyPaths: ["transform"])
     updateTransform(transform, anchor: anchor, oldSize: oldSize, animationTiming: animationTiming)
 
     #if canImport(AppKit)
@@ -507,6 +508,7 @@ extension CALayer {
   }
 
   private func setModelTransform(_ newTransform: CATransform3D) {
+    takeOverChanges(ofKeyPaths: ["transform"])
     disableActions(for: "transform") {
       transform = newTransform
     }
@@ -551,9 +553,7 @@ extension CALayer {
 
     // what `updateTransform(_:anchor:animationTiming:)` remembers would make its next call assert on this identity
     transformSize = nil
-    disableActions(for: "transform") {
-      transform = CATransform3DIdentity
-    }
+    setModelTransform(CATransform3DIdentity)
   }
 }
 

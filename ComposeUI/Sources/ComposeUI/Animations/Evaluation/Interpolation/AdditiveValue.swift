@@ -129,6 +129,12 @@ public struct AdditiveValue {
     AdditiveValue(kind: kind, components: .zero)
   }
 
+  /// Whether each component is as close to another value's as rounding errors take it.
+  func isClose(to value: AdditiveValue) -> Bool {
+    let difference = components - value.components
+    return max(difference.max(), -difference.min()) <= 1e-6
+  }
+
   /// Whether every component is zero.
   public var isZero: Bool {
     components == .zero
