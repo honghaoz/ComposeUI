@@ -65,7 +65,7 @@ extension CALayer {
       // changes made just now take a value that is only set for where they go, so they're put in again to land on it
       for (key, animation) in animations {
         if let animation = animation.animation as? ValueChangesAnimation,
-           animation.isMade(at: now),
+           animation.canRedirectLast(at: now),
            let changes = ValueChanges(animation, modelValue: oldValue, at: now)
         {
           let animation = ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: newValue, at: now)
@@ -107,8 +107,8 @@ extension CALayer {
   /// Replaces the animations of a key path that Core Animation keeps in a range with one that glides to a new value, see
   /// `retarget(keyPath:to:)`.
   ///
-  /// Running springs keep going under the glide, and the other changes fold into it. A change that was made just now goes
-  /// to the new value instead.
+  /// Running springs keep going under the glide, and the other changes fold into it. A change that was made just now and
+  /// hasn't moved goes to the new value instead.
   ///
   /// - Parameters:
   ///   - keyPath: The key path to retarget.
@@ -126,7 +126,7 @@ extension CALayer {
       return false
     }
 
-    if let animation = animations.first?.animation as? ValueChangesAnimation, animation.isMade(at: now) {
+    if let animation = animations.first?.animation as? ValueChangesAnimation, animation.canRedirectLast(at: now) {
       // the last change was made just now and hasn't moved, so it goes to the new value, over the ones still running
       changes.redirectLast(by: oldValue - newValue)
       replaceAnimations(withKeys: animations.lazy.map(\.key), ofKeyPath: keyPath, with: ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: newValue, at: now), value: value)
@@ -197,6 +197,7 @@ extension CALayer {
       let newChanges = change.changes.map { change in
         var change = change
         change.endsOthers = endsOthers
+        change.isNew = true
         return change
       }
       animation = ValueChangesAnimation(ValueChanges(changes.changes + newChanges), ofKeyPath: keyPath, landingValue: newValue, at: now)
@@ -272,6 +273,16 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
   func isMade(at now: TimeInterval) -> Bool {
     let now = CAAnimation.beginTime(at: now)
     return recordedAt == now || beginTime(committedAt: now) == now
+  }
+
+  /// Whether the last change was made at a time and still shows its whole offset then, so that it can go to another value
+  /// without a jump.
+  func canRedirectLast(at now: TimeInterval) -> Bool {
+    guard isMade(at: now), let last = changes.changes.last, last.isNew else {
+      return false
+    }
+    // a change can begin at an earlier time, so it can have moved when it's added
+    return last.timing.remainingFactor(at: 0, now: recordedAt) == 1
   }
 
   override func copy(with zone: NSZone? = nil) -> Any {

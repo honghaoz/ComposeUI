@@ -50,6 +50,9 @@ public struct ValueChanges {
     /// Whether the change begins at the commit, see `CAAnimation.beginsAtCommit`.
     var beginsAtCommit: Bool
 
+    /// Whether the change was made just now, when the animation that keeps it was made, so that the layer hasn't shown it.
+    var isNew = false
+
     /// Creates a change.
     ///
     /// - Parameters:
@@ -105,14 +108,16 @@ public struct ValueChanges {
   public init?(_ animation: CAPropertyAnimation, modelValue: AdditiveValue, at now: TimeInterval) {
     let beginTime = animation.beginTime(committedAt: now)
     if let animation = animation as? ValueChangesAnimation {
+      let isMadeNow = animation.isMade(at: now)
       // an animation that begins at the commit moves its changes with it
       changes = animation.changes.changes.map {
         var change = $0
+        change.isNew = change.isNew && isMadeNow
         change.timing = change.timing.delayed(by: beginTime - animation.recordedAt)
         change.beginsAtCommit = animation.beginsAtCommit
         return change
       }
-      if animation.isMade(at: now) {
+      if animation.canRedirectLast(at: now) {
         // the layer hasn't shown the animation yet, so a value that was set directly since then doesn't show either
         redirectLast(by: animation.landingValue - modelValue)
       }

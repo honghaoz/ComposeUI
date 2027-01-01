@@ -156,15 +156,18 @@ class ValueChangesTests: XCTestCase {
   }
 
   func test_init_ofAnAnimationMadeNow_leavesOutAValueSetSince() throws {
-    // given: an animation of a change to 0.8, made at 100
-    let animation = ValueChangesAnimation(ValueChanges([change(-0.3, beginTime: 100)]), ofKeyPath: "opacity", landingValue: number(0.8), at: 100)
+    for (isNew, now, offset) in [(true, 100, 0.3), (true, 100.5, -0.3), (false, 100, -0.3)] as [(Bool, TimeInterval, Double)] {
+      // given: an animation made at 100, of a change to 0.8 that is made then or earlier
+      var change = change(-0.3, beginTime: 100)
+      change.isNew = isNew
+      let animation = ValueChangesAnimation(ValueChanges([change]), ofKeyPath: "opacity", landingValue: number(0.8), at: 100)
 
-    for (now, offset) in [(100, 0.3), (100.5, -0.3)] {
       // when: reading its changes over a model value of 0.2, at once and later
       let changes = try ValueChanges(animation, modelValue: number(0.2), at: now).unwrap()
 
-      // then: the change still starts from 0.5 at once, and it moves along with the model value once the layer showed it
-      expect(changes.changes[0].offset.components.x, "\(now)").to(beApproximatelyEqual(to: offset, within: 1e-9))
+      // then: a new change still starts from 0.5 at once, and it moves along with the model value once the layer showed it
+      expect(changes.changes[0].offset.components.x, "\(isNew) \(now)").to(beApproximatelyEqual(to: offset, within: 1e-9))
+      expect(changes.changes[0].isNew, "\(isNew) \(now)") == (isNew && now == 100)
     }
   }
 
