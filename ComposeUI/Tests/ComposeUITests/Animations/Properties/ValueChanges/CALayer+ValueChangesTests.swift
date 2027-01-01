@@ -165,16 +165,14 @@ class CALayer_ValueChangesTests: XCTestCase {
   }
 
   func test_animate_beginningAtTheCommit_movesTheChangesWithTheAnimation() throws {
-    // given: a corner radius a quarter through a change from 0 to 10, and an update to 20 that begins at the commit
+    // given: a corner radius with changes to 10 and 20 that both begin at the commit
     let layer = layer(keyPath: "cornerRadius", value: 0)
-    AnimationClock.sharingTime(at: 1000) {
-      layer.animate(keyPath: "cornerRadius", to: CGFloat(10), timing: .linear(duration: 1))
-    }
     AnimationClock.beginsAtCommit = true
     defer {
       AnimationClock.beginsAtCommit = false
     }
-    AnimationClock.sharingTime(at: 1000.25) {
+    AnimationClock.sharingTime(at: 1000) {
+      layer.animate(keyPath: "cornerRadius", to: CGFloat(10), timing: .linear(duration: 1))
       layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .linear(duration: 1))
     }
     let animation = try (layer.animation(forKey: "cornerRadius") as? ValueChangesAnimation).unwrap()
@@ -182,24 +180,48 @@ class CALayer_ValueChangesTests: XCTestCase {
 
     // when: the animation begins 0.1 seconds later, as the commit sets it
     let committedAnimation = try unwrap(animation.copy() as? ValueChangesAnimation)
-    committedAnimation.beginTime = 1000.35
+    committedAnimation.beginTime = 1000.1
     let modelValue = try AdditiveValue(CGFloat(20)).unwrap()
-    let changes = try ValueChanges(committedAnimation, modelValue: modelValue, at: 1000.35).unwrap()
+    let changes = try ValueChanges(committedAnimation, modelValue: modelValue, at: 1000.1).unwrap()
 
     // then: the changes begin that much later too, so they still show the radius of the update
     expect(changes.changes.count) == 2
-    for (change, beginTime) in zip(changes.changes, [1000.1, 1000.35]) {
-      expect(change.timing.beginTime).to(beApproximatelyEqual(to: beginTime, within: 1e-9))
+    for change in changes.changes {
+      expect(change.timing.beginTime).to(beApproximatelyEqual(to: 1000.1, within: 1e-9))
+      expect(change.beginsAtCommit) == false
     }
-    expect(changes.keyframes(at: 1000.35).values.first as? Double ?? 0).to(beApproximatelyEqual(to: -17.5, within: 1e-6))
+    expect(changes.keyframes(at: 1000.1).values.first as? Double ?? 0).to(beApproximatelyEqual(to: -20, within: 1e-6))
 
     // when: a change that is delayed joins them
-    AnimationClock.sharingTime(at: 1000.25) {
+    AnimationClock.sharingTime(at: 1000) {
       layer.animate(keyPath: "cornerRadius", to: CGFloat(0), timing: .linear(duration: 1, delay: 1))
     }
 
     // then: the animation begins on the clock's time, so the delayed change begins when it's due
-    expect(layer.animation(forKey: "cornerRadius")?.beginTime) == 1000.25
+    expect(layer.animation(forKey: "cornerRadius")?.beginTime) == 1000
+  }
+
+  func test_animate_beginningAtTheCommit_keepsTheTimeOfARunningChange() throws {
+    // given: a corner radius a quarter through a change from 0 to 10
+    let layer = layer(keyPath: "cornerRadius", value: 0)
+    AnimationClock.sharingTime(at: 1000) {
+      layer.animate(keyPath: "cornerRadius", to: CGFloat(10), timing: .linear(duration: 1))
+    }
+
+    // when: an update to 20 that would begin at the commit
+    AnimationClock.beginsAtCommit = true
+    defer {
+      AnimationClock.beginsAtCommit = false
+    }
+    AnimationClock.sharingTime(at: 1000.25) {
+      layer.animate(keyPath: "cornerRadius", to: CGFloat(20), timing: .linear(duration: 1))
+    }
+
+    // then: it begins on the clock's time, so the running change goes on
+    let animation = try (layer.animation(forKey: "cornerRadius") as? ValueChangesAnimation).unwrap()
+    expect(animation.beginTime) == 1000.25
+    expect(animation.changes.changes.map(\.timing.beginTime)) == [1000, 1000.25]
+    expect(try value(of: layer, keyPath: "cornerRadius", at: 1000.35)).to(beApproximatelyEqual(to: 4.5, within: 1e-6))
   }
 
   // MARK: - Changes That Can't Be Added Up

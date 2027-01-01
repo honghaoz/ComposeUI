@@ -46,18 +46,19 @@ extension CAAnimation {
     return beginTime == 0 ? .leastNormalMagnitude : beginTime
   }
 
-  /// The begin time of an animation added now: zero, for Core Animation to set at the commit, without a delay while
-  /// `AnimationClock.addsAtCommit` is on, and `beginTime(at:delay:)` otherwise.
+  /// The begin time of an animation added now: zero, for Core Animation to set at the commit, without a delay or a set
+  /// time while `AnimationClock.addsAtCommit` is on, and `beginTime(at:delay:)` otherwise.
   ///
   /// - Parameters:
   ///   - now: The time the animation is added at, in its layer's time space, see `CALayer.currentTime`.
+  ///   - setTime: The time that the delay counts from instead, in the layer's time space. `nil` is now.
   ///   - delay: The delay, see `AnimationTiming.delay`.
   /// - Returns: The begin time.
-  static func addedBeginTime(at now: TimeInterval, delay: TimeInterval = 0) -> TimeInterval {
-    if delay <= 0, AnimationClock.addsAtCommit {
+  static func addedBeginTime(at now: TimeInterval, setTime: TimeInterval? = nil, delay: TimeInterval = 0) -> TimeInterval {
+    if setTime == nil, delay <= 0, AnimationClock.addsAtCommit {
       return 0
     } else {
-      return beginTime(at: now, delay: delay)
+      return beginTime(at: setTime ?? now, delay: delay)
     }
   }
 
@@ -68,12 +69,17 @@ extension CAAnimation {
   func beginTime(committedAt commitTime: TimeInterval) -> TimeInterval {
     let beginTime = beginTime
     if beginTime == 0 {
-      // the commit gives an animation on a layer that is paused at zero that time, and an absolute mode
-      return hasBeginTimeMode(BeginTimeMode.absolute) ? 0 : commitTime
+      return beginsAtCommit ? commitTime : 0
     } else {
       // UIKit gives an animation with a delay a begin time from the commit, and a relative mode until it's committed
       return hasBeginTimeMode(BeginTimeMode.relative) ? commitTime + beginTime : beginTime
     }
+  }
+
+  /// Whether the animation has no begin time yet and begins at the commit, see `AnimationClock.addsAtCommit`.
+  var beginsAtCommit: Bool {
+    // the commit gives an animation on a layer that is paused at zero that time, and an absolute mode
+    beginTime == 0 && !hasBeginTimeMode(BeginTimeMode.absolute)
   }
 
   /// Whether Core Animation's `beginTimeMode` is a mode, which tells what the begin time is from.
