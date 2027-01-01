@@ -1843,11 +1843,6 @@ open class ComposeView: BaseScrollView {
           view.superview?.bringSubviewToFront(view)
         }
 
-        // the pass gives the layer a place also when it's there already. it's checked here, once for an item, since a check
-        // in `updateFrame(_:animationTiming:)` would cost every frame that didn't change
-        if AnimatedChange.count > 0 {
-          renderable.layer.takeOverChanges(ofKeyPaths: ["position", "bounds.size", "zPosition"])
-        }
         zOrder.updateZPosition(of: renderable, zIndex: renderableItem.zIndex, index: itemIndex)
 
         let animatesFrame = renderable.updateFrame(newFrame, animationTiming: animationTiming)

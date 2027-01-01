@@ -53,9 +53,6 @@ public struct ValueChanges {
     /// Whether the change was made just now, when the animation that keeps it was made, so that the layer hasn't shown it.
     var isNew = false
 
-    /// What stops the change, or `nil` for a change that nothing stops.
-    var source: AnimatedChange?
-
     /// Creates a change.
     ///
     /// - Parameters:
@@ -65,12 +62,11 @@ public struct ValueChanges {
       self.init(offset: offset, timing: timing, endsOthers: false)
     }
 
-    init(offset: AdditiveValue, timing: ChangeTiming, endsOthers: Bool, beginsAtCommit: Bool = false, source: AnimatedChange? = nil) {
+    init(offset: AdditiveValue, timing: ChangeTiming, endsOthers: Bool, beginsAtCommit: Bool = false) {
       self.offset = offset
       self.timing = timing
       self.endsOthers = endsOthers
       self.beginsAtCommit = beginsAtCommit
-      self.source = source
     }
   }
 
@@ -110,13 +106,6 @@ public struct ValueChanges {
 
   /// Reads the changes that an animation shows, see `init(_:modelValue:at:)` for several animations.
   public init?(_ animation: CAPropertyAnimation, modelValue: AdditiveValue, at now: TimeInterval) {
-    self.init(animation, modelValue: modelValue, at: now, canBeEndless: false)
-  }
-
-  /// Reads the changes that an animation shows.
-  ///
-  /// - Parameter canBeEndless: Whether to read a change that never finishes too, which has no keyframes.
-  init?(_ animation: CAPropertyAnimation, modelValue: AdditiveValue, at now: TimeInterval, canBeEndless: Bool) {
     let beginTime = animation.beginTime(committedAt: now)
     if let animation = animation as? ValueChangesAnimation {
       let isMadeNow = animation.isMade(at: now)
@@ -137,7 +126,7 @@ public struct ValueChanges {
       }
     } else if let animation = animation as? CABasicAnimation {
       let timing = ChangeTiming(animation, beginTime: beginTime)
-      guard animation.hasEvaluableTiming, timing.speed > 0, canBeEndless || !timing.neverFinishes,
+      guard animation.hasEvaluableTiming, timing.speed > 0, !timing.neverFinishes,
             let (from, to) = animation.additiveValues(over: modelValue, at: now)
       else {
         return nil
@@ -147,7 +136,7 @@ public struct ValueChanges {
       guard SIMD4<Float>(to.components) == SIMD4<Float>(end.components) else {
         return nil
       }
-      changes = [Change(offset: from - end, timing: timing, endsOthers: false, beginsAtCommit: animation.beginsAtCommit, source: animation.animatedChange)]
+      changes = [Change(offset: from - end, timing: timing, endsOthers: false, beginsAtCommit: animation.beginsAtCommit)]
     } else {
       return nil
     }
@@ -201,21 +190,6 @@ public struct ValueChanges {
       }
     }
     return offset
-  }
-
-  /// Takes a change out.
-  ///
-  /// - Parameter source: What stops the change.
-  /// - Returns: The change, or `nil` when it isn't one of them.
-  mutating func remove(_ source: AnimatedChange) -> Change? {
-    changes.firstIndex { $0.source === source }.map { changes.remove(at: $0) }
-  }
-
-  /// Lets nothing stop the changes any more.
-  mutating func forgetSources() {
-    for index in changes.indices {
-      changes[index].source = nil
-    }
   }
 
   /// Moves the value that the last change starts from, relative to the one that it lands on.

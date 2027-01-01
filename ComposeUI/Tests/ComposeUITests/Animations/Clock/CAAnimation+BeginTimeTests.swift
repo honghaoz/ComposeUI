@@ -95,7 +95,6 @@ class CAAnimation_BeginTimeTests: XCTestCase {
     // then: an animation added now begins at the time, or the delay after it
     expect(CAAnimation.addedBeginTime(at: 100)) == 100
     expect(CAAnimation.addedBeginTime(at: 100, delay: 0.5)) == 100.5
-    expect(CAAnimation.addedBeginTime(at: 100, setTime: 98, delay: 0.5)) == 98.5
 
     // when: the animation clock begins animations at the commit
     AnimationClock.beginsAtCommit = true
@@ -103,11 +102,10 @@ class CAAnimation_BeginTimeTests: XCTestCase {
       AnimationClock.beginsAtCommit = false
     }
 
-    // then: an animation without a delay begins at the commit, and one with a delay or a set time keeps its begin time
+    // then: an animation without a delay begins at the commit, and one with a delay keeps its begin time
     expect(CAAnimation.addedBeginTime(at: 100)) == 0
     expect(CAAnimation.addedBeginTime(at: 100, delay: 0)) == 0
     expect(CAAnimation.addedBeginTime(at: 100, delay: -0.5)) == 0
     expect(CAAnimation.addedBeginTime(at: 100, delay: 0.5)) == 100.5
-    expect(CAAnimation.addedBeginTime(at: 100, setTime: 100)) == 100
   }
 }

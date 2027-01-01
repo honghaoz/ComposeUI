@@ -78,7 +78,6 @@ public extension CALayer {
   func retargetOpacity(to value: Float) {
     // most updates don't change the opacity, and comparing it as a number costs less than by key path
     guard opacity != value else {
-      takeOverChanges(ofKeyPaths: ["opacity"])
       return
     }
     retargetToChangedValue(keyPath: "opacity", to: value)

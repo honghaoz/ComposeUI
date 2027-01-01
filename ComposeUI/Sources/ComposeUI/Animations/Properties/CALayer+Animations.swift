@@ -58,7 +58,6 @@ public extension CALayer {
   /// - Parameter takesOver: Whether the change takes over from the ones it overlaps, see `animateOverlapping`.
   internal func animate(keyPath: String, to: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) {
     guard !animateOverlapping(keyPath: keyPath, to: to, timing: timing, takesOver: takesOver, updateAnimation: updateAnimation) else {
-      setKeyPathValue(keyPath, to)
       return
     }
     animate(
@@ -122,73 +121,6 @@ public extension CALayer {
     )
   }
 
-  /// Animates a number by a distance, see `animate(keyPath:by:timing:at:)`.
-  @_spi(Private)
-  @discardableResult
-  func animate(keyPath: String, by distance: some BinaryFloatingPoint, timing: AnimationTiming) -> AnimatedChange {
-    animate(keyPath: keyPath, by: AdditiveValue(kind: .number, components: SIMD4(Double(distance), 0, 0, 0)), timing: timing)
-  }
-
-  /// Animates a size by a distance, see `animate(keyPath:by:timing:at:)`.
-  @_spi(Private)
-  @discardableResult
-  func animate(keyPath: String, by distance: CGSize, timing: AnimationTiming) -> AnimatedChange {
-    animate(keyPath: keyPath, by: AdditiveValue(kind: .size, components: SIMD4(distance.width, distance.height, 0, 0)), timing: timing)
-  }
-
-  /// Animates a point by a distance, see `animate(keyPath:by:timing:at:)`.
-  @_spi(Private)
-  @discardableResult
-  func animate(keyPath: String, by distance: CGPoint, timing: AnimationTiming) -> AnimatedChange {
-    animate(keyPath: keyPath, by: AdditiveValue(kind: .point, components: SIMD4(distance.x, distance.y, 0, 0)), timing: timing)
-  }
-
-  /// Animates the layer's value by a distance, additively, see `animate(keyPath:to:timing:updateAnimation:)`.
-  ///
-  /// A property with a range, such as the opacity, ends in it, so it moves by less when it would go past it.
-  ///
-  /// - Important: The key path must have a value of the distance's kind, such as a point for `position`, or the layer is
-  ///   left alone. The distance can't be a rect, as a rect's size is never negative, so animate `bounds.origin` and
-  ///   `bounds.size` instead of `bounds`.
-  ///
-  /// - Parameters:
-  ///   - keyPath: The key path to animate.
-  ///   - distance: The distance.
-  ///   - timing: The animation timing.
-  ///   - time: The time that the change is made at, in the layer's time space, which the timing's delay counts from. `nil`
-  ///     is now. The model value changes now either way.
-  /// - Returns: The change, which can be stopped.
-  @_spi(Private)
-  @discardableResult
-  func animate(keyPath: String, by distance: AdditiveValue, timing: AnimationTiming, at time: TimeInterval? = nil) -> AnimatedChange {
-    let range = AnimatedValueRange(keyPath: keyPath)
-    guard let oldValue = modelValue(forKeyPath: keyPath).flatMap({ AdditiveValue($0) }), oldValue.isSameKind(as: distance), distance.kind != .rect else {
-      ComposeUI.assertFailure("\(keyPath) can't move by \(distance.value)")
-      return AnimatedChange(layer: self, keyPath: keyPath, distance: distance.zero)
-    }
-    let landingValue = range.limiting(oldValue + distance)
-    let newValue = range.value(of: landingValue)
-    let change = AnimatedChange(layer: self, keyPath: keyPath, distance: landingValue - oldValue)
-    addChange(change)
-    if !animateOverlapping(keyPath: keyPath, to: newValue, timing: timing, at: time, takesOver: false, updateAnimation: { $0.animatedChange = change }),
-       !isInstant(timing, at: time)
-    {
-      addAnimation(
-        keyPath: keyPath,
-        timing: timing,
-        at: time,
-        from: (oldValue - landingValue).value,
-        to: distance.zero.value,
-        updateAnimation: {
-          $0.isAdditive = true
-          $0.animatedChange = change
-        }
-      )
-    }
-    setKeyPathValue(keyPath, newValue, isDestination: false)
-    return change
-  }
-
   /// Add an animation to the layer.
   ///
   /// See `animate(key:keyPath:timing:from:to:model:updateAnimation:)` for the scheduling behavior of a delayed timing.
@@ -244,7 +176,6 @@ public extension CALayer {
   ///   - key: The key to use for the animation. If `nil`, the key path will be used.
   ///   - keyPath: The key path to animate.
   ///   - timing: The animation timing.
-  ///   - time: The time that the timing's delay counts from, in the layer's time space. `nil` is now.
   ///   - from: The value to animate from. Evaluated before the model value is set. A `nil` value on a scheduled
   ///     non-additive animation is resolved at dispatch, from the value the layer shows, see `shownValue(forKeyPath:)`,
   ///     falling back to the model value, because the backwards fill can't hold an unresolved value during the delay
@@ -257,7 +188,6 @@ public extension CALayer {
   func animate<T>(key: String? = nil,
                   keyPath: String,
                   timing: AnimationTiming,
-                  at time: TimeInterval? = nil,
                   from: (Self) -> T,
                   to: (Self) -> T,
                   model: ((Self) -> T)?,
@@ -266,35 +196,19 @@ public extension CALayer {
     // cast `self` to `Self` so the closures typed over the extension's `Self` accept it.
     let layer = self as! Self // swiftlint:disable:this force_cast
 
-    guard !isInstant(timing, at: time) else {
+    guard timing.timing.duration > 0 || timing.delay > 0 else {
       setKeyPathValue(keyPath, CALayer.anyValue(model?(layer) ?? to(layer)))
       return
     }
 
-    let fromValue = from(layer)
-    let toValue = to(layer)
-    addAnimation(key: key, keyPath: keyPath, timing: timing, at: time, from: fromValue, to: toValue, updateAnimation: updateAnimation)
-
-    setKeyPathValue(keyPath, CALayer.anyValue(model?(layer) ?? toValue))
-  }
-
-  /// Adds an animation to the layer without setting the model value, see
-  /// `animate(key:keyPath:timing:at:from:to:model:updateAnimation:)`.
-  private func addAnimation<T>(key: String? = nil,
-                               keyPath: String,
-                               timing: AnimationTiming,
-                               at time: TimeInterval?,
-                               from fromValue: T,
-                               to toValue: T,
-                               updateAnimation: ((CABasicAnimation) -> Void)?)
-  {
     let objectiveCKeyPath = LayerKeyPath.objectiveC(keyPath)
     let animation = CABasicAnimation.makeAnimation(timing)
     animation.keyPath = objectiveCKeyPath
-    animation.fromValue = fromValue
+    animation.fromValue = from(layer)
+    let toValue = to(layer)
     animation.toValue = toValue
     let now = currentTime
-    animation.beginTime = CAAnimation.addedBeginTime(at: now, setTime: time, delay: timing.delay)
+    animation.beginTime = CAAnimation.addedBeginTime(at: now, delay: timing.delay)
 
     updateAnimation?(animation)
     #if DEBUG
@@ -312,21 +226,8 @@ public extension CALayer {
     let rawKey = key ?? objectiveCKeyPath
     let animationKey = animation.isAdditive ? uniqueAnimationKey(key: rawKey) : rawKey
     addWithOwnTiming(animation, forKey: animationKey)
-  }
 
-  /// Whether a change shows at once, without an animation.
-  ///
-  /// - Parameters:
-  ///   - timing: The timing of the change.
-  ///   - time: The time that the timing's delay counts from, in the layer's time space. `nil` is now.
-  internal func isInstant(_ timing: AnimationTiming, at time: TimeInterval?) -> Bool {
-    guard timing.timing.duration <= 0 else {
-      return false
-    }
-    guard let time else {
-      return timing.delay <= 0
-    }
-    return time + max(0, timing.delay) <= currentTime
+    setKeyPathValue(keyPath, CALayer.anyValue(model?(layer) ?? toValue))
   }
 
   /// Get a unique animation key.

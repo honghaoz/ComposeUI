@@ -95,13 +95,9 @@ public enum Renderable {
 
   /// Set the frame of the renderable, where its position and bounds size place it, keeping its transform.
   ///
-  /// It's always inlined, as a call would make `updateFrame(_:animationTiming:)` cost more for a frame that didn't change.
-  ///
   /// - Parameter frame: The frame to set.
-  @inline(__always)
   public func setFrame(_ frame: CGRect) {
     let layer = self.layer
-    layer.takeOverChanges(ofKeyPaths: ["position", "bounds.size"])
     let transform = layer.transform
     guard !CATransform3DIsIdentity(transform) else {
       setUntransformedFrame(frame)
