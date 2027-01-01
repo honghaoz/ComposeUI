@@ -57,15 +57,20 @@ public extension CALayer {
       return
     }
     let now = currentTime
-    for (key, animation) in animations {
+    // an animation that changes the key path through another one is there for the other one, see `KeyPathAnimation.indirect`
+    for (key, animation) in animations where animation.directAnimation != nil || animation.isLooping {
       if animation.animation.animationOwner === owner {
         removeAnimation(forKey: key)
       } else if let animation = animation.animation as? ValueChangesAnimation, animation.changes.changes.contains(where: { $0.owner === owner }) {
-        removeAnimation(forKey: key)
         // the changes share the animation, so the others get a new one
         let changes = ValueChanges(animation, modelValue: animation.landingValue, at: now)?.changes.filter { $0.owner !== owner } ?? []
-        if !changes.isEmpty {
-          addWithOwnTiming(ValueChangesAnimation(ValueChanges(changes), ofKeyPath: keyPath, landingValue: animation.landingValue, at: now), forKey: key)
+        let newAnimation = changes.isEmpty ? nil : ValueChangesAnimation(ValueChanges(changes), ofKeyPath: keyPath, landingValue: animation.landingValue, at: now)
+        if animation.changes.changes.last?.owner !== owner {
+          newAnimation?.takeDelegate(from: animation)
+        }
+        removeAnimation(forKey: key)
+        if let newAnimation {
+          addWithOwnTiming(newAnimation, forKey: key)
         }
       }
     }

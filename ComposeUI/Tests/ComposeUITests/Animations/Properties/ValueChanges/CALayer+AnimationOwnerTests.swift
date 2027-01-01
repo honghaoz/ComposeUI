@@ -226,6 +226,134 @@ class CALayer_AnimationOwnerTests: XCTestCase {
     }
   }
 
+  func test_removeAnimations_leavesTheOwnersAnimationsOfOtherKeyPaths() {
+    for (keyPath, otherKeyPath) in [("transform.scale", "transform"), ("transform", "transform.scale"), ("position.x", "position"), ("bounds", "bounds.size")] {
+      // given: an owner's animations of a key path and of a related one, alone and in a group
+      let layer = CALayer()
+      for animatedKeyPath in [keyPath, otherKeyPath] {
+        let animation = CABasicAnimation(keyPath: animatedKeyPath)
+        animation.duration = 4
+        animation.animationOwner = self
+        layer.add(animation, forKey: animatedKeyPath)
+      }
+      let group = CAAnimationGroup()
+      group.animations = [CABasicAnimation(keyPath: keyPath), CABasicAnimation(keyPath: "opacity")]
+      group.duration = 4
+      group.animationOwner = self
+      layer.add(group, forKey: "group")
+
+      // when:
+      layer.removeAnimations(forKeyPath: keyPath, ownedBy: self)
+
+      // then:
+      expect(layer.animationKeys(), keyPath) == [otherKeyPath, "group"]
+    }
+  }
+
+  func test_removeAnimations_removesALoop() {
+    // given: an additive loop, and another owner's
+    let layer = CALayer()
+    for (key, owner) in [("loop", self), ("other", layer)] as [(String, AnyObject)] {
+      let animation = CABasicAnimation(keyPath: "opacity")
+      animation.duration = 4
+      animation.repeatCount = .infinity
+      animation.isAdditive = true
+      animation.animationOwner = owner
+      layer.add(animation, forKey: key)
+    }
+
+    // when:
+    layer.removeAnimations(forKeyPath: "opacity", ownedBy: self)
+
+    // then:
+    expect(layer.animationKeys()) == ["other"]
+  }
+
+  func test_removeAnimations_keepsTheCompletionOfTheLastChange() throws {
+    let cases: [(removed: [String], isCommitted: Bool, expectedEvents: [String])] = [
+      (["first"], true, ["start", "finish"]),
+      (["first", "second"], true, ["start", "finish"]),
+      (["first", "second"], false, ["start", "finish"]),
+      (["last"], true, ["start", "stop"]),
+      (["first", "last"], true, ["start", "stop"]),
+    ]
+    for (removed, isCommitted, expectedEvents) in cases {
+      // given: a layer on screen with changes of three owners, the last of which has a delegate
+      let window = TestWindow()
+      #if canImport(AppKit)
+      window.orderFront(nil)
+      defer {
+        window.orderOut(nil)
+      }
+      #else
+      window.isHidden = false
+      #endif
+      let layer = CALayer()
+      layer.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+      window.contentView().layer().addSublayer(layer)
+      CATransaction.flush()
+
+      let owners = ["first": NSObject(), "second": NSObject(), "last": NSObject()]
+      var events: [String] = []
+      layer.animate(keyPath: "opacity", to: 0.5, timing: .linear(duration: 1)) { $0.animationOwner = owners["first"] }
+      layer.animate(keyPath: "opacity", to: 0.4, timing: .linear(duration: 1)) { $0.animationOwner = owners["second"] }
+      layer.animate(keyPath: "opacity", to: 0.2, timing: .linear(duration: 0.5)) {
+        $0.animationOwner = owners["last"]
+        $0.delegate = AnimationDelegate(
+          animationDidStart: { _ in events.append("start") },
+          animationDidStop: { _, isFinished in events.append(isFinished ? "finish" : "stop") }
+        )
+      }
+      if isCommitted {
+        CATransaction.flush()
+        expect(events, "\(removed)").toEventually(beEqual(to: ["start"]))
+      }
+
+      // when:
+      for owner in removed {
+        try layer.removeAnimations(forKeyPath: "opacity", ownedBy: owners[owner].unwrap())
+      }
+      CATransaction.flush()
+
+      // then: the delegate hears of its own change only
+      expect(layer.animationKeys()?.count, "\(removed)") == 1
+      expect(events, "\(removed), \(isCommitted)").toEventually(beEqual(to: expectedEvents), timeout: 3)
+    }
+  }
+
+  func test_removeAnimations_duringAFadeOut_keepsTheContentUntilTheFadeEnds() throws {
+    // given: content that fades out while an owner's change runs
+    let window = TestWindow()
+    var isShown = true
+    var layer: CALayer?
+    let view = ComposeView {
+      if isShown {
+        LayerNode()
+          .onInsert { renderable, _ in layer = renderable.layer }
+          .transition(.opacity(timing: .linear(duration: 10)))
+          .frame(50)
+      }
+    }
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    window.contentView().addSubview(view)
+    view.refresh(animated: false)
+    let fadingLayer = try layer.unwrap()
+    fadingLayer.animate(keyPath: "opacity", to: 0.5, timing: .linear(duration: 10)) { $0.animationOwner = self }
+    CATransaction.flush()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    isShown = false
+    view.refresh(animated: true)
+    CATransaction.flush()
+
+    // when:
+    fadingLayer.removeAnimations(forKeyPath: "opacity", ownedBy: self)
+    CATransaction.flush()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+    // then:
+    expect(fadingLayer.superlayer) != nil
+  }
+
   func test_removeAnimations_releasesTheOwner() {
     for keyPath in keyPaths {
       // given: two changes that overlap
