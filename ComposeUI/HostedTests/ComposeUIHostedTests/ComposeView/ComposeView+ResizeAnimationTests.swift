@@ -32,7 +32,7 @@ import UIKit
 
 import ChouTiTest
 
-@testable import ComposeUI
+@_spi(Private) @testable import ComposeUI
 
 /// Tests that the content follows the animation that UIKit resizes a `ComposeView` with, on screen.
 class ComposeView_ResizeAnimationTests: XCTestCase {
@@ -180,6 +180,55 @@ class ComposeView_ResizeAnimationTests: XCTestCase {
     expect(rowAnimation.beginTime) == viewAnimation.beginTime
     let shadowPathAnimation = try unwrap(shadow.animation(forKey: "shadowPath"), "the shadow's path animation")
     expect(shadowPathAnimation.beginTime) == viewAnimation.beginTime
+  }
+
+  func test_rotation_runningChangesGoOn() throws {
+    guard #available(iOS 16.0, *) else {
+      try skip("requesting an interface orientation needs iOS 16")
+      return
+    }
+
+    // given: a scene in portrait, and a layer whose path and transform move, and move on when the view's size changes
+    let window = try makeHostWindow()
+    let scene = try unwrap(window.windowScene)
+    addTeardownBlock {
+      try? self.rotateToPortrait(scene)
+    }
+    try rotateToPortrait(scene)
+    let layer = CAShapeLayer()
+    window.contentView.layer.addSublayer(layer)
+    func move(to x: CGFloat, timing: AnimationTiming) {
+      layer.animatePath(keyPath: "path", to: CGPath(rect: CGRect(x: x, y: 0, width: 50, height: 50), transform: nil), timing: timing)
+      layer.updateTransform(CATransform3DMakeTranslation(x, 0, 0), anchor: .center, oldSize: layer.bounds.size, animationTiming: timing)
+    }
+    var size: CGSize?
+    let view = ComposeView {
+      ColorNode(.red)
+        .frame(width: .flexible, height: 50)
+        .onUpdate { _, context in
+          if let oldSize = size, oldSize != context.newFrame.size {
+            move(to: 200, timing: .linear(duration: 10))
+          }
+          size = context.newFrame.size
+        }
+    }
+    view.frame = window.contentView.bounds
+    view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    window.contentView.addSubview(view)
+    view.layoutIfNeeded()
+    move(to: 0, timing: .linear(duration: 0))
+    move(to: 100, timing: .linear(duration: 10))
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+    // when: rotating to landscape, which UIKit commits in a later turn of the run loop than the layout
+    requestLandscape(of: scene)
+    let viewAnimation = try committedSizeAnimation(of: view.layer)
+
+    // then: the running changes go on from the layout, instead of standing still until the commit
+    for keyPath in ["path", "transform"] {
+      let animation = try unwrap(layer.animation(forKey: keyPath) as? CAKeyframeAnimation, keyPath)
+      expect(animation.beginTime, keyPath) < viewAnimation.beginTime
+    }
   }
 
   #endif

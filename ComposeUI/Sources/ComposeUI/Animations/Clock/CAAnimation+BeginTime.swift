@@ -61,6 +61,19 @@ extension CAAnimation {
     }
   }
 
+  /// Whether a change waits for the commit: it begins now while `AnimationClock.addsAtCommit` is on.
+  ///
+  /// An animation of several changes moves them together, so it can wait for the commit only when all of them do.
+  /// Otherwise a running change would stand still until the commit, and a later one would begin late.
+  ///
+  /// - Parameters:
+  ///   - beginTime: The time the change begins, see `beginTime(at:delay:)`.
+  ///   - now: The time the animation is added at, in its layer's time space, see `CALayer.currentTime`.
+  /// - Returns: `true` if the change waits.
+  static func waitsForCommit(beginningAt beginTime: TimeInterval, at now: TimeInterval) -> Bool {
+    beginTime == self.beginTime(at: now) && AnimationClock.addsAtCommit
+  }
+
   /// The time the animation begins at once it's committed.
   ///
   /// - Parameter commitTime: The time of the commit, in the layer's time space, if the animation isn't committed yet.

@@ -326,6 +326,102 @@ class CALayer_AnchoredTransformTests: XCTestCase {
     expect(keyframes.changes(at: 100)?.lastBeginTime) == 100.5
   }
 
+  func test_updateTransform_atTheCommit_duringARunningChange_keepsItGoing() throws {
+    // given: a layer halfway through a move by 100 points
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: Constants.center)
+    let layer = timeline.layer
+    func move(by distance: CGFloat) {
+      layer.updateTransform(CATransform3DMakeTranslation(distance, 0, 0), anchor: .center, oldSize: layer.bounds.size, animationTiming: .linear(duration: 4))
+    }
+    move(by: 100)
+    timeline.show(at: 102)
+
+    // when: another change joins it while animations begin at the commit, which comes half a second later
+    AnimationClock.beginsAtCommit = true
+    move(by: 200)
+    AnimationClock.beginsAtCommit = false
+
+    // then: the running one goes on, and the other one began when it was made
+    for (time, distance) in [(102.5, 62.5 + 12.5), (103, 75 + 25), (105, 100 + 75), (107, 200)] as [(TimeInterval, CGFloat)] {
+      timeline.show(at: time)
+      expect(try layer.presentation().unwrap().transform.m41, "\(time)").to(beApproximatelyEqual(to: distance, within: 1e-3))
+    }
+  }
+
+  func test_updateTransform_atTheCommit_duringARunningResize_followsTheSize() throws {
+    // given: a layer scaled about its top left corner, halfway through a resize
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: Constants.center)
+    let layer = timeline.layer
+    let oldSize = layer.bounds.size
+    layer.updateTransform(CATransform3DMakeScale(2, 2, 1), anchor: .topLeft, oldSize: oldSize, animationTiming: nil)
+    layer.animateFrame(to: CGRect(x: 0, y: 0, width: 200, height: 50), timing: .linear(duration: 4))
+    layer.updateTransform(CATransform3DMakeScale(2, 2, 1), anchor: .topLeft, oldSize: oldSize, animationTiming: .linear(duration: 4))
+    timeline.show(at: 102)
+
+    // when: the scale changes while animations begin at the commit, which comes half a second later
+    AnimationClock.beginsAtCommit = true
+    layer.updateTransform(CATransform3DMakeScale(3, 3, 1), anchor: .topLeft, oldSize: layer.bounds.size, animationTiming: .linear(duration: 4))
+    AnimationClock.beginsAtCommit = false
+
+    // then: the corner stays in place, and the scale began when it was made
+    for (time, scale) in [(102.5, 2.125), (103, 2.25), (105, 2.75), (107, 3)] as [(TimeInterval, CGFloat)] {
+      timeline.show(at: time)
+      try expectShownTransform(of: layer, CATransform3DMakeScale(scale, scale, 1), about: .topLeft, within: 0.25, "\(time)")
+    }
+  }
+
+  func test_updateTransform_atTheCommit_duringARunningResizeAndAWaitingOne() throws {
+    for (oldScale, beginTime) in [(2, 0), (1, 102)] as [(CGFloat, TimeInterval)] {
+      // given: a layer that resizes, and scales to 2 about its top left corner from 2, which is no change, or from 1
+      let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: Constants.center)
+      let layer = timeline.layer
+      func resize(to width: CGFloat) {
+        let oldSize = layer.bounds.size
+        layer.animateFrame(to: CGRect(x: 0, y: 0, width: width, height: 50), timing: .linear(duration: 4))
+        layer.updateTransform(Constants.doubleScale, anchor: .topLeft, oldSize: oldSize, animationTiming: .linear(duration: 4))
+      }
+      layer.updateTransform(CATransform3DMakeScale(oldScale, oldScale, 1), anchor: .topLeft, oldSize: layer.bounds.size, animationTiming: nil)
+      resize(to: 200)
+      timeline.show(at: 102)
+
+      // when: another resize joins it while animations begin at the commit
+      AnimationClock.beginsAtCommit = true
+      resize(to: 300)
+      AnimationClock.beginsAtCommit = false
+
+      // then: the keyframes wait with the new resize, unless that would hold back the running scale
+      expect(layer.animation(forKey: "transform")?.beginTime, "\(oldScale)") == beginTime
+    }
+  }
+
+  func test_updateTransform_atTheCommit_duringAResizeThatOutlastsTheScale_waitsWithTheNewResize() throws {
+    // given: a layer whose scale about its top left corner has landed, while the resize made with it still runs
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: Constants.center)
+    let layer = timeline.layer
+    func resize(to width: CGFloat, scaleDuration: TimeInterval) {
+      let oldSize = layer.bounds.size
+      layer.animateFrame(to: CGRect(x: 0, y: 0, width: width, height: 50), timing: .linear(duration: 4))
+      layer.updateTransform(Constants.doubleScale, anchor: .topLeft, oldSize: oldSize, animationTiming: .linear(duration: scaleDuration))
+    }
+    resize(to: 110, scaleDuration: 1)
+    timeline.show(at: 102)
+
+    // when: a larger resize joins it while animations begin at the commit, which comes half a second later
+    AnimationClock.beginsAtCommit = true
+    resize(to: 510, scaleDuration: 4)
+    AnimationClock.beginsAtCommit = false
+
+    // then: no scale runs, so the keyframes wait with the new resize
+    expect(layer.animation(forKey: "transform")?.beginTime) == 0
+
+    // then: the corner moves off its place only by what is left of the old resize
+    timeline.show(at: 102.5)
+    timeline.show(at: 104)
+    let shown = try layer.presentation().unwrap()
+    let cornerX = shown.position.x - shown.bounds.width / 2 * shown.transform.m11 + shown.transform.m41
+    expect(cornerX).to(beApproximatelyEqual(to: 0, within: 2))
+  }
+
   func test_updateTransform_withADelay_atTheCommit_keepsItsBeginTime() throws {
     // given: a layer at rest, while the animation clock begins animations at the commit
     let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 50), anchorPoint: Constants.center)

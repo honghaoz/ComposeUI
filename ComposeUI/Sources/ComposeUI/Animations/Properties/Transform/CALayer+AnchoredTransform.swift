@@ -260,7 +260,7 @@ extension CALayer {
       }
     }
 
-    guard changes.map({ $0.endTime > now }) == true || !sizeAnimations.isEmpty else {
+    guard changes != nil || !sizeAnimations.isEmpty else {
       // an animation in flight would show over the transform until it ends
       removeAnimations(forKeyPath: "transform")
       setModelTransform(newTransform)
@@ -303,7 +303,6 @@ extension CALayer {
     guard let anchoredAnimation,
           anchoredAnimation.pivotOffset == pivotOffset,
           let changes = anchoredAnimation.changes(at: now),
-          changes.endTime > now,
           let interpolator = TransformInterpolator(from: anchoredAnimation.transform, to: transform),
           let stackedChanges = changes.stacking(TransformMotion(interpolator: interpolator, timing: timing, at: now), at: now)
     else {
@@ -330,7 +329,7 @@ extension CALayer {
     let neverFinishes: Bool
     if let anchoredAnimation {
       // keyframes outlast the transform's changes while the size animates, and the transform is at rest after them
-      guard let changes = anchoredAnimation.changes(at: now), changes.endTime > now else {
+      guard let changes = anchoredAnimation.changes(at: now) else {
         return nil
       }
       remainingTime = changes.endTime - now
@@ -377,8 +376,7 @@ extension CALayer {
     if let anchoredAnimation {
       // the animation shows the transform's changes, which give the transform exactly, unlike keyframes in between, and
       // the transform is the target once its changes end, see `addKeyframeAnimation`
-      let changes = anchoredAnimation.changes(at: now).flatMap { now < $0.endTime ? $0 : nil }
-      shown = changes.map { $0.transform(at: now) } ?? anchoredAnimation.transform
+      shown = anchoredAnimation.changes(at: now).map { $0.transform(at: now) } ?? anchoredAnimation.transform
       shownPivotOffset = anchoredAnimation.pivotOffset
     } else {
       // the layer's own transform, which a basic animation of it may change, applies about the anchor point
@@ -487,13 +485,15 @@ extension CALayer {
 
     animation.applyPreferredFrameRateRange()
 
-    // a change that begins later keeps the keyframes on the clock's time, so it begins when it's due
-    let nowBeginTime = CAAnimation.beginTime(at: now)
-    if sampler.startTime <= nowBeginTime, (changes?.lastBeginTime ?? now) <= nowBeginTime {
-      animation.beginTime = CAAnimation.addedBeginTime(at: now)
-    } else {
-      animation.beginTime = CAAnimation.beginTime(at: sampler.startTime)
+    // the keyframes hold the changes of the transform and of the size, and some can run while others wait for the commit.
+    // a running change of the transform would jump back, so the keyframes don't wait during one. otherwise they wait with
+    // a change of the size, which moves the size more than what is left of the running ones
+    func waitsForCommit(_ beginTime: TimeInterval) -> Bool {
+      CAAnimation.waitsForCommit(beginningAt: beginTime, at: now)
     }
+    let transformWaits = changes.map { waitsForCommit($0.beginTime) && waitsForCommit($0.lastBeginTime) } ?? true
+    let sizeWaits = sizeAnimations.isEmpty || sizeAnimations.contains { waitsForCommit($0.animation.beginTime) }
+    animation.beginTime = transformWaits && sizeWaits ? 0 : CAAnimation.beginTime(at: sampler.startTime)
 
     animation.recordedAtForCommit = animation.beginTime == 0 ? now : nil
     animation.transform = transform

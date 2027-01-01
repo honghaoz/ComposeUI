@@ -95,7 +95,7 @@ struct TransformKeyframeSampler {
   {
     var startTime = sizeTimes.start
     var endTime = sizeTimes.end
-    if let changes, changes.endTime > now {
+    if let changes {
       startTime = min(startTime, max(now, changes.beginTime))
       endTime = max(endTime, changes.endTime)
     }
