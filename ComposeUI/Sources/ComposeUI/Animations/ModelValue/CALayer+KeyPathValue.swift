@@ -210,7 +210,10 @@ extension CALayer {
         return
       }
     default:
-      break
+      if let transformValue = TransformValue(keyPath: keyPath) {
+        transformValue.set(value, on: self)
+        return
+      }
     }
     setValue(value, forKeyPath: keyPath)
   }
@@ -272,17 +275,10 @@ extension CALayer {
       if let shapeLayer = self as? CAShapeLayer {
         return Self.isObject(shapeLayer.path, equalTo: value)
       }
-    case "transform.scale":
-      // setting it sets the scale of every axis, so the layer only has the value when every axis has it, except for the
-      // rounding error of reading a scale from a rotated transform
-      if let value = (value as? NSNumber)?.doubleValue {
-        return ["transform.scale.x", "transform.scale.y", "transform.scale.z"].allSatisfy {
-          let scale = self.value(forKeyPath: $0) as! Double // swiftlint:disable:this force_cast
-          return scale.isApproximatelyEqual(to: value, absoluteTolerance: abs(value) * Constants.relativeScaleTolerance)
-        }
-      }
     default:
-      break
+      if let transformValue = TransformValue(keyPath: keyPath) {
+        return transformValue.isValue(value, of: self)
+      }
     }
     return Self.isObject(self.value(forKeyPath: keyPath) as AnyObject?, equalTo: value)
   }
@@ -373,9 +369,9 @@ extension CALayer {
   /// Get the layer's model value at a key path whose value is a floating-point number.
   ///
   /// `cornerRadius`, `borderWidth`, `opacity`, `shadowOpacity`, and `shadowRadius` are read directly when `T` is the
-  /// property's type. Other key paths and types are read through KVC.
+  /// property's type. Other key paths and types are read through KVC. A number that isn't exact in a `Float` is rounded.
   ///
-  /// - Important: The key path's value must be a number that casts to `T`. Otherwise, a crash will occur.
+  /// - Important: The key path's value must be a number. Otherwise, a crash will occur.
   ///
   /// - Parameter keyPath: The key path to read.
   /// - Returns: The value at the key path.
@@ -411,14 +407,26 @@ extension CALayer {
     return value as? T ?? (value as! NSNumber).floatValue as! T // swiftlint:disable:this force_cast
   }
 
-  /// Reads a value through KVC, with the x scale for `transform.scale`.
+  /// Reads a value through KVC, or the value that was set for one that Core Animation computes, see `TransformValue`.
   ///
-  /// Core Animation gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D.
+  /// A scale that wasn't set reads as the x scale, such as the scale of a layer whose transform is set. Core Animation
+  /// gives the average of the three axes, which isn't the scale of a layer that is only scaled in 2D.
   ///
   /// - Parameter keyPath: The key path to read.
   /// - Returns: The value at the key path.
   func kvcValue(forKeyPath keyPath: String) -> Any? {
-    value(forKeyPath: keyPath == "transform.scale" ? "transform.scale.x" : keyPath)
+    if let rememberedValue = TransformValue(keyPath: keyPath)?.rememberedValue(of: self) {
+      // as an object, as a number casts to another type of number only as an `NSNumber`
+      return rememberedValue as AnyObject
+    }
+    switch keyPath {
+    case "transform.scale":
+      return value(forKeyPath: "transform.scale.x")
+    case "sublayerTransform.scale":
+      return value(forKeyPath: "sublayerTransform.scale.x")
+    default:
+      return value(forKeyPath: keyPath)
+    }
   }
 
   /// Whether a model value, as an object, is the given value, compared like KVC compares its boxed values.

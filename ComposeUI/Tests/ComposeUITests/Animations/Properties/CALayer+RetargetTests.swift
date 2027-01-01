@@ -436,6 +436,117 @@ class CALayer_RetargetTests: XCTestCase {
     expect(layer.animation(forKey: "transform.scale")) === animation
   }
 
+  func test_retarget_rotation_toAnotherAngle_turnsByTheDifference() throws {
+    let turn = 2 * CGFloat.pi
+    let betweens: [(name: String, change: (CALayer) -> Void)] = [
+      ("nothing", { _ in }),
+      ("a scale", { $0.retarget(keyPath: "transform.scale", to: CGFloat(2)) }),
+      ("a move", { $0.retarget(keyPath: "transform.translation.x", to: CGFloat(30)) }),
+      ("a move and a scale of 0", {
+        $0.retarget(keyPath: "transform.translation.x", to: CGFloat(30))
+        $0.retarget(keyPath: "transform.scale", to: CGFloat(0))
+      }),
+    ]
+    // past a half turn, to a full turn, back to 0 from a full turn, and by one more turn
+    for (angle, newAngle) in [(4, 4.1), (4, turn), (turn, 0), (4, 4 + turn)] as [(CGFloat, CGFloat)] {
+      for (name, change) in betweens {
+        // given: a layer that turns to an angle, and changes in another way
+        let layer = CALayer()
+        layer.animate(keyPath: "transform.rotation", to: angle, timing: .linear(duration: 1000))
+        change(layer)
+
+        // when: retargeting to another angle
+        layer.retarget(keyPath: "transform.rotation", to: newAngle)
+
+        // then: the layer turns from 0 to the new angle
+        try expect(rotationToGo(of: layer), "\(angle) to \(newAngle), \(name)").to(beApproximatelyEqual(to: newAngle, within: 1e-2))
+      }
+    }
+  }
+
+  func test_animate_rotation_atRest_turnsByTheDifference() throws {
+    let turn = 2 * CGFloat.pi
+    // past a half turn, to the same full turn, by one more turn, and back
+    for (angle, newAngle) in [(4, 4.1), (turn, turn), (turn, 2 * turn), (turn, 0)] as [(CGFloat, CGFloat)] {
+      // given: a layer that has turned to an angle
+      let layer = CALayer()
+      layer.animate(keyPath: "transform.rotation", to: angle, timing: .linear(duration: 10))
+      layer.removeAllAnimations()
+
+      // when:
+      layer.animate(keyPath: "transform.rotation", to: newAngle, timing: .linear(duration: 10))
+
+      // then:
+      try expect(rotationToGo(of: layer), "\(angle) to \(newAngle)").to(beApproximatelyEqual(to: newAngle - angle, within: 1e-9))
+    }
+  }
+
+  func test_retarget_rotationToSameValue_whileOtherValuesChange_isKept() throws {
+    for isRotationFirst in [true, false] {
+      for keyPath in ["transform.scale", "transform.scale.x", "transform.translation.x"] {
+        // given: a layer that turns
+        let layer = CALayer()
+        layer.animate(keyPath: "transform.rotation", to: CGFloat(4), timing: .linear(duration: 1000))
+        let animation = try unwrap(layer.animation(forKey: "transform.rotation"))
+
+        // when: setting the same angle and another value again and again, like in layout updates, down to 0
+        for i in 0 ... 20 {
+          if isRotationFirst {
+            layer.retarget(keyPath: "transform.rotation", to: CGFloat(4))
+          }
+          layer.retarget(keyPath: keyPath, to: 2 - CGFloat(i) * 0.1)
+          if !isRotationFirst {
+            layer.retarget(keyPath: "transform.rotation", to: CGFloat(4))
+          }
+        }
+
+        // then:
+        expect(layer.animation(forKey: "transform.rotation"), "\(keyPath), rotation first: \(isRotationFirst)") === animation
+        try expect(rotationToGo(of: layer)) == 4
+      }
+    }
+  }
+
+  /// The angle that the layer turns by, from the start of its rotation animations.
+  private func rotationToGo(of layer: CALayer) throws -> CGFloat {
+    try (layer.animationKeys() ?? []).filter { $0.hasPrefix("transform.rotation") }.reduce(0) { angle, key in
+      try angle - unwrap((layer.animation(forKey: key) as? CABasicAnimation)?.fromValue as? CGFloat)
+    }
+  }
+
+  func test_retarget_rotationOfATiltedLayer_toSameValue_isKept() throws {
+    // given: a tilted layer that turns past a quarter turn, which Core Animation reads as three other angles
+    let layer = CALayer()
+    layer.setValue(CGFloat(0.3), forKeyPath: "transform.rotation.x")
+    layer.animate(keyPath: "transform.rotation.y", to: CGFloat(2), timing: .linear(duration: 10))
+    let animation = try unwrap(layer.animation(forKey: "transform.rotation.y"))
+    let transform = layer.transform
+
+    // when: retargeting to the same angle
+    layer.retarget(keyPath: "transform.rotation.y", to: CGFloat(2))
+
+    // then: the animation and the transform are kept
+    expect(layer.animation(forKey: "transform.rotation.y")) === animation
+    expect(CATransform3DEqualToTransform(layer.transform, transform)) == true
+  }
+
+  func test_retarget_rotation_inFlightAnimationToSameValue_isKept() throws {
+    // given: angles that are read with a rounding error, and as another angle past a half turn
+    for angle in [0.11, 4, 2 * .pi] as [CGFloat] {
+      let layer = CALayer()
+      layer.animate(keyPath: "transform.rotation", to: angle, timing: .linear(duration: 10))
+      let animation = try unwrap(layer.animation(forKey: "transform.rotation"))
+      expect(layer.value(forKeyPath: "transform.rotation") as? CGFloat, "\(angle)") != angle
+
+      // when: retargeting to the same angle
+      layer.retarget(keyPath: "transform.rotation", to: angle)
+
+      // then: the animation is kept
+      expect(layer.animationKeys(), "\(angle)") == ["transform.rotation"]
+      expect(layer.animation(forKey: "transform.rotation"), "\(angle)") === animation
+    }
+  }
+
   func test_retarget_scale_toTheAverageOfTheAxes_setsEveryAxis() {
     // given: a layer scaled in 2D, whose average scale over the three axes is 3
     let layer = CALayer()
