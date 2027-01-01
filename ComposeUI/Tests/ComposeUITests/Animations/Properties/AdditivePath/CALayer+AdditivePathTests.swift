@@ -148,6 +148,28 @@ class CALayer_AdditivePathTests: XCTestCase {
     expect(keyframes.beginTime) == 0
   }
 
+  func test_animatePath_atTheCommit_duringARunningChange_keepsItGoing() throws {
+    // given: a path that has moved by 5 of 10 points
+    let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 100, height: 100), anchorPoint: .zero)
+    let layer = makeLayer()
+    timeline.layer.addSublayer(layer)
+    CATransaction.flush()
+    layer.animatePath(keyPath: "path", to: rect(inset: 10), timing: .linear(duration: 4))
+    timeline.show(at: 102)
+
+    // when: another change joins it while animations begin at the commit, which comes half a second later
+    AnimationClock.beginsAtCommit = true
+    layer.animatePath(keyPath: "path", to: rect(inset: 20), timing: .linear(duration: 4))
+    AnimationClock.beginsAtCommit = false
+
+    // then: the running one goes on, and the other one began when it was made
+    for (time, inset) in [(102.5, 6.25 + 1.25), (103, 7.5 + 2.5), (105, 10 + 7.5), (107, 20)] as [(TimeInterval, CGFloat)] {
+      timeline.show(at: time)
+      let path = try layer.presentation().unwrap().path.unwrap()
+      expect(path.maxPointDistance(to: rect(inset: inset)), "\(time)") < 1e-3
+    }
+  }
+
   func test_animatePath_atTheCommit_withADelay_keepsItsBeginTime() throws {
     // given: a shape layer with a rect path, while the animation clock begins animations at the commit
     let layer = makeLayer()

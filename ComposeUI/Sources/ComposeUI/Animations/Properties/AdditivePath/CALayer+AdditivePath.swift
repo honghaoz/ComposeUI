@@ -283,6 +283,7 @@ private extension CALayer {
     }
 
     let objectiveCKeyPath = LayerKeyPath.objectiveC(keyPath)
+    let waitsForCommit = changes.changes.allSatisfy { CAAnimation.waitsForCommit(beginningAt: $0.beginTime, at: now) }
     let animation: CAPropertyAnimation
     if changes.changes.count == 1 {
       // one change is an animation between two paths, which Core Animation evaluates on every frame. it is a copy of the
@@ -294,7 +295,7 @@ private extension CALayer {
       basicAnimation.toValue = path
 
       // a change made earlier keeps its begin time
-      basicAnimation.beginTime = change.beginTime == CAAnimation.beginTime(at: now) ? CAAnimation.addedBeginTime(at: now) : change.beginTime
+      basicAnimation.beginTime = waitsForCommit ? 0 : change.beginTime
 
       animation = basicAnimation
     } else {
@@ -310,8 +311,7 @@ private extension CALayer {
       keyframeAnimation.fillMode = .backwards
       keyframeAnimation.applyPreferredFrameRateRange()
 
-      // a change that begins later keeps the keyframes on the clock's time, so it begins when it's due
-      keyframeAnimation.beginTime = changes.changes.allSatisfy { $0.beginTime <= CAAnimation.beginTime(at: now) } ? CAAnimation.addedBeginTime(at: now) : CAAnimation.beginTime(at: now)
+      keyframeAnimation.beginTime = waitsForCommit ? 0 : CAAnimation.beginTime(at: now)
 
       animation = keyframeAnimation
     }

@@ -487,13 +487,15 @@ extension CALayer {
 
     animation.applyPreferredFrameRateRange()
 
-    // a change that begins later keeps the keyframes on the clock's time, so it begins when it's due
-    let nowBeginTime = CAAnimation.beginTime(at: now)
-    if sampler.startTime <= nowBeginTime, (changes?.lastBeginTime ?? now) <= nowBeginTime {
-      animation.beginTime = CAAnimation.addedBeginTime(at: now)
-    } else {
-      animation.beginTime = CAAnimation.beginTime(at: sampler.startTime)
+    // the keyframes hold the changes of the transform and of the size, and some can run while others wait for the commit.
+    // a running change of the transform would jump back, so the keyframes don't wait during one. otherwise they wait with
+    // a change of the size, which moves the size more than what is left of the running ones
+    func waitsForCommit(_ beginTime: TimeInterval) -> Bool {
+      CAAnimation.waitsForCommit(beginningAt: beginTime, at: now)
     }
+    let transformWaits = changes.map { waitsForCommit($0.beginTime) && waitsForCommit($0.lastBeginTime) } ?? true
+    let sizeWaits = sizeAnimations.isEmpty || sizeAnimations.contains { waitsForCommit($0.animation.beginTime) }
+    animation.beginTime = transformWaits && sizeWaits ? 0 : CAAnimation.beginTime(at: sampler.startTime)
 
     animation.recordedAtForCommit = animation.beginTime == 0 ? now : nil
     animation.transform = transform

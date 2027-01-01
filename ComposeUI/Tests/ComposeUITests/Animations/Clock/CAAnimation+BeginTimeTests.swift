@@ -108,4 +108,20 @@ class CAAnimation_BeginTimeTests: XCTestCase {
     expect(CAAnimation.addedBeginTime(at: 100, delay: -0.5)) == 0
     expect(CAAnimation.addedBeginTime(at: 100, delay: 0.5)) == 100.5
   }
+
+  func test_waitsForCommit() {
+    for beginsAtCommit in [false, true] {
+      // given:
+      AnimationClock.beginsAtCommit = beginsAtCommit
+      defer {
+        AnimationClock.beginsAtCommit = false
+      }
+
+      // then: only a change that begins now waits, while animations begin at the commit
+      expect(CAAnimation.waitsForCommit(beginningAt: 100, at: 100)) == beginsAtCommit
+      expect(CAAnimation.waitsForCommit(beginningAt: 99.9, at: 100)) == false
+      expect(CAAnimation.waitsForCommit(beginningAt: 100.1, at: 100)) == false
+      expect(CAAnimation.waitsForCommit(beginningAt: CAAnimation.beginTime(at: 0), at: 0)) == beginsAtCommit
+    }
+  }
 }
