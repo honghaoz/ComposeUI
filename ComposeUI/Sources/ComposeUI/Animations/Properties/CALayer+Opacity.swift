@@ -41,7 +41,8 @@ public extension CALayer {
   ///   - targetValue: The opacity to animate to, also set as the model value.
   ///   - timing: The animation timing. A zero duration sets the value right away, or after the delay.
   ///   - freshStartValue: The opacity to start from when nothing is in flight. `nil` starts from the model value.
-  ///   - completion: Called when the change ends, or when a later change or a removal of the animation stops it.
+  ///   - completion: Called when the change ends, also when other changes of the opacity go on or stop it. A later call
+  ///     with a completion or with a zero duration ends it early, as does the layer leaving the screen.
   @_spi(Private)
   func animateOpacity(to targetValue: Float,
                       timing: AnimationTiming,
@@ -52,6 +53,7 @@ public extension CALayer {
       for (key, _) in keyedPropertyAnimations(forKeyPath: "opacity").animations {
         removeAnimation(forKey: key)
       }
+      removeAnimation(forKey: fadeCompletionKey)
       setKeyPathValue("opacity", targetValue)
       completion?()
       return
@@ -60,15 +62,14 @@ public extension CALayer {
     if let freshStartValue, !hasOpacityAnimationInFlight {
       setKeyPathValue("opacity", freshStartValue)
     }
-    animate(
-      keyPath: "opacity",
-      to: targetValue,
-      timing: timing,
-      takesOver: true,
-      updateAnimation: completion.map { completion in
-        { $0.delegate = AnimationDelegate(animationDidStop: { _, _ in completion() }) }
-      }
-    )
+    animate(keyPath: "opacity", to: targetValue, timing: timing, takesOver: true, updateAnimation: nil)
+    if let completion {
+      // other changes replace the animation of the opacity, so the completion has its own, which changes nothing
+      let animation = CABasicAnimation.makeAnimation(timing)
+      animation.beginTime = CAAnimation.addedBeginTime(at: currentTime, delay: timing.delay)
+      animation.delegate = AnimationDelegate(animationDidStop: { _, _ in completion() })
+      addWithOwnTiming(animation, forKey: fadeCompletionKey)
+    }
   }
 
   /// Sets the opacity and continues the in-flight opacity animations toward it, see `retarget(keyPath:to:)`.
@@ -94,3 +95,6 @@ public extension CALayer {
     return animations.contains { $0.animation.remainingTime(at: now) != nil }
   }
 }
+
+/// The key of the animation that calls the completion of `CALayer.animateOpacity(to:timing:freshStartValue:completion:)`.
+private let fadeCompletionKey = "io.chouti.composeui.fadeCompletion"

@@ -192,7 +192,7 @@ extension CALayer {
         return change
       }
       animation = ValueChangesAnimation(ValueChanges(changes.changes + newChanges), ofKeyPath: keyPath, landingValue: newValue, at: now)
-      animation.delegate = changeAnimation.delegate.map { MovableDelegate($0) }
+      animation.delegate = changeAnimation.delegate
     } else {
       // it isn't additive, so that it covers an animation that isn't replaced, such as a group
       changeAnimation.isAdditive = false
@@ -276,11 +276,6 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
     return last.timing.remainingFactor(at: 0, now: recordedAt) == 1
   }
 
-  /// Takes the delegate of the last change from the animation that this one replaces, which doesn't tell it that it stopped.
-  func takeDelegate(from animation: ValueChangesAnimation) {
-    delegate = (animation.delegate as? MovableDelegate)?.move()
-  }
-
   override func copy(with zone: NSZone? = nil) -> Any {
     // Core Animation copies an animation when it's added, without the Swift properties, so the copy takes them here
     let copy = super.copy(with: zone) as! ValueChangesAnimation // swiftlint:disable:this force_cast
@@ -288,39 +283,5 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
     copy.landingValue = landingValue
     copy.recordedAt = recordedAt
     return copy
-  }
-}
-
-/// The delegate of an animation, which can move to the animation that replaces it, as if they were one.
-private final class MovableDelegate: NSObject, CAAnimationDelegate {
-
-  private var delegate: CAAnimationDelegate?
-  private var didStart = false
-
-  init(_ delegate: CAAnimationDelegate) {
-    self.delegate = delegate
-  }
-
-  /// Makes the delegate for the new animation. The old animation tells nothing from now on.
-  func move() -> MovableDelegate? {
-    guard let delegate else {
-      return nil
-    }
-    self.delegate = nil
-    let movedDelegate = MovableDelegate(delegate)
-    movedDelegate.didStart = didStart
-    return movedDelegate
-  }
-
-  func animationDidStart(_ animation: CAAnimation) {
-    guard !didStart else {
-      return
-    }
-    didStart = true
-    delegate?.animationDidStart?(animation)
-  }
-
-  func animationDidStop(_ animation: CAAnimation, finished isFinished: Bool) {
-    delegate?.animationDidStop?(animation, finished: isFinished)
   }
 }

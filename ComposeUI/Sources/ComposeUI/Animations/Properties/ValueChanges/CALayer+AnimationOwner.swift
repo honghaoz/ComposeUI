@@ -45,8 +45,8 @@ public extension CALayer {
 
   /// Removes an owner's animations of a key path, and leaves the others.
   ///
-  /// An animation that shows the changes of several owners goes on without this owner's. The model value stays the same, so
-  /// the property can jump.
+  /// An animation that shows the changes of several owners is replaced with one that goes on without this owner's, so its
+  /// delegate is told that it stopped. The model value stays the same, so the property can jump.
   ///
   /// - Parameters:
   ///   - keyPath: The animated key path.
@@ -61,16 +61,15 @@ public extension CALayer {
     for (key, animation) in animations where animation.directAnimation != nil || animation.isLooping {
       if animation.animation.animationOwner === owner {
         removeAnimation(forKey: key)
-      } else if let animation = animation.animation as? ValueChangesAnimation, animation.changes.changes.contains(where: { $0.owner === owner }) {
+      } else if let animation = animation.animation as? ValueChangesAnimation, let changes = ValueChanges(animation, modelValue: animation.landingValue, at: now)?.changes {
         // the changes share the animation, so the others get a new one
-        let changes = ValueChanges(animation, modelValue: animation.landingValue, at: now)?.changes.filter { $0.owner !== owner } ?? []
-        let newAnimation = changes.isEmpty ? nil : ValueChangesAnimation(ValueChanges(changes), ofKeyPath: keyPath, landingValue: animation.landingValue, at: now)
-        if animation.changes.changes.last?.owner !== owner {
-          newAnimation?.takeDelegate(from: animation)
+        let otherChanges = changes.filter { $0.owner !== owner }
+        guard otherChanges.count < changes.count else {
+          continue
         }
         removeAnimation(forKey: key)
-        if let newAnimation {
-          addWithOwnTiming(newAnimation, forKey: key)
+        if !otherChanges.isEmpty {
+          addWithOwnTiming(ValueChangesAnimation(ValueChanges(otherChanges), ofKeyPath: keyPath, landingValue: animation.landingValue, at: now), forKey: key)
         }
       }
     }

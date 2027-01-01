@@ -269,55 +269,21 @@ class CALayer_AnimationOwnerTests: XCTestCase {
     expect(layer.animationKeys()) == ["other"]
   }
 
-  func test_removeAnimations_keepsTheCompletionOfTheLastChange() throws {
-    let cases: [(removed: [String], isCommitted: Bool, expectedEvents: [String])] = [
-      (["first"], true, ["start", "finish"]),
-      (["first", "second"], true, ["start", "finish"]),
-      (["first", "second"], false, ["start", "finish"]),
-      (["last"], true, ["start", "stop"]),
-      (["first", "last"], true, ["start", "stop"]),
-    ]
-    for (removed, isCommitted, expectedEvents) in cases {
-      // given: a layer on screen with changes of three owners, the last of which has a delegate
-      let window = TestWindow()
-      #if canImport(AppKit)
-      window.orderFront(nil)
-      defer {
-        window.orderOut(nil)
-      }
-      #else
-      window.isHidden = false
-      #endif
-      let layer = CALayer()
-      layer.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
-      window.contentView().layer().addSublayer(layer)
-      CATransaction.flush()
-
-      let owners = ["first": NSObject(), "second": NSObject(), "last": NSObject()]
-      var events: [String] = []
-      layer.animate(keyPath: "opacity", to: 0.5, timing: .linear(duration: 1)) { $0.animationOwner = owners["first"] }
-      layer.animate(keyPath: "opacity", to: 0.4, timing: .linear(duration: 1)) { $0.animationOwner = owners["second"] }
-      layer.animate(keyPath: "opacity", to: 0.2, timing: .linear(duration: 0.5)) {
-        $0.animationOwner = owners["last"]
-        $0.delegate = AnimationDelegate(
-          animationDidStart: { _ in events.append("start") },
-          animationDidStop: { _, isFinished in events.append(isFinished ? "finish" : "stop") }
-        )
-      }
-      if isCommitted {
-        CATransaction.flush()
-        expect(events, "\(removed)").toEventually(beEqual(to: ["start"]))
-      }
+  func test_removeAnimations_ofAnEndedChange_changesNothing() throws {
+    for keyPath in keyPaths {
+      // given: a change that has ended, and one that still runs
+      let timeline = PausedTimeline(keyPath, .number(0.1))
+      try timeline.animate(keyPath, by: .number(0.2), timing: .linear(duration: 0.01), owner: self)
+      try timeline.animate(keyPath, by: .number(0.5), timing: .easeIn(duration: 0.04), owner: nil)
+      timeline.show(at: 100.02)
+      let animation = try timeline.layer.propertyAnimations(forKeyPath: keyPath).last.unwrap()
 
       // when:
-      for owner in removed {
-        try layer.removeAnimations(forKeyPath: "opacity", ownedBy: owners[owner].unwrap())
-      }
-      CATransaction.flush()
+      timeline.layer.removeAnimations(forKeyPath: keyPath, ownedBy: self)
 
-      // then: the delegate hears of its own change only
-      expect(layer.animationKeys()?.count, "\(removed)") == 1
-      expect(events, "\(removed), \(isCommitted)").toEventually(beEqual(to: expectedEvents), timeout: 3)
+      // then: the animation is left alone
+      let animationAfter = try timeline.layer.propertyAnimations(forKeyPath: keyPath).last.unwrap()
+      expect(animationAfter, keyPath) === animation
     }
   }
 

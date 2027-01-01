@@ -313,7 +313,8 @@ class LoopingAnimationTests: XCTestCase {
     transition.resetForReuse(renderable: .layer(layer))
 
     // then: nothing animates its opacity
-    expect(layer.animationKeys()) == nil
+    expect(layer.propertyAnimations(forKeyPath: "opacity")) == []
+    expect(layer.animation(forKey: "loop")) == nil
     expect(layer.opacity) == 1
   }
 
