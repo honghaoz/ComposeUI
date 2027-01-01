@@ -163,6 +163,33 @@ enum AnimatedValueRange {
       self = .any
     }
   }
+
+  /// Limits a number to the range. Other values are left alone, as they have none.
+  func limiting(_ value: AdditiveValue) -> AdditiveValue {
+    let lowerBound: Double
+    let upperBound: Double
+    switch self {
+    case .any:
+      return value
+    case .unit:
+      (lowerBound, upperBound) = (0, 1)
+    case .positive:
+      (lowerBound, upperBound) = (0, .infinity)
+    }
+    return AdditiveValue(kind: .number, components: SIMD4(min(max(value.components.x, lowerBound), upperBound), 0, 0, 0))
+  }
+
+  /// A value of the key path, as its property has it.
+  func value(of value: AdditiveValue) -> Any {
+    switch self {
+    case .any:
+      return value.value
+    case .unit:
+      return Float(value.components.x)
+    case .positive:
+      return CGFloat(value.components.x)
+    }
+  }
 }
 
 /// The place of a key path's numbers in the property that it's a part of, `position` or `bounds`.
@@ -360,14 +387,7 @@ private struct AnimatedState {
     case .object(let object):
       return object
     case .numbers(let numbers):
-      switch range {
-      case .unit:
-        return Float(numbers.components.x)
-      case .positive:
-        return CGFloat(numbers.components.x)
-      case .any:
-        return (geometryPart?.value(of: numbers) ?? numbers).value
-      }
+      return range.value(of: geometryPart?.value(of: numbers) ?? numbers)
     }
   }
 
@@ -399,22 +419,8 @@ private struct AnimatedState {
       }
     }
 
-    switch range {
-    case .any:
-      break
-    case .unit:
-      numbers = hold(numbers, in: 0 ... 1)
-    case .positive:
-      numbers = hold(numbers, in: 0 ... .infinity)
-    }
-    shown = .numbers(numbers)
+    shown = .numbers(range.limiting(numbers))
     return true
-  }
-
-  /// Keeps a number in a range.
-  private func hold(_ number: AdditiveValue, in range: ClosedRange<Double>) -> AdditiveValue {
-    let value = min(max(number.components.x, range.lowerBound), range.upperBound)
-    return AdditiveValue(kind: .number, components: SIMD4(value, 0, 0, 0))
   }
 }
 

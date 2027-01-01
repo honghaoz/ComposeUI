@@ -58,10 +58,44 @@ class CAAnimation_BeginTimeTests: XCTestCase {
     expect(CAAnimation.beginTime(at: -0.5)) == -0.5
   }
 
+  func test_beginsAtCommit() throws {
+    // given: layers in a window, one of them paused at zero
+    let window = TestWindow()
+    for isPausedAtZero in [false, true] {
+      let layer = CALayer()
+      if isPausedAtZero {
+        layer.speed = 0
+      }
+      window.layer.addSublayer(layer)
+      CATransaction.flush()
+
+      // when: an animation without a begin time is added
+      let animation = CABasicAnimation(keyPath: "opacity")
+      animation.duration = 10
+      expect(animation.beginsAtCommit) == true
+      layer.add(animation, forKey: "opacity")
+      expect(try layer.animation(forKey: "opacity").unwrap().beginsAtCommit) == true
+      CATransaction.flush()
+
+      // then: it has begun after the commit, also at a time of zero
+      let committedAnimation = try layer.animation(forKey: "opacity").unwrap()
+      expect(committedAnimation.beginTime == 0) == isPausedAtZero
+      expect(committedAnimation.beginsAtCommit) == false
+    }
+
+    // when: an animation has a begin time
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.beginTime = 100
+
+    // then: it doesn't wait for the commit
+    expect(animation.beginsAtCommit) == false
+  }
+
   func test_addedBeginTime() {
     // then: an animation added now begins at the time, or the delay after it
     expect(CAAnimation.addedBeginTime(at: 100)) == 100
     expect(CAAnimation.addedBeginTime(at: 100, delay: 0.5)) == 100.5
+    expect(CAAnimation.addedBeginTime(at: 100, setTime: 98, delay: 0.5)) == 98.5
 
     // when: the animation clock begins animations at the commit
     AnimationClock.beginsAtCommit = true
@@ -69,10 +103,11 @@ class CAAnimation_BeginTimeTests: XCTestCase {
       AnimationClock.beginsAtCommit = false
     }
 
-    // then: an animation without a delay begins at the commit, and one with a delay keeps its begin time
+    // then: an animation without a delay begins at the commit, and one with a delay or a set time keeps its begin time
     expect(CAAnimation.addedBeginTime(at: 100)) == 0
     expect(CAAnimation.addedBeginTime(at: 100, delay: 0)) == 0
     expect(CAAnimation.addedBeginTime(at: 100, delay: -0.5)) == 0
     expect(CAAnimation.addedBeginTime(at: 100, delay: 0.5)) == 100.5
+    expect(CAAnimation.addedBeginTime(at: 100, setTime: 100)) == 100
   }
 }

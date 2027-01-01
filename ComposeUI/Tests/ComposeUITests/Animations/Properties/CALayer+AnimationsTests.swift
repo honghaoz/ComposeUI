@@ -224,6 +224,262 @@ class CALayer_AnimationsTests: XCTestCase {
     expect(animation.beginTime - now).to(beApproximatelyEqual(to: 0.5, within: 0.1))
   }
 
+  func test_animateBy_numberSizeAndPoint() throws {
+    let timing = AnimationTiming.linear(duration: 2)
+    let changes: [(keyPath: String, start: AdditiveValue, animate: (CALayer) -> Void, halfway: AdditiveValue)] = [
+      ("borderWidth", .number(2), { $0.animate(keyPath: "borderWidth", by: 4, timing: timing) }, .number(4)),
+      ("opacity", .number(0), { $0.animate(keyPath: "opacity", by: Float(1), timing: timing) }, .number(0.5)),
+      ("bounds.size", .size(10, 20), { $0.animate(keyPath: "bounds.size", by: CGSize(width: 20, height: -10), timing: timing) }, .size(20, 15)),
+      ("position", .point(10, 20), { $0.animate(keyPath: "position", by: CGPoint(x: 100, y: -10), timing: timing) }, .point(60, 15)),
+    ]
+    for (keyPath, start, animate, halfway) in changes {
+      // given:
+      let timeline = PausedTimeline(keyPath, start)
+
+      // when:
+      animate(timeline.layer)
+
+      // then:
+      try timeline.expectShown(keyPath, halfway, at: 101)
+    }
+  }
+
+  func test_animateBy_distanceOfAnotherKind_leavesTheLayerAlone() {
+    // given:
+    var messages: [String] = []
+    Assert.setTestAssertionFailureHandler { message, _, _, _ in
+      messages.append(message)
+    }
+    defer {
+      Assert.resetTestAssertionFailureHandler()
+    }
+    let layer = CALayer()
+    layer.bounds = CGRect(x: 0, y: 0, width: 50, height: 50)
+    layer.transform = CATransform3DMakeScale(2, 2, 1)
+
+    // when: a size for a point, a number for a value that doesn't add up and for no value, and a rect, which can't have a
+    // negative size
+    layer.animate(keyPath: "position", by: CGSize(width: 1, height: 2), timing: .linear(duration: 1))
+    layer.animate(keyPath: "transform", by: 1.0, timing: .linear(duration: 1))
+    layer.animate(keyPath: "backgroundColor", by: 1.0, timing: .linear(duration: 1))
+    layer.animate(keyPath: "bounds", by: AdditiveValue(kind: .rect, components: SIMD4(0, 0, -20, -20)), timing: .linear(duration: 1))
+
+    // then:
+    expect(messages) == [
+      "position can't move by (1.0, 2.0)",
+      "transform can't move by 1.0",
+      "backgroundColor can't move by 1.0",
+      "bounds can't move by (0.0, 0.0, -20.0, -20.0)",
+    ]
+    expect(layer.animationKeys()) == nil
+    expect(layer.position) == .zero
+    expect(layer.transform.m11) == 2
+    expect(layer.bounds) == CGRect(x: 0, y: 0, width: 50, height: 50)
+  }
+
+  func test_animateBy_pastTheRange_movesByLess() throws {
+    for (keyPath, start, distance, end) in [("opacity", 0.5, 1, 1), ("shadowOpacity", 0.5, -1, 0), ("cornerRadius", 5, -20, 0)] as [(String, Double, Double, Double)] {
+      // given:
+      let timeline = PausedTimeline(keyPath, .number(start))
+
+      // when:
+      timeline.layer.animate(keyPath: keyPath, by: .number(distance), timing: .linear(duration: 2))
+
+      // then:
+      try timeline.expectShown(keyPath, .number((start + end) / 2), at: 101)
+      try timeline.expectModelValue(keyPath, .number(end))
+    }
+  }
+
+  func test_animateBy_atATime_beginsThen() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes {
+      // given:
+      let timeline = PausedTimeline(keyPath, start)
+
+      // when: changes made in the past, now and later, with and without a delay
+      timeline.layer.animate(keyPath: keyPath, by: distance, timing: .linear(duration: 2), at: 99)
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: -0.5), timing: .linear(duration: 1, delay: 1), at: 101)
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.25), timing: .linear(duration: 0), at: 104)
+
+      // then:
+      for (time, progress) in [(100, 0.5), (101, 1), (102, 1), (102.5, 0.75), (103, 0.5), (103.9, 0.5), (104.01, 0.75)] {
+        // Core Animation rounds the end of a very short animation
+        try timeline.expectShown(keyPath, start + distance.scaled(by: progress), at: time, within: time > 104 ? 0.03 : 1e-4)
+      }
+      try timeline.expectModelValue(keyPath, start + distance.scaled(by: 0.75))
+    }
+  }
+
+  func test_animateBy_withoutADuration_changesAtOnce() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes {
+      for time in [nil, 99, 100] as [TimeInterval?] {
+        // given:
+        let timeline = PausedTimeline(keyPath, start)
+
+        // when:
+        timeline.layer.animate(keyPath: keyPath, by: distance, timing: .linear(duration: 0), at: time)
+
+        // then:
+        expect(timeline.layer.animationKeys(), keyPath) == nil
+        try timeline.expectModelValue(keyPath, start + distance)
+      }
+    }
+  }
+
+  func test_animateBy_withoutADuration_atTimeZero_changesAtOnce() {
+    // given: a layer whose time is zero
+    let layer = CALayer()
+    layer.speed = 0
+    expect(layer.currentTime) == 0
+
+    // when:
+    layer.animate(keyPath: "borderWidth", by: .number(4), timing: .linear(duration: 0), at: 0)
+
+    // then:
+    expect(layer.animationKeys()) == nil
+    expect(layer.borderWidth) == 4
+  }
+
+  func test_animateBy_atATime_whileAnimationsBeginAtTheCommit_beginsThen() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes {
+      // given: a change in flight, while animations begin at the commit
+      let timeline = PausedTimeline(keyPath, start)
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4), at: 100)
+      CATransaction.flush()
+      AnimationClock.beginsAtCommit = true
+      defer {
+        AnimationClock.beginsAtCommit = false
+      }
+
+      // when: a change that commits later than its time
+      timeline.layer.animate(keyPath: keyPath, by: distance.scaled(by: 0.5), timing: .linear(duration: 4), at: 100)
+      timeline.show(at: 101)
+
+      // then:
+      for (time, progress) in [(101, 0.25), (102, 0.5), (103, 0.75)] as [(TimeInterval, Double)] {
+        try timeline.expectShown(keyPath, start + distance.scaled(by: progress), at: time, within: 1e-3)
+      }
+    }
+  }
+
+  func test_animate_duringARunningChange_whileAnimationsBeginAtTheCommit() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes where AnimatedValueRange(keyPath: keyPath) != .any {
+      for movesByDistance in [false, true] {
+        // given: a change that runs for two seconds
+        let timeline = PausedTimeline(keyPath, start)
+        let half = distance.scaled(by: 0.5)
+        timeline.layer.animate(keyPath: keyPath, by: half, timing: .linear(duration: 4))
+        timeline.show(at: 102)
+
+        // when: another one joins it while animations begin at the commit, which comes half a second later
+        AnimationClock.beginsAtCommit = true
+        if movesByDistance {
+          timeline.layer.animate(keyPath: keyPath, by: half, timing: .linear(duration: 4))
+        } else {
+          timeline.layer.animate(keyPath: keyPath, to: (start + distance).components.x, timing: .linear(duration: 4))
+        }
+        AnimationClock.beginsAtCommit = false
+        timeline.show(at: 102.5)
+
+        // then: the running one goes on, and the other one began when it was made
+        for (time, progress) in [(102.5, 0.625 + 0.125), (103, 0.75 + 0.25), (105, 1 + 0.75), (107, 2)] {
+          try timeline.expectShown(keyPath, start + half.scaled(by: progress), at: time, within: 1e-3)
+        }
+      }
+    }
+  }
+
+  func test_animateBy_atATime_withLaterChanges_whileAnimationsBeginAtTheCommit() throws {
+    for animate in [
+      { $0.animate(keyPath: $1, by: .number(10), timing: .linear(duration: 4), at: 100) },
+      { $0.animate(keyPath: $1, to: 10.0, timing: .linear(duration: 4), updateAnimation: { $0.beginTime = 100 }) },
+    ] as [(CALayer, String) -> Void] {
+      // given: a change at a time, while animations begin at the commit
+      let timeline = PausedTimeline("cornerRadius", .number(0))
+      AnimationClock.beginsAtCommit = true
+      defer {
+        AnimationClock.beginsAtCommit = false
+      }
+      animate(timeline.layer, "cornerRadius")
+
+      // when: changes without a time, and a commit that comes later
+      timeline.layer.animate(keyPath: "cornerRadius", by: .number(4), timing: .linear(duration: 4))
+      timeline.layer.animate(keyPath: "cornerRadius", by: .number(6), timing: .linear(duration: 4))
+      timeline.show(at: 101)
+
+      // then: the first change keeps its time, and the others begin with it
+      try timeline.expectShown("cornerRadius", .number(5), at: 101, within: 1e-3)
+    }
+  }
+
+  func test_animateTo_withoutADuration_betweenOverlappingChanges_changesAtOnce() throws {
+    for keyPath in ["borderWidth", "cornerRadius", "opacity", "shadowOpacity"] {
+      // given: two changes
+      let timeline = PausedTimeline(keyPath, .number(0))
+      timeline.layer.animate(keyPath: keyPath, to: 0.1, timing: .linear(duration: 4))
+      timeline.layer.animate(keyPath: keyPath, to: 0.2, timing: .linear(duration: 4))
+
+      // when: a change without a duration, and another one with one
+      timeline.layer.animate(keyPath: keyPath, to: 0.3, timing: .linear(duration: 0))
+      timeline.layer.animate(keyPath: keyPath, to: 0.4, timing: .linear(duration: 4))
+
+      // then: it shows right away, and only the others animate
+      try timeline.expectShown(keyPath, .number(0.1), at: 100)
+      try timeline.expectShown(keyPath, .number(0.25), at: 102)
+      try timeline.expectShown(keyPath, .number(0.4), at: 105)
+    }
+  }
+
+  func test_animateBy_withoutADuration_betweenOverlappingChanges_changesAtOnce() throws {
+    for (keyPath, start, distance) in PausedTimeline.changes {
+      // given: two changes
+      let timeline = PausedTimeline(keyPath, start)
+      let tenth = distance.scaled(by: 0.1)
+      timeline.layer.animate(keyPath: keyPath, by: tenth, timing: .linear(duration: 4))
+      timeline.layer.animate(keyPath: keyPath, by: tenth, timing: .linear(duration: 4))
+
+      // when: a change without a duration, and another one with one
+      timeline.layer.animate(keyPath: keyPath, by: tenth, timing: .linear(duration: 0))
+      timeline.layer.animate(keyPath: keyPath, by: tenth, timing: .linear(duration: 4))
+
+      // then: it shows right away, and only the others animate
+      try timeline.expectShown(keyPath, start + tenth, at: 100)
+      try timeline.expectShown(keyPath, start + tenth.scaled(by: 2.5), at: 102)
+      try timeline.expectShown(keyPath, start + tenth.scaled(by: 4), at: 105)
+    }
+  }
+
+  func test_animate_withoutADuration_whileAnimationsBeginAtTheCommit_keepsTheOthersWaiting() throws {
+    // given: two changes that begin at the commit
+    let timeline = PausedTimeline("cornerRadius", .number(0))
+    AnimationClock.beginsAtCommit = true
+    timeline.layer.animate(keyPath: "cornerRadius", by: 4, timing: .linear(duration: 4))
+    timeline.layer.animate(keyPath: "cornerRadius", by: 4, timing: .linear(duration: 4))
+
+    // when: a change without a duration, and a commit a second later
+    timeline.layer.animate(keyPath: "cornerRadius", by: 2, timing: .linear(duration: 0))
+    AnimationClock.beginsAtCommit = false
+    timeline.show(at: 101)
+
+    // then: it shows right away, and the others begin at the commit
+    try timeline.expectShown("cornerRadius", .number(2), at: 101)
+    try timeline.expectShown("cornerRadius", .number(6), at: 103)
+  }
+
+  func test_animateBy_atAnEarlierTime_duringASpringThatNeverSettles_startsFromTheValueShown() throws {
+    // given: a spring that can't be added up with others
+    let timeline = PausedTimeline("opacity", .number(0.3))
+    timeline.layer.animate(keyPath: "opacity", by: .number(0.1), timing: .spring(dampingRatio: 0, response: 1))
+    let shownBefore = try timeline.shown("opacity", at: 100.6)
+
+    // when:
+    timeline.layer.animate(keyPath: "opacity", by: .number(0.5), timing: .linear(duration: 4), at: 99)
+
+    // then: it doesn't jump
+    try timeline.expectShown("opacity", shownBefore, at: 100.6)
+    try timeline.expectShown("opacity", .number(0.9), at: 104.7)
+  }
+
   func test_animate_scale_layerScaledIn2D_startsFromItsScale() throws {
     // given: a layer scaled in 2D, whose scale along the z axis stays 1
     let timeline = PausedTimeline(frame: CGRect(x: 0, y: 0, width: 10, height: 10), anchorPoint: CGPoint(x: 0.5, y: 0.5))
@@ -400,6 +656,18 @@ class CALayer_AnimationsTests: XCTestCase {
     let animation = try unwrap(layer.animation(forKey: "backgroundColor") as? CABasicAnimation)
     expect(try unwrap(animation.fromValue) as! CGColor) == green // swiftlint:disable:this force_cast
     expect(layer.backgroundColor) == red
+  }
+
+  func test_animate_atALaterTime_nilFromValue_resolvesAtDispatch() throws {
+    // given: a layer in a timeline at 100
+    let timeline = PausedTimeline("borderWidth", .number(2))
+
+    // when: a change that is made later, without a start value
+    timeline.layer.animate(keyPath: "borderWidth", timing: .linear(duration: 2), at: 101, from: { _ in CGFloat?.none }, to: { _ in 6 }, model: nil)
+
+    // then: it shows the old value until then
+    try timeline.expectShown("borderWidth", .number(2), at: 100.5)
+    try timeline.expectShown("borderWidth", .number(4), at: 102)
   }
 
   func test_animate_delayed_nilFromValue_animationInFlight_resolvesToTheShownValue() throws {

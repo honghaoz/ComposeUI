@@ -39,13 +39,20 @@ extension CALayer {
   ///   - keyPath: The key path to animate.
   ///   - value: The value to animate to.
   ///   - timing: The animation timing.
+  ///   - time: The time that the timing's delay counts from, in the layer's time space. `nil` is now.
   ///   - takesOver: Whether the change takes the place of the ones that haven't begun, and the running ones land with it
   ///     when they would go on for longer, instead of only adding to them.
   ///   - updateAnimation: A closure to update the animation of the change alone.
-  /// - Returns: `false`, with the layer left alone, when the change overlaps nothing or the key path has no range.
-  func animateOverlapping(keyPath: String, to value: some FloatingPoint, timing: AnimationTiming, takesOver: Bool, updateAnimation: ((CABasicAnimation) -> Void)?) -> Bool {
+  /// - Returns: `false`, with the layer left alone, when the change overlaps nothing, the key path has no range, or setting
+  ///   the value is enough.
+  func animateOverlapping(keyPath: String,
+                          to value: Any,
+                          timing: AnimationTiming,
+                          at time: TimeInterval? = nil,
+                          takesOver: Bool,
+                          updateAnimation: ((CABasicAnimation) -> Void)?) -> Bool
+  {
     guard AnimatedValueRange(keyPath: keyPath) != .any,
-          timing.timing.duration > 0 || timing.delay > 0,
           let animations = animationSequence(forKeyPath: keyPath),
           let oldValue = modelValue(forKeyPath: keyPath).flatMap({ AdditiveValue($0) }),
           let newValue = AdditiveValue(value)
@@ -54,6 +61,21 @@ extension CALayer {
     }
 
     let now = currentTime
+    guard !isInstant(timing, at: time) else {
+      // changes made just now take a value that is only set for where they go, so they're put in again to land on it
+      for (key, animation) in animations {
+        if let animation = animation.animation as? ValueChangesAnimation,
+           animation.isMade(at: now),
+           let changes = ValueChanges(animation, modelValue: oldValue, at: now)
+        {
+          let animation = ValueChangesAnimation(changes, ofKeyPath: keyPath, landingValue: newValue, at: now)
+          replaceAnimations(withKeys: CollectionOfOne(key), ofKeyPath: keyPath, with: animation, value: value)
+          return true
+        }
+      }
+      return false
+    }
+
     var changes = ValueChanges(animations.lazy.map(\.animation).filter { !$0.isLooping }, modelValue: oldValue, at: now)
     let (keyedAnimations, hasLoops) = keyedPropertyAnimations(forKeyPath: keyPath)
     guard changes?.changes.isEmpty != true || hasLoops else {
@@ -74,6 +96,7 @@ extension CALayer {
       over: changes,
       hasLoops: hasLoops,
       timing: timing,
+      setTime: time,
       landsLast: takesOver,
       at: now,
       updateAnimation: updateAnimation
@@ -144,6 +167,7 @@ extension CALayer {
                                  over changes: ValueChanges?,
                                  hasLoops: Bool,
                                  timing: AnimationTiming,
+                                 setTime: TimeInterval? = nil,
                                  landsLast: Bool,
                                  at now: TimeInterval,
                                  updateAnimation: ((CABasicAnimation) -> Void)? = nil)
@@ -151,7 +175,7 @@ extension CALayer {
     let changeAnimation = CABasicAnimation.makeAnimation(timing)
     changeAnimation.keyPath = LayerKeyPath.objectiveC(keyPath)
     changeAnimation.isAdditive = true
-    changeAnimation.beginTime = CAAnimation.addedBeginTime(at: now, delay: timing.delay)
+    changeAnimation.beginTime = CAAnimation.addedBeginTime(at: now, setTime: setTime, delay: timing.delay)
     updateAnimation?(changeAnimation)
     #if DEBUG
     changeAnimation.assertUpdateIsSupported()
@@ -170,7 +194,11 @@ extension CALayer {
       animation = changeAnimation
     } else if let changes, let newValue = AdditiveValue(value), let change = ValueChanges(changeAnimation, modelValue: newValue, at: now) {
       let endsOthers = landsLast && changes.remainingTime(at: now) > change.remainingTime(at: now) + ChangeTiming.timeTolerance
-      let newChanges = change.changes.map { ValueChanges.Change(offset: $0.offset, timing: $0.timing, endsOthers: endsOthers) }
+      let newChanges = change.changes.map { change in
+        var change = change
+        change.endsOthers = endsOthers
+        return change
+      }
       animation = ValueChangesAnimation(ValueChanges(changes.changes + newChanges), ofKeyPath: keyPath, landingValue: newValue, at: now)
       animation.delegate = changeAnimation.delegate
     } else {
@@ -178,6 +206,10 @@ extension CALayer {
       changeAnimation.isAdditive = false
       changeAnimation.fromValue = shownValue(forKeyPath: keyPath, at: now) ?? modelValue(forKeyPath: keyPath)
       changeAnimation.toValue = value
+      if changeAnimation.beginTime != 0 {
+        // the value shown now is the value at the begin, so a change that began earlier begins now instead
+        changeAnimation.beginTime = max(changeAnimation.beginTime, CAAnimation.beginTime(at: now))
+      }
       animation = changeAnimation
     }
 
@@ -231,8 +263,9 @@ final class ValueChangesAnimation: CAKeyframeAnimation {
     fillMode = .backwards
     applyPreferredFrameRateRange()
 
-    // a change that begins later keeps the keyframes on the clock's time, so it begins when it's due
-    beginTime = changes.changes.allSatisfy { $0.timing.beginTime <= recordedAt } ? CAAnimation.addedBeginTime(at: now) : recordedAt
+    // the changes move with the animation, and a running one would stand still until the commit, so the animation waits for
+    // it only when all of them do
+    beginTime = changes.changes.allSatisfy(\.beginsAtCommit) ? 0 : recordedAt
   }
 
   /// Whether the animation was made at a time, so the layer hasn't shown it yet then.

@@ -39,13 +39,16 @@ public struct ValueChanges {
   public struct Change {
 
     /// The old value minus the new one.
-    public let offset: AdditiveValue
+    public internal(set) var offset: AdditiveValue
 
     /// The timing of the change.
-    public let timing: ChangeTiming
+    public internal(set) var timing: ChangeTiming
 
     /// Whether the changes before this one land with it, instead of going on for longer.
-    let endsOthers: Bool
+    var endsOthers: Bool
+
+    /// Whether the change begins at the commit, see `CAAnimation.beginsAtCommit`.
+    var beginsAtCommit: Bool
 
     /// Creates a change.
     ///
@@ -56,10 +59,11 @@ public struct ValueChanges {
       self.init(offset: offset, timing: timing, endsOthers: false)
     }
 
-    init(offset: AdditiveValue, timing: ChangeTiming, endsOthers: Bool) {
+    init(offset: AdditiveValue, timing: ChangeTiming, endsOthers: Bool, beginsAtCommit: Bool = false) {
       self.offset = offset
       self.timing = timing
       self.endsOthers = endsOthers
+      self.beginsAtCommit = beginsAtCommit
     }
   }
 
@@ -103,7 +107,10 @@ public struct ValueChanges {
     if let animation = animation as? ValueChangesAnimation {
       // an animation that begins at the commit moves its changes with it
       changes = animation.changes.changes.map {
-        Change(offset: $0.offset, timing: $0.timing.delayed(by: beginTime - animation.recordedAt), endsOthers: $0.endsOthers)
+        var change = $0
+        change.timing = change.timing.delayed(by: beginTime - animation.recordedAt)
+        change.beginsAtCommit = animation.beginsAtCommit
+        return change
       }
       if animation.isMade(at: now) {
         // the layer hasn't shown the animation yet, so a value that was set directly since then doesn't show either
@@ -124,7 +131,7 @@ public struct ValueChanges {
       guard SIMD4<Float>(to.components) == SIMD4<Float>(end.components) else {
         return nil
       }
-      changes = [Change(offset: from - end, timing: timing)]
+      changes = [Change(offset: from - end, timing: timing, endsOthers: false, beginsAtCommit: animation.beginsAtCommit)]
     } else {
       return nil
     }
@@ -182,8 +189,8 @@ public struct ValueChanges {
 
   /// Moves the value that the last change starts from, relative to the one that it lands on.
   mutating func redirectLast(by offset: AdditiveValue) {
-    if let change = changes.popLast() {
-      changes.append(Change(offset: change.offset + offset, timing: change.timing, endsOthers: change.endsOthers))
+    if let last = changes.indices.last {
+      changes[last].offset += offset
     }
   }
 

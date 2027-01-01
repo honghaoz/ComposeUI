@@ -291,6 +291,9 @@ class CALayer_OpacityTests: XCTestCase {
   }
 
   func test_animateOpacity_completion_isCalledOnce() throws {
+    // the tests before can share the turn of the main run loop, whose time would be older than the short fade out is long
+    AnimationClock.resetForTesting()
+
     // given: a hosted layer that fades in
     let testWindow = TestWindow()
     let layer = layer(opacity: 0)
