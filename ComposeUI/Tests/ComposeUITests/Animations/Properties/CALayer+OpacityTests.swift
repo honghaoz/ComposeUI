@@ -383,6 +383,12 @@ class CALayer_OpacityTests: XCTestCase {
       ("short change", { $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 0.1)) }),
       ("delayed change", { $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 10, delay: 2)) }),
       ("fade", { $0.animateOpacity(to: 0.8, timing: .linear(duration: 10)) {} }),
+      ("change that played backwards", {
+        $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 1)) {
+          $0.beginTime = 98
+          $0.speed = -1
+        }
+      }),
       ("loop", {
         let loop = CABasicAnimation(keyPath: "opacity")
         loop.fromValue = -0.2
@@ -481,10 +487,10 @@ class CALayer_OpacityTests: XCTestCase {
     defer {
       hide(window)
     }
-    var completionCount = 0
-    layer.animateOpacity(to: 0, timing: .linear(duration: 0.1)) { completionCount += 1 }
     layer.timeOffset = layer.convertTime(CACurrentMediaTime(), from: nil)
     layer.speed = 0
+    var completionCount = 0
+    layer.animateOpacity(to: 0, timing: .linear(duration: 0.1)) { completionCount += 1 }
     CATransaction.flush()
 
     // then: the fade doesn't end
@@ -504,7 +510,7 @@ class CALayer_OpacityTests: XCTestCase {
   /// Checks that the animation that calls the completion ends with the fade, which is the last one of the opacity to end.
   private func expectCompletionEndsWithFade(of layer: CALayer, committedAt commitTime: TimeInterval, _ message: String) {
     func endTime(_ animation: CAAnimation) -> TimeInterval {
-      animation.beginTime(committedAt: commitTime) + animation.duration / Double(animation.speed)
+      animation.beginTime(committedAt: commitTime) + animation.duration / Double(abs(animation.speed))
     }
     let completionEndTime = layer.animation(forKey: "io.chouti.composeui.fadeCompletion").map(endTime)
     expect(completionEndTime, message) != nil

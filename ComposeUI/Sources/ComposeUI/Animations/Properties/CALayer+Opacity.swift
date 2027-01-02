@@ -107,7 +107,7 @@ public extension CALayer {
       return nil
     }
     let now = currentTime
-    return animations.first { $0.animation.remainingTime(at: now) != nil }?.animation
+    return animations.first { !AnimationPlayback($0.animation, commitTime: now).isOver(at: now) }?.animation
   }
 }
 

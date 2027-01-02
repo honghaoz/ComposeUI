@@ -851,17 +851,32 @@ class ComposeView_TransitionTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
         window.contentView().addSubview(view)
         view.refresh(animated: false)
+        let message = "\(name), \(shows)"
 
-        // when: it's shown and hidden before each fade ends
+        // when: it's shown and hidden before each fade ends, in a time that only the test moves
+        let viewLayer = view.layer()
+        viewLayer.timeOffset = viewLayer.convertTime(CACurrentMediaTime(), from: nil)
+        viewLayer.speed = 0
         for show in shows {
           isShown = show
           view.refresh(animated: true)
           CATransaction.flush()
+          viewLayer.timeOffset += 0.02
           RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
         }
 
+        // then: no fade has ended
+        if name == "both" {
+          expect(events, message) == []
+        }
+
+        // when: the time goes on
+        viewLayer.beginTime = CACurrentMediaTime() - viewLayer.timeOffset
+        viewLayer.timeOffset = 0
+        viewLayer.speed = 1
+        CATransaction.flush()
+
         // then: only the last one completes, once, and a view that is shown again stays
-        let message = "\(name), \(shows)"
         expect(events.last, message).toEventually(beEqual(to: expectedEvents.last), timeout: 5)
         expect(view.test.removingRenderableMap.count, message).toEventually(beEqual(to: 0), timeout: 5)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
