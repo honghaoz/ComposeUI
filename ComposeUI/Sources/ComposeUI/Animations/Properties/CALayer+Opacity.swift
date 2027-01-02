@@ -53,7 +53,7 @@ public extension CALayer {
       for (key, _) in keyedPropertyAnimations(forKeyPath: "opacity").animations {
         removeAnimation(forKey: key)
       }
-      removeAnimation(forKey: fadeCompletionKey)
+      endFadeCompletion()
       setKeyPathValue("opacity", targetValue)
       completion?()
       return
@@ -66,10 +66,20 @@ public extension CALayer {
     if let completion {
       // other changes replace the animation of the opacity, so the completion has its own, which changes nothing
       let animation = CABasicAnimation.makeAnimation(timing)
-      animation.beginTime = CAAnimation.addedBeginTime(at: currentTime, delay: timing.delay)
+      // the fade replaced the changes that hadn't ended, so it's the only one that runs, and the completion ends with it
+      if let fade = opacityAnimationInFlight {
+        animation.beginTime = fade.beginTime
+        animation.duration = fade.duration
+        animation.speed = fade.speed
+      }
       animation.delegate = AnimationDelegate(animationDidStop: { _, _ in completion() })
       addWithOwnTiming(animation, forKey: fadeCompletionKey)
     }
+  }
+
+  /// Calls the completion of a fade that hasn't ended, see `animateOpacity(to:timing:freshStartValue:completion:)`.
+  internal func endFadeCompletion() {
+    removeAnimation(forKey: fadeCompletionKey)
   }
 
   /// Sets the opacity and continues the in-flight opacity animations toward it, see `retarget(keyPath:to:)`.
@@ -86,13 +96,18 @@ public extension CALayer {
 
   /// Whether an animation of the opacity hasn't ended.
   internal var hasOpacityAnimationInFlight: Bool {
+    opacityAnimationInFlight != nil
+  }
+
+  /// An animation of the opacity that hasn't ended.
+  private var opacityAnimationInFlight: CAPropertyAnimation? {
     let animations = keyedPropertyAnimations(forKeyPath: "opacity").animations
     // reading the current time converts it through the layer tree, so it's read only with animations
     guard !animations.isEmpty else {
-      return false
+      return nil
     }
     let now = currentTime
-    return animations.contains { $0.animation.remainingTime(at: now) != nil }
+    return animations.first { $0.animation.remainingTime(at: now) != nil }?.animation
   }
 }
 

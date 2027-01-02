@@ -353,6 +353,7 @@ class CALayer_OpacityTests: XCTestCase {
         AnimationClock.beginsAtCommit = beginsAtCommit
         layer.animateOpacity(to: 0, timing: timing) { completionTimes.append(CACurrentMediaTime()) }
         AnimationClock.beginsAtCommit = false
+        expectCompletionEndsWithFade(of: layer, committedAt: layer.currentTime + 0.05, "\(name), \(beginsAtCommit)")
         CATransaction.flush()
 
         // when: something else happens to the opacity
@@ -364,6 +365,85 @@ class CALayer_OpacityTests: XCTestCase {
         expect((completionTimes.first ?? 0) - beginTime, "\(name), \(beginsAtCommit)") >= expectedDuration - 0.01
       }
     }
+  }
+
+  func test_animateOpacity_completion_endsWithTheFade() {
+    let timings: [(name: String, timing: AnimationTiming)] = [
+      ("linear", .linear(duration: 0.5)),
+      ("delay", .linear(duration: 0.5, delay: 0.3)),
+      ("speed", .linear(duration: 0.5, speed: 2)),
+      ("very short", .linear(duration: 1e-4)),
+      ("delay without a duration", .linear(duration: 0, delay: 0.3)),
+      ("spring", .spring(dampingRatio: 0.5, response: 0.4)),
+      ("delayed spring", .spring(dampingRatio: 0.5, response: 0.4, delay: 0.3)),
+    ]
+    let others: [(name: String, add: (CALayer) -> Void)] = [
+      ("alone", { _ in }),
+      ("long change", { $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 10)) }),
+      ("short change", { $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 0.1)) }),
+      ("delayed change", { $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 10, delay: 2)) }),
+      ("fade", { $0.animateOpacity(to: 0.8, timing: .linear(duration: 10)) {} }),
+      ("loop", {
+        let loop = CABasicAnimation(keyPath: "opacity")
+        loop.fromValue = -0.2
+        loop.toValue = 0
+        loop.duration = 1
+        loop.beginTime = 90
+        loop.repeatCount = .infinity
+        loop.isAdditive = true
+        $0.add(loop, forKey: "opacity")
+      }),
+      ("group", {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.2
+        fade.toValue = 0.4
+        let group = CAAnimationGroup()
+        group.animations = [fade]
+        group.duration = 10
+        group.beginTime = 99
+        $0.add(group, forKey: "group")
+      }),
+    ]
+    for (timingName, timing) in timings {
+      for (otherName, addOther) in others {
+        // the other change began 1 s before the fade, or waits for the same commit
+        for (otherTime, otherWaits) in [(100.0, false), (101.0, false), (101.0, true)] {
+          for waits in [false, true] {
+            // given: another change
+            let layer = CALayer()
+            defer {
+              AnimationClock.beginsAtCommit = false
+            }
+            AnimationClock.beginsAtCommit = otherWaits
+            AnimationClock.sharingTime(at: otherTime) { addOther(layer) }
+
+            // when: a fade begins
+            AnimationClock.beginsAtCommit = waits
+            AnimationClock.sharingTime(at: 101) { layer.animateOpacity(to: 0, timing: timing) {} }
+
+            // then:
+            expectCompletionEndsWithFade(of: layer, committedAt: 101.2, "\(timingName), \(otherName) at \(otherTime), \(otherWaits), \(waits)")
+          }
+        }
+      }
+    }
+  }
+
+  func test_animateOpacity_completion_ofAFadeThatIsOverAtOnce_doesNotWait() {
+    // given: a layer on screen, where Core Animation removes an animation as soon as it's over
+    let (window, layer) = layerOnScreen()
+    defer {
+      hide(window)
+    }
+
+    // when:
+    var completionCount = 0
+    layer.animateOpacity(to: 0, timing: .linear(duration: 1e-6)) { completionCount += 1 }
+
+    // then: the completion doesn't take longer than the fade
+    expect(layer.animation(forKey: "io.chouti.composeui.fadeCompletion")?.duration ?? 0) <= 1e-6
+    CATransaction.flush()
+    expect(completionCount).toEventually(beEqual(to: 1), timeout: 5)
   }
 
   func test_animateOpacity_completion_isCalledWhenTheFadeIsGone() {
@@ -419,6 +499,16 @@ class CALayer_OpacityTests: XCTestCase {
 
     // then:
     expect(completionCount).toEventually(beEqual(to: 1), timeout: 5)
+  }
+
+  /// Checks that the animation that calls the completion ends with the fade, which is the last one of the opacity to end.
+  private func expectCompletionEndsWithFade(of layer: CALayer, committedAt commitTime: TimeInterval, _ message: String) {
+    func endTime(_ animation: CAAnimation) -> TimeInterval {
+      animation.beginTime(committedAt: commitTime) + animation.duration / Double(animation.speed)
+    }
+    let completionEndTime = layer.animation(forKey: "io.chouti.composeui.fadeCompletion").map(endTime)
+    expect(completionEndTime, message) != nil
+    expect(completionEndTime, message) == layer.propertyAnimations(forKeyPath: "opacity").map(endTime).max()
   }
 
   /// Makes a layer in a layer on screen.
