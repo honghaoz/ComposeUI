@@ -313,7 +313,7 @@ class ComposeViewNode_AnimationTests: XCTestCase {
       expect(layerContexts[1]?.updateType) == .insert
       expect(layerContexts[1]?.animationTiming) == nil
       expect(layerContexts[1]?.animationDecision) == withoutUpdateAnimations
-      expect(insertedLayer.animationKeys()) == ["opacity"]
+      expect(insertedLayer.animationKeys().map { Set($0) }) == ["opacity", "io.chouti.composeui.fadeCompletion"]
       let insertion = try unwrap(insertedLayer.animation(forKey: "opacity") as? CABasicAnimation)
       expect(insertion.fromValue as? Float) == -1
       expect(insertion.toValue as? Float) == 0
@@ -421,7 +421,7 @@ class ComposeViewNode_AnimationTests: XCTestCase {
     let insertedLayer = try unwrap(layers[1])
     expect(insertedLayer.frame) == CGRect(x: 0, y: 60, width: 160, height: 40)
     expect(insertedLayer.opacity) == 1
-    expect(insertedLayer.animationKeys()) == ["opacity"]
+    expect(insertedLayer.animationKeys().map { Set($0) }) == ["opacity", "io.chouti.composeui.fadeCompletion"]
     expect(layerContexts[1]?.updateType) == .insert
 
     // when: the nested view refreshes its own content with animation

@@ -815,6 +815,115 @@ class ComposeView_TransitionTests: XCTestCase {
     expect(contentView.test.removingRenderableMap.count) == 0
   }
 
+  func test_opacityTransition_overAKeptAnimation_keepsTheContentUntilTheFadeEnds() throws {
+    // given: content with an animation that has ended and stays on its layer
+    let window = TestWindow()
+    var isShown = true
+    var layer: CALayer?
+    let view = ComposeView {
+      if isShown {
+        LayerNode()
+          .willInsert { renderable, _ in layer = renderable.layer }
+          .transition(.opacity(timing: .linear(duration: 20)))
+          .frame(50)
+      }
+    }
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    window.contentView().addSubview(view)
+    view.refresh(animated: false)
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.fromValue = 0.5
+    animation.toValue = 1
+    animation.duration = 0.1
+    animation.beginTime = CACurrentMediaTime() - 1
+    animation.fillMode = .forwards
+    animation.isRemovedOnCompletion = false
+    try layer.unwrap().add(animation, forKey: "kept")
+
+    // when: the content fades out
+    isShown = false
+    view.refresh(animated: true)
+    CATransaction.flush()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+
+    // then: it's still there
+    expect(view.test.removingRenderableMap.count) == 1
+    expect(layer?.superlayer) != nil
+  }
+
+  func test_opacityTransition_interrupted_removesAndInsertsOnce() {
+    let fadeIn = RenderableTransition.opacity(timing: .linear(duration: 0.15), options: .insert)
+    for (name, transition) in [("both", RenderableTransition.opacity(timing: .linear(duration: 0.15))), ("in", fadeIn), ("out", .opacity(timing: .linear(duration: 0.15), options: .remove))] {
+      for (shows, expectedEvents) in [
+        ([true], ["insert"]),
+        ([true, false], ["remove"]),
+        ([true, false, true], ["insert"]),
+        ([true, false, true, false], ["remove"]),
+        ([true, false, true, false, true], ["insert"]),
+      ] {
+        // given: a view on screen with content that fades in and out
+        let window = TestWindow()
+        #if canImport(AppKit)
+        window.orderFront(nil)
+        defer {
+          window.orderOut(nil)
+        }
+        #else
+        window.isHidden = false
+        #endif
+        var isShown = false
+        var events: [String] = []
+        var layer: CALayer?
+        let view = ComposeView {
+          if isShown {
+            LayerNode()
+              .willInsert { renderable, _ in layer = renderable.layer }
+              .onInsert { _, _ in events.append("insert") }
+              .onRemove { _, _ in events.append("remove") }
+              .transition(transition)
+              .frame(50)
+          }
+        }
+        view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        window.contentView().addSubview(view)
+        view.refresh(animated: false)
+        let message = "\(name), \(shows)"
+
+        // when: it's shown and hidden before each fade ends, in a time that only the test moves
+        let viewLayer = view.layer()
+        viewLayer.timeOffset = viewLayer.convertTime(CACurrentMediaTime(), from: nil)
+        viewLayer.speed = 0
+        for show in shows {
+          isShown = show
+          view.refresh(animated: true)
+          CATransaction.flush()
+          viewLayer.timeOffset += 0.02
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
+
+        // then: no fade has ended
+        if name == "both" {
+          expect(events, message) == []
+        }
+
+        // when: the time goes on
+        viewLayer.beginTime = CACurrentMediaTime() - viewLayer.timeOffset
+        viewLayer.timeOffset = 0
+        viewLayer.speed = 1
+        CATransaction.flush()
+
+        // then: only the last one completes, once, and a view that is shown again stays
+        expect(events.last, message).toEventually(beEqual(to: expectedEvents.last), timeout: 5)
+        expect(view.test.removingRenderableMap.count, message).toEventually(beEqual(to: 0), timeout: 5)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        if name == "both" {
+          expect(events, message) == expectedEvents
+        }
+        expect(layer?.superlayer != nil, message) == shows.last
+      }
+    }
+  }
+
   func test_reinsertRemovingRenderable_ignoresIsFixed() {
     // Like `test_reinsertRemovingRenderable`, but the renderable is re-inserted with a *fixed* id of the same string.
     // Render identity is the id string only (ignoring isFixed), so the re-inserted item must match the renderable

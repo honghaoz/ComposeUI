@@ -166,7 +166,9 @@ extension CALayer {
     let changeAnimation = CABasicAnimation.makeAnimation(timing)
     changeAnimation.keyPath = LayerKeyPath.objectiveC(keyPath)
     changeAnimation.isAdditive = true
-    changeAnimation.beginTime = CAAnimation.addedBeginTime(at: now, delay: timing.delay)
+    // the changes move together, so the change waits for the commit only when the others do
+    let othersWait = changes?.changes.allSatisfy(\.beginsAtCommit) ?? true
+    changeAnimation.beginTime = othersWait ? CAAnimation.addedBeginTime(at: now, delay: timing.delay) : CAAnimation.beginTime(at: now, delay: timing.delay)
     updateAnimation?(changeAnimation)
     #if DEBUG
     changeAnimation.assertUpdateIsSupported()

@@ -75,6 +75,7 @@ public extension RenderableTransition {
           renderable.layer.animateOpacity(to: Float(from), timing: timing, completion: completion)
         },
         resetForReuse: { renderable in
+          renderable.layer.endFadeCompletion()
           renderable.layer.setKeyPathValue("opacity", Float(1))
         }
       ) : nil

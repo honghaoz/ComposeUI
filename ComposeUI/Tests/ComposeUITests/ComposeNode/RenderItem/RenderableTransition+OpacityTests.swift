@@ -151,6 +151,26 @@ class RenderableTransition_OpacityTests: XCTestCase {
     expect(layer.opacity) == 0
   }
 
+  func test_resetForReuse_callsTheCompletionAfterTheReset() throws {
+    // given: a fade-out
+    let layer = CALayer()
+    let removeTransition = try RenderableTransition.opacity(timing: .linear(duration: 20), options: .remove).remove.unwrap()
+    var opacities: [Float] = []
+    removeTransition.animate(
+      renderable: .layer(layer),
+      context: RenderableTransition.RemoveTransition.Context(contentView: nil),
+      completion: { opacities.append(layer.opacity) }
+    )
+
+    // when:
+    removeTransition.resetForReuse(renderable: .layer(layer))
+
+    // then: nothing is left, and the completion is called once, after the reset
+    expect(layer.animationKeys()) == nil
+    expect(opacities) == []
+    expect(opacities).toEventually(beEqual(to: [1]), timeout: 5)
+  }
+
   func test_resetForReuse_undoesOwnResidue() throws {
     // given: a layer with a remove transition in flight and an unrelated spin animation
     let layer = CALayer()

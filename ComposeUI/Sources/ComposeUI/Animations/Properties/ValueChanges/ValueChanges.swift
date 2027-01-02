@@ -32,17 +32,16 @@ import QuartzCore
 
 /// The additive changes in flight of a property that Core Animation keeps in a range after each animation, such as an
 /// opacity, so that additive animations of it don't add up on screen.
-@_spi(Private)
-public struct ValueChanges {
+struct ValueChanges {
 
   /// A change of the property.
-  public struct Change {
+  struct Change {
 
     /// The old value minus the new one.
-    public internal(set) var offset: AdditiveValue
+    var offset: AdditiveValue
 
     /// The timing of the change.
-    public internal(set) var timing: ChangeTiming
+    var timing: ChangeTiming
 
     /// Whether the changes before this one land with it, instead of going on for longer.
     var endsOthers: Bool
@@ -53,16 +52,17 @@ public struct ValueChanges {
     /// Whether the change was made just now, when the animation that keeps it was made, so that the layer hasn't shown it.
     var isNew = false
 
+    /// What made the change, see `CAAnimation.animationOwner`.
+    var owner: AnyObject?
+
     /// Creates a change.
     ///
     /// - Parameters:
     ///   - offset: The old value minus the new one.
     ///   - timing: The timing of the change.
-    public init(offset: AdditiveValue, timing: ChangeTiming) {
-      self.init(offset: offset, timing: timing, endsOthers: false)
-    }
-
-    init(offset: AdditiveValue, timing: ChangeTiming, endsOthers: Bool, beginsAtCommit: Bool = false) {
+    ///   - endsOthers: Whether the changes before this one land with it.
+    ///   - beginsAtCommit: Whether the change begins at the commit.
+    init(offset: AdditiveValue, timing: ChangeTiming, endsOthers: Bool = false, beginsAtCommit: Bool = false) {
       self.offset = offset
       self.timing = timing
       self.endsOthers = endsOthers
@@ -71,12 +71,12 @@ public struct ValueChanges {
   }
 
   /// The changes.
-  public private(set) var changes: [Change]
+  private(set) var changes: [Change]
 
   /// Creates the changes.
   ///
   /// - Parameter changes: The changes, each of which finishes.
-  public init(_ changes: [Change]) {
+  init(_ changes: [Change]) {
     self.changes = changes
   }
 
@@ -105,7 +105,7 @@ public struct ValueChanges {
   }
 
   /// Reads the changes that an animation shows, see `init(_:modelValue:at:)` for several animations.
-  public init?(_ animation: CAPropertyAnimation, modelValue: AdditiveValue, at now: TimeInterval) {
+  init?(_ animation: CAPropertyAnimation, modelValue: AdditiveValue, at now: TimeInterval) {
     let beginTime = animation.beginTime(committedAt: now)
     if let animation = animation as? ValueChangesAnimation {
       let isMadeNow = animation.isMade(at: now)
@@ -137,6 +137,7 @@ public struct ValueChanges {
         return nil
       }
       changes = [Change(offset: from - end, timing: timing, endsOthers: false, beginsAtCommit: animation.beginsAtCommit)]
+      changes[0].owner = animation.animationOwner
     } else {
       return nil
     }
@@ -224,7 +225,7 @@ public struct ValueChanges {
   ///
   /// - Parameter now: The layer's current time.
   /// - Returns: The keyframes' values, their times as fractions of the duration, and the duration.
-  public func keyframes(at now: TimeInterval) -> (values: [Any], keyTimes: [NSNumber], duration: TimeInterval) {
+  func keyframes(at now: TimeInterval) -> (values: [Any], keyTimes: [NSNumber], duration: TimeInterval) {
     let duration = remainingTime(at: now)
     var values: [Any] = []
     var keyTimes: [NSNumber] = []
