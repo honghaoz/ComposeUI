@@ -815,6 +815,42 @@ class ComposeView_TransitionTests: XCTestCase {
     expect(contentView.test.removingRenderableMap.count) == 0
   }
 
+  func test_opacityTransition_overAKeptAnimation_keepsTheContentUntilTheFadeEnds() throws {
+    // given: content with an animation that has ended and stays on its layer
+    let window = TestWindow()
+    var isShown = true
+    var layer: CALayer?
+    let view = ComposeView {
+      if isShown {
+        LayerNode()
+          .willInsert { renderable, _ in layer = renderable.layer }
+          .transition(.opacity(timing: .linear(duration: 20)))
+          .frame(50)
+      }
+    }
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    window.contentView().addSubview(view)
+    view.refresh(animated: false)
+    let animation = CABasicAnimation(keyPath: "opacity")
+    animation.fromValue = 0.5
+    animation.toValue = 1
+    animation.duration = 0.1
+    animation.beginTime = CACurrentMediaTime() - 1
+    animation.fillMode = .forwards
+    animation.isRemovedOnCompletion = false
+    try layer.unwrap().add(animation, forKey: "kept")
+
+    // when: the content fades out
+    isShown = false
+    view.refresh(animated: true)
+    CATransaction.flush()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+
+    // then: it's still there
+    expect(view.test.removingRenderableMap.count) == 1
+    expect(layer?.superlayer) != nil
+  }
+
   func test_opacityTransition_interrupted_removesAndInsertsOnce() {
     let fadeIn = RenderableTransition.opacity(timing: .linear(duration: 0.15), options: .insert)
     for (name, transition) in [("both", RenderableTransition.opacity(timing: .linear(duration: 0.15))), ("in", fadeIn), ("out", .opacity(timing: .linear(duration: 0.15), options: .remove))] {

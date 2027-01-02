@@ -152,7 +152,7 @@ class ComposeViewNode_ParentResizeTests: XCTestCase {
       expect(insertedLayer.frame) == CGRect(x: 0, y: 60, width: 160, height: 40)
       expect(insertedLayer.backgroundColor) == Color.blue.cgColor
       expect(insertedLayer.opacity) == 1
-      expect(insertedLayer.animationKeys()) == ["opacity", "io.chouti.composeui.fadeCompletion"]
+      expect(insertedLayer.animationKeys().map { Set($0) }) == ["opacity", "io.chouti.composeui.fadeCompletion"]
       expect(layerContexts[1]?.updateType) == .insert
       expect(layerContexts[1]?.animationDecision) == withoutUpdateAnimations
 

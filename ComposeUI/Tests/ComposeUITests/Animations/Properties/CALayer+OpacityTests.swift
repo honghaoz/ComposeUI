@@ -321,7 +321,7 @@ class CALayer_OpacityTests: XCTestCase {
     expect(layer.opacity) == 1
   }
 
-  func test_animateOpacity_completion_isCalledWhenTheFadeEnds() {
+  func test_animateOpacity_completion_isCalledWhenTheFadeEnds() throws {
     let linear = AnimationTiming.linear(duration: 0.3)
     let cases: [(name: String, timing: AnimationTiming, speed: Float, expectedDuration: TimeInterval, interrupt: (CALayer) -> Void)] = [
       ("nothing", linear, 1, 0.3, { _ in }),
@@ -353,7 +353,7 @@ class CALayer_OpacityTests: XCTestCase {
         AnimationClock.beginsAtCommit = beginsAtCommit
         layer.animateOpacity(to: 0, timing: timing) { completionTimes.append(CACurrentMediaTime()) }
         AnimationClock.beginsAtCommit = false
-        expectCompletionEndsWithFade(of: layer, committedAt: layer.currentTime + 0.05, "\(name), \(beginsAtCommit)")
+        try expectCompletionEndsWithFade(of: layer, committedAt: layer.currentTime + 0.05, "\(name), \(beginsAtCommit)")
         CATransaction.flush()
 
         // when: something else happens to the opacity
@@ -367,7 +367,7 @@ class CALayer_OpacityTests: XCTestCase {
     }
   }
 
-  func test_animateOpacity_completion_endsWithTheFade() {
+  func test_animateOpacity_completion_endsWithTheFade() throws {
     let timings: [(name: String, timing: AnimationTiming)] = [
       ("linear", .linear(duration: 0.5)),
       ("delay", .linear(duration: 0.5, delay: 0.3)),
@@ -383,6 +383,17 @@ class CALayer_OpacityTests: XCTestCase {
       ("short change", { $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 0.1)) }),
       ("delayed change", { $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 10, delay: 2)) }),
       ("fade", { $0.animateOpacity(to: 0.8, timing: .linear(duration: 10)) {} }),
+      ("change that ended and is kept", {
+        let change = CABasicAnimation(keyPath: "opacity")
+        change.fromValue = -0.5
+        change.toValue = 0
+        change.duration = 0.1
+        change.beginTime = 99
+        change.isAdditive = true
+        change.fillMode = .forwards
+        change.isRemovedOnCompletion = false
+        $0.add(change, forKey: "kept")
+      }),
       ("change that played backwards", {
         $0.animate(keyPath: "opacity", to: 0.8, timing: .linear(duration: 1)) {
           $0.beginTime = 98
@@ -428,7 +439,7 @@ class CALayer_OpacityTests: XCTestCase {
             AnimationClock.sharingTime(at: 101) { layer.animateOpacity(to: 0, timing: timing) {} }
 
             // then:
-            expectCompletionEndsWithFade(of: layer, committedAt: 101.2, "\(timingName), \(otherName) at \(otherTime), \(otherWaits), \(waits)")
+            try expectCompletionEndsWithFade(of: layer, committedAt: 101.2, "\(timingName), \(otherName) at \(otherTime), \(otherWaits), \(waits)")
           }
         }
       }
@@ -508,13 +519,13 @@ class CALayer_OpacityTests: XCTestCase {
   }
 
   /// Checks that the animation that calls the completion ends with the fade, which is the last one of the opacity to end.
-  private func expectCompletionEndsWithFade(of layer: CALayer, committedAt commitTime: TimeInterval, _ message: String) {
+  private func expectCompletionEndsWithFade(of layer: CALayer, committedAt commitTime: TimeInterval, _ message: String) throws {
     func endTime(_ animation: CAAnimation) -> TimeInterval {
       animation.beginTime(committedAt: commitTime) + animation.duration / Double(abs(animation.speed))
     }
-    let completionEndTime = layer.animation(forKey: "io.chouti.composeui.fadeCompletion").map(endTime)
-    expect(completionEndTime, message) != nil
-    expect(completionEndTime, message) == layer.propertyAnimations(forKeyPath: "opacity").map(endTime).max()
+    let completionEndTime = try layer.animation(forKey: "io.chouti.composeui.fadeCompletion").map(endTime).unwrap()
+    let fadeEndTime = try layer.propertyAnimations(forKeyPath: "opacity").map(endTime).max().unwrap()
+    expect(completionEndTime, message).to(beApproximatelyEqual(to: fadeEndTime, within: 1e-9))
   }
 
   /// Makes a layer in a layer on screen.

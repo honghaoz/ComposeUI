@@ -62,19 +62,23 @@ public extension CALayer {
     if let freshStartValue, !hasOpacityAnimationInFlight {
       setKeyPathValue("opacity", freshStartValue)
     }
-    animate(keyPath: "opacity", to: targetValue, timing: timing, takesOver: true, updateAnimation: nil)
-    if let completion {
-      // other changes replace the animation of the opacity, so the completion has its own, which changes nothing
-      let animation = CABasicAnimation.makeAnimation(timing)
-      // the fade replaced the changes that hadn't ended, so it's the only one that runs, and the completion ends with it
-      if let fade = opacityAnimationInFlight {
-        animation.beginTime = fade.beginTime
-        animation.duration = fade.duration
-        animation.speed = fade.speed
+    animate(
+      keyPath: "opacity",
+      to: targetValue,
+      timing: timing,
+      takesOver: true,
+      updateAnimation: completion.map { completion in
+        { fade in
+          // other changes replace the animation of the opacity, so the completion has its own, which changes nothing
+          let animation = CABasicAnimation()
+          animation.beginTime = fade.beginTime
+          animation.duration = fade.duration
+          animation.speed = fade.speed
+          animation.delegate = AnimationDelegate(animationDidStop: { _, _ in completion() })
+          self.addWithOwnTiming(animation, forKey: fadeCompletionKey)
+        }
       }
-      animation.delegate = AnimationDelegate(animationDidStop: { _, _ in completion() })
-      addWithOwnTiming(animation, forKey: fadeCompletionKey)
-    }
+    )
   }
 
   /// Calls the completion of a fade that hasn't ended, see `animateOpacity(to:timing:freshStartValue:completion:)`.
@@ -96,18 +100,13 @@ public extension CALayer {
 
   /// Whether an animation of the opacity hasn't ended.
   internal var hasOpacityAnimationInFlight: Bool {
-    opacityAnimationInFlight != nil
-  }
-
-  /// An animation of the opacity that hasn't ended.
-  private var opacityAnimationInFlight: CAPropertyAnimation? {
     let animations = keyedPropertyAnimations(forKeyPath: "opacity").animations
     // reading the current time converts it through the layer tree, so it's read only with animations
     guard !animations.isEmpty else {
-      return nil
+      return false
     }
     let now = currentTime
-    return animations.first { !AnimationPlayback($0.animation, commitTime: now).isOver(at: now) }?.animation
+    return animations.contains { $0.animation.remainingTime(at: now) != nil }
   }
 }
 
